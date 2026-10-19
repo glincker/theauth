@@ -15,6 +15,8 @@ import { eq } from "drizzle-orm";
 import { hmacSha1Raw, randomBytes, sha256 } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
 import { totpRecords } from "../db/schema.js";
+import type { SessionManager } from "../session/session.js";
+import { sessionUserId } from "./request-session.js";
 
 // Public types
 
@@ -220,7 +222,11 @@ async function parseBody(request: Request): Promise<Record<string, unknown>> {
 
 // Module factory
 
-export function createTotpModule(config: TotpConfig, db: Database): TotpModule {
+export function createTotpModule(
+	config: TotpConfig,
+	db: Database,
+	sessionManager?: SessionManager,
+): TotpModule {
 	const appName = config.appName ?? "TheAuth";
 	const period = config.period ?? 30;
 	const backupCodeCount = config.backupCodeCount ?? 10;
@@ -384,17 +390,29 @@ export function createTotpModule(config: TotpConfig, db: Database): TotpModule {
 
 	// handleRequest
 
+	const TOTP_PATHS = new Set([
+		"/auth/2fa/setup",
+		"/auth/2fa/enable",
+		"/auth/2fa/verify",
+		"/auth/2fa/disable",
+		"/auth/2fa/backup-codes",
+	]);
+
 	async function handleRequest(request: Request): Promise<Response | null> {
 		const url = new URL(request.url);
 		const path = url.pathname;
 		const method = request.method.toUpperCase();
 
 		if (method !== "POST") return null;
+		if (!TOTP_PATHS.has(path)) return null;
+
+		// Act on the signed-in user only. A `userId` in the body is ignored, and without a
+		// session manager or a valid session the answer is 401.
+		const sessionUser = await sessionUserId(request, sessionManager);
+		if (!sessionUser) return jsonResponse({ error: "Authentication required" }, 401);
 
 		if (path === "/auth/2fa/setup") {
-			const body = await parseBody(request);
-			const userId = typeof body.userId === "string" ? body.userId : null;
-			if (!userId) return jsonResponse({ error: "userId required" }, 400);
+			const userId = sessionUser;
 
 			try {
 				const result = await setup(userId);
@@ -406,9 +424,9 @@ export function createTotpModule(config: TotpConfig, db: Database): TotpModule {
 
 		if (path === "/auth/2fa/enable") {
 			const body = await parseBody(request);
-			const userId = typeof body.userId === "string" ? body.userId : null;
+			const userId = sessionUser;
 			const code = typeof body.code === "string" ? body.code : null;
-			if (!userId || !code) return jsonResponse({ error: "userId and code required" }, 400);
+			if (!code) return jsonResponse({ error: "code required" }, 400);
 
 			const result = await enable(userId, code);
 			return jsonResponse(result);
@@ -416,9 +434,9 @@ export function createTotpModule(config: TotpConfig, db: Database): TotpModule {
 
 		if (path === "/auth/2fa/verify") {
 			const body = await parseBody(request);
-			const userId = typeof body.userId === "string" ? body.userId : null;
+			const userId = sessionUser;
 			const code = typeof body.code === "string" ? body.code : null;
-			if (!userId || !code) return jsonResponse({ error: "userId and code required" }, 400);
+			if (!code) return jsonResponse({ error: "code required" }, 400);
 
 			const result = await verify(userId, code);
 			return jsonResponse(result);
@@ -426,9 +444,9 @@ export function createTotpModule(config: TotpConfig, db: Database): TotpModule {
 
 		if (path === "/auth/2fa/disable") {
 			const body = await parseBody(request);
-			const userId = typeof body.userId === "string" ? body.userId : null;
+			const userId = sessionUser;
 			const code = typeof body.code === "string" ? body.code : null;
-			if (!userId || !code) return jsonResponse({ error: "userId and code required" }, 400);
+			if (!code) return jsonResponse({ error: "code required" }, 400);
 
 			const result = await disable(userId, code);
 			return jsonResponse(result);
@@ -436,9 +454,9 @@ export function createTotpModule(config: TotpConfig, db: Database): TotpModule {
 
 		if (path === "/auth/2fa/backup-codes") {
 			const body = await parseBody(request);
-			const userId = typeof body.userId === "string" ? body.userId : null;
+			const userId = sessionUser;
 			const code = typeof body.code === "string" ? body.code : null;
-			if (!userId || !code) return jsonResponse({ error: "userId and code required" }, 400);
+			if (!code) return jsonResponse({ error: "code required" }, 400);
 
 			try {
 				const result = await regenerateBackupCodes(userId, code);

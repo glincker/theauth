@@ -221,7 +221,9 @@ export async function createTheAuth(config: TheAuthConfig) {
 			: null;
 
 	// TOTP — only created when the caller provides config.totp.
-	const totpModule: TotpModule | null = config.totp ? createTotpModule(config.totp, db) : null;
+	const totpModule: TotpModule | null = config.totp
+		? createTotpModule(config.totp, db, sessionManager ?? undefined)
+		: null;
 
 	// Passkey — only created when the caller provides config.passkey.
 	const passkeyModule: PasskeyModule | null = config.passkey

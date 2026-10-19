@@ -10,6 +10,7 @@ import type { Database } from "../src/db/database.js";
 import { createDatabase } from "../src/db/database.js";
 import { createTables } from "../src/db/migrations.js";
 import * as schema from "../src/db/schema.js";
+import { createSessionManager } from "../src/session/session.js";
 
 // Test helpers
 
@@ -398,10 +399,17 @@ describe("createTotpModule — isEnabled", () => {
 describe("createTotpModule — handleRequest", () => {
 	let db: Database;
 	let totp: TotpModule;
+	let authHeader: Record<string, string>;
 
 	beforeEach(async () => {
 		db = await createTestDb();
-		totp = createTotpModule({}, db);
+		const sessions = createSessionManager(
+			{ secret: "test-session-secret-that-is-at-least-32-chars!!" },
+			db,
+		);
+		totp = createTotpModule({}, db, sessions);
+		const { token } = await sessions.create(TEST_USER_ID);
+		authHeader = { Authorization: `Bearer ${token}` };
 	});
 
 	it("returns null for unrecognised paths", async () => {
@@ -419,7 +427,7 @@ describe("createTotpModule — handleRequest", () => {
 	it("POST /auth/2fa/setup returns setup data", async () => {
 		const request = new Request("http://localhost/auth/2fa/setup", {
 			method: "POST",
-			headers: { "Content-Type": "application/json" },
+			headers: { "Content-Type": "application/json", ...authHeader },
 			body: JSON.stringify({ userId: TEST_USER_ID }),
 		});
 		const response = await totp.handleRequest(request);
@@ -431,14 +439,14 @@ describe("createTotpModule — handleRequest", () => {
 		expect(body.backupCodes).toHaveLength(10);
 	});
 
-	it("POST /auth/2fa/setup returns 400 when userId is missing", async () => {
+	it("POST /auth/2fa/setup returns 401 without a session", async () => {
 		const request = new Request("http://localhost/auth/2fa/setup", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({}),
+			body: JSON.stringify({ userId: TEST_USER_ID }),
 		});
 		const response = await totp.handleRequest(request);
-		expect(response?.status).toBe(400);
+		expect(response?.status).toBe(401);
 	});
 
 	it("POST /auth/2fa/enable enables 2FA via HTTP", async () => {
@@ -446,7 +454,7 @@ describe("createTotpModule — handleRequest", () => {
 		const code = generateTestTotp(secret);
 		const request = new Request("http://localhost/auth/2fa/enable", {
 			method: "POST",
-			headers: { "Content-Type": "application/json" },
+			headers: { "Content-Type": "application/json", ...authHeader },
 			body: JSON.stringify({ userId: TEST_USER_ID, code }),
 		});
 		const response = await totp.handleRequest(request);
@@ -463,7 +471,7 @@ describe("createTotpModule — handleRequest", () => {
 		const verifyCode = generateTestTotp(secret);
 		const request = new Request("http://localhost/auth/2fa/verify", {
 			method: "POST",
-			headers: { "Content-Type": "application/json" },
+			headers: { "Content-Type": "application/json", ...authHeader },
 			body: JSON.stringify({ userId: TEST_USER_ID, code: verifyCode }),
 		});
 		const response = await totp.handleRequest(request);
