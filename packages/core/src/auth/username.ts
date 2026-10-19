@@ -25,6 +25,7 @@ import { generateId, pbkdf2Hash, pbkdf2Verify } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
 import { usernameAccounts, users } from "../db/schema.js";
 import type { SessionManager } from "../session/session.js";
+import { sessionUserId } from "./request-session.js";
 import type { SignInGate } from "./sign-in-gate.js";
 import { createSignInGate, SignInGateError, signInGateResponse } from "./sign-in-gate.js";
 
@@ -329,6 +330,15 @@ export function createUsernameAuthModule(
 
 		const b = body as Record<string, unknown>;
 
+		// Account changes act on the signed-in user only. A `userId` in the body is ignored.
+		const needsSession =
+			pathname === "/auth/username/change-password" ||
+			pathname === "/auth/username/change-username";
+		const sessionUser = needsSession ? await sessionUserId(request, sessionManager) : null;
+		if (needsSession && !sessionUser) {
+			return jsonResponse({ error: "Authentication required" }, 401);
+		}
+
 		if (pathname === "/auth/username/sign-up") {
 			if (typeof b.username !== "string" || typeof b.password !== "string") {
 				return jsonResponse({ error: "Missing required fields: username, password" }, 400);
@@ -361,18 +371,11 @@ export function createUsernameAuthModule(
 		}
 
 		if (pathname === "/auth/username/change-password") {
-			if (
-				typeof b.userId !== "string" ||
-				typeof b.current !== "string" ||
-				typeof b.newPassword !== "string"
-			) {
-				return jsonResponse(
-					{ error: "Missing required fields: userId, current, newPassword" },
-					400,
-				);
+			if (!sessionUser || typeof b.current !== "string" || typeof b.newPassword !== "string") {
+				return jsonResponse({ error: "Missing required fields: current, newPassword" }, 400);
 			}
 			try {
-				const result = await changePassword(b.userId, b.current, b.newPassword);
+				const result = await changePassword(sessionUser, b.current, b.newPassword);
 				return jsonResponse(result);
 			} catch (err) {
 				return jsonResponse(
@@ -383,11 +386,11 @@ export function createUsernameAuthModule(
 		}
 
 		if (pathname === "/auth/username/change-username") {
-			if (typeof b.userId !== "string" || typeof b.newUsername !== "string") {
-				return jsonResponse({ error: "Missing required fields: userId, newUsername" }, 400);
+			if (!sessionUser || typeof b.newUsername !== "string") {
+				return jsonResponse({ error: "Missing required field: newUsername" }, 400);
 			}
 			try {
-				const result = await changeUsername(b.userId, b.newUsername);
+				const result = await changeUsername(sessionUser, b.newUsername);
 				return jsonResponse(result);
 			} catch (err) {
 				return jsonResponse(

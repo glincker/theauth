@@ -1,0 +1,23 @@
+/**
+ * Resolve the signed-in user of a request from its session token (Bearer header or session cookie).
+ * Headless handlers use it so they act on the session's user and never on a user id the client sent.
+ */
+
+import { extractToken } from "../plugin/helpers.js";
+import type { SessionManager } from "../session/session.js";
+
+/** The user id of the validated session, or null when there is no session manager, no token or an invalid one. */
+export async function sessionUserId(
+	request: Request,
+	sessionManager: SessionManager | null | undefined,
+): Promise<string | null> {
+	if (!sessionManager) return null;
+	const token = extractToken(request, sessionManager.cookieName);
+	if (!token) return null;
+	try {
+		const session = await sessionManager.validate(token);
+		return session?.userId ?? null;
+	} catch {
+		return null;
+	}
+}

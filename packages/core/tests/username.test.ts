@@ -282,3 +282,71 @@ describe("UsernameAuthModule.signIn — forcePasswordReset", () => {
 		expect(body.error.code).toBe("PASSWORD_RESET_REQUIRED");
 	});
 });
+
+describe("UsernameAuthModule.handleRequest account routes", () => {
+	async function setup() {
+		const db = await createTestDb();
+		const sessionManager = createSessionManager({ secret: SESSION_SECRET }, db);
+		const mod = createUsernameAuthModule({}, db, sessionManager);
+		const victim = await mod.signUp({ username: "victim", password: "Password1!" });
+		const attacker = await mod.signUp({ username: "attacker", password: "Password1!" });
+		const post = (path: string, body: unknown, token?: string) =>
+			mod.handleRequest(
+				new Request(`https://app.example.com/auth/username/${path}`, {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						...(token ? { Authorization: `Bearer ${token}` } : {}),
+					},
+					body: JSON.stringify(body),
+				}),
+			);
+		return { mod, victim, attacker, post };
+	}
+
+	it("change-username without a session is refused and renames nothing", async () => {
+		const { mod, victim, post } = await setup();
+		const res = await post("change-username", { userId: victim.user.id, newUsername: "owned" });
+		expect(res?.status).toBe(401);
+		await expect(mod.signIn({ username: "victim", password: "Password1!" })).resolves.toBeDefined();
+	});
+
+	it("change-username ignores a body userId and renames the session user", async () => {
+		const { mod, victim, attacker, post } = await setup();
+		const res = await post(
+			"change-username",
+			{ userId: victim.user.id, newUsername: "renamed" },
+			attacker.session.token,
+		);
+		expect(res?.status).toBe(200);
+		await expect(mod.signIn({ username: "victim", password: "Password1!" })).resolves.toBeDefined();
+		await expect(
+			mod.signIn({ username: "renamed", password: "Password1!" }),
+		).resolves.toBeDefined();
+	});
+
+	it("change-password without a session is refused", async () => {
+		const { mod, victim, post } = await setup();
+		const res = await post("change-password", {
+			userId: victim.user.id,
+			current: "Password1!",
+			newPassword: "Changed2@pass",
+		});
+		expect(res?.status).toBe(401);
+		await expect(mod.signIn({ username: "victim", password: "Password1!" })).resolves.toBeDefined();
+	});
+
+	it("change-password with a session changes that user's password only", async () => {
+		const { mod, victim, attacker, post } = await setup();
+		const res = await post(
+			"change-password",
+			{ userId: victim.user.id, current: "Password1!", newPassword: "Changed2@pass" },
+			attacker.session.token,
+		);
+		expect(res?.status).toBe(200);
+		await expect(mod.signIn({ username: "victim", password: "Password1!" })).resolves.toBeDefined();
+		await expect(
+			mod.signIn({ username: "attacker", password: "Changed2@pass" }),
+		).resolves.toBeDefined();
+	});
+});

@@ -85,6 +85,8 @@ export interface CreateSessionOptions {
 }
 
 export interface SessionManager {
+	/** Name of the cookie that carries the session token. */
+	readonly cookieName?: string;
 	/**
 	 * Create a new session for the given user.
 	 *
@@ -378,5 +380,12 @@ export function createSessionManager(config: SessionConfig, db: Database): Sessi
 			.map(rowToSession);
 	}
 
-	return { create, validate, revoke, revokeAll, list };
+	return {
+		create,
+		validate,
+		revoke,
+		revokeAll,
+		list,
+		cookieName: config.cookieName ?? "theauth_session",
+	};
 }
