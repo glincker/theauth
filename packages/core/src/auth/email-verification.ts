@@ -114,7 +114,7 @@ export interface EmailVerificationModule {
 	/**
 	 * Handle HTTP requests for email verification endpoints.
 	 *
-	 * - POST /auth/verify-email/send    — { email } for the signed-in user (session required, a body userId is ignored)
+	 * - POST /auth/verify-email/send    : { email } for the signed-in user (session required, a body userId is ignored)
 	 * - POST /auth/verify-email/confirm — { token }
 	 */
 	handleRequest(request: Request): Promise<Response | null>;
