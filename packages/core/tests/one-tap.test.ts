@@ -322,6 +322,7 @@ describe("OneTapModule.handleRequest — user flows", () => {
 			id: existingId,
 			email: "existing@example.com",
 			name: "Existing User",
+			emailVerified: 1,
 			createdAt: now,
 			updatedAt: now,
 		});
@@ -365,6 +366,7 @@ describe("OneTapModule.handleRequest — user flows", () => {
 			id: "pre-existing-id",
 			email: "known@example.com",
 			name: "Known User",
+			emailVerified: 1,
 			createdAt: now,
 			updatedAt: now,
 		});
@@ -406,5 +408,79 @@ describe("OneTapModule.handleRequest — user flows", () => {
 
 		const response = await customMod.handleRequest(req);
 		expect(response?.status).toBe(200);
+	});
+});
+
+// Suite: email linking needs both sides verified
+
+describe("OneTapModule.handleRequest: email linking", () => {
+	let db: Database;
+
+	async function signInWith(
+		config: { unsafeAllowUnverifiedEmailLinking?: boolean },
+		token: string,
+	): Promise<Response | null> {
+		const sessionManager = createSessionManager({ secret: SESSION_SECRET }, db);
+		const mod = createOneTapModule({ clientId: VALID_CLIENT_ID, ...config }, db, sessionManager);
+		return mod.handleRequest(makeCallbackRequest({ credential: token }));
+	}
+
+	async function insertUser(emailVerified: 0 | 1) {
+		const now = new Date();
+		await db.insert(users).values({
+			id: "local-user",
+			email: "victim@example.com",
+			name: "Local",
+			emailVerified,
+			createdAt: now,
+			updatedAt: now,
+		});
+	}
+
+	beforeEach(async () => {
+		db = await createTestDb();
+	});
+
+	it("refuses to sign in to an unverified local account", async () => {
+		await insertUser(0);
+		const res = await signInWith({}, await makeIdToken({ email: "victim@example.com" }));
+		expect(res?.status).toBe(409);
+	});
+
+	it("refuses when Google does not vouch for the address", async () => {
+		await insertUser(1);
+		const res = await signInWith(
+			{},
+			await makeIdToken({ email: "victim@example.com", email_verified: false }),
+		);
+		expect(res?.status).toBe(409);
+	});
+
+	it("signs in when both sides are verified, matching the address case-insensitively", async () => {
+		await insertUser(1);
+		const res = await signInWith({}, await makeIdToken({ email: "Victim@Example.com" }));
+		expect(res?.status).toBe(200);
+		const body = (await res?.json()) as { user: { id: string } };
+		expect(body.user.id).toBe("local-user");
+	});
+
+	it("keeps the old behavior behind unsafeAllowUnverifiedEmailLinking", async () => {
+		await insertUser(0);
+		const res = await signInWith(
+			{ unsafeAllowUnverifiedEmailLinking: true },
+			await makeIdToken({ email: "victim@example.com" }),
+		);
+		expect(res?.status).toBe(200);
+	});
+
+	it("stores a new user as verified only when Google says so", async () => {
+		await signInWith({}, await makeIdToken({ email: "new1@example.com", sub: "g1" }));
+		await signInWith(
+			{},
+			await makeIdToken({ email: "new2@example.com", sub: "g2", email_verified: false }),
+		);
+		const rows = await db.select().from(users).all();
+		expect(rows.find((u) => u.email === "new1@example.com")?.emailVerified).toBe(1);
+		expect(rows.find((u) => u.email === "new2@example.com")?.emailVerified).toBe(0);
 	});
 });
