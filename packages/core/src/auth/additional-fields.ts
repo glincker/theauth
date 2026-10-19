@@ -304,12 +304,16 @@ export function additionalFields(config: AdditionalFieldsConfig = {}): TheAuthPl
 					requireAuth: true,
 					description: "Get additional fields for a user",
 				},
-				async handler(request, _endpointCtx) {
+				async handler(request, endpointCtx) {
+					const session = await endpointCtx.getUser(request);
+					if (!session) return jsonResponse({ error: "Authentication required" }, 401);
 					const url = new URL(request.url);
 					const userId = url.searchParams.get("userId");
 					if (!userId) {
 						return jsonResponse({ error: "Missing required query parameter: userId" }, 400);
 					}
+					// Only the signed-in user's own fields are served.
+					if (userId !== session.id) return jsonResponse({ error: "Forbidden" }, 403);
 
 					try {
 						const fields = await mod.getUserFields(userId);
@@ -331,7 +335,9 @@ export function additionalFields(config: AdditionalFieldsConfig = {}): TheAuthPl
 					requireAuth: true,
 					description: "Set additional fields on a user",
 				},
-				async handler(request, _endpointCtx) {
+				async handler(request, endpointCtx) {
+					const session = await endpointCtx.getUser(request);
+					if (!session) return jsonResponse({ error: "Authentication required" }, 401);
 					let body: Record<string, unknown>;
 					try {
 						body = (await request.json()) as Record<string, unknown>;
@@ -343,6 +349,8 @@ export function additionalFields(config: AdditionalFieldsConfig = {}): TheAuthPl
 					if (!userId) {
 						return jsonResponse({ error: "Missing required field: userId" }, 400);
 					}
+					// Only the signed-in user's own fields may be written.
+					if (userId !== session.id) return jsonResponse({ error: "Forbidden" }, 403);
 
 					const fields =
 						body.fields !== null &&
