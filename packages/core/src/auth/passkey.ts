@@ -25,6 +25,7 @@ import {
 	toBase64Url,
 	toHex,
 } from "../crypto/web-crypto.js";
+import { claimCount } from "../db/claim.js";
 import type { Database } from "../db/database.js";
 import { passkeyChallenges, passkeyCredentials } from "../db/schema.js";
 import { decodeCbor } from "./cbor.js";
@@ -666,8 +667,18 @@ export function createPasskeyModule(config: PasskeyConfig, db: Database): Passke
 			);
 		}
 
-		// Delete the challenge FIRST (one-time use, prevent replay even if later steps fail)
-		await db.delete(passkeyChallenges).where(eq(passkeyChallenges.id, challengeRow.id));
+		// Delete the challenge FIRST (one-time use, prevent replay even if later steps fail).
+		// The delete is the claim: only the caller that removed the row may continue.
+		if (
+			(await claimCount(
+				db.delete(passkeyChallenges).where(eq(passkeyChallenges.id, challengeRow.id)),
+			)) === 0
+		) {
+			throw new PasskeyError(
+				PASSKEY_ERROR.CHALLENGE_NOT_FOUND,
+				"Challenge not found or already used",
+			);
+		}
 
 		if (challengeRow.expiresAt < new Date()) {
 			throw new PasskeyError(PASSKEY_ERROR.CHALLENGE_EXPIRED, "Challenge expired");
@@ -876,8 +887,18 @@ export function createPasskeyModule(config: PasskeyConfig, db: Database): Passke
 			);
 		}
 
-		// Delete the challenge FIRST (one-time use, prevent replay even if later steps fail)
-		await db.delete(passkeyChallenges).where(eq(passkeyChallenges.id, challengeRow.id));
+		// Delete the challenge FIRST (one-time use, prevent replay even if later steps fail).
+		// The delete is the claim: only the caller that removed the row may continue.
+		if (
+			(await claimCount(
+				db.delete(passkeyChallenges).where(eq(passkeyChallenges.id, challengeRow.id)),
+			)) === 0
+		) {
+			throw new PasskeyError(
+				PASSKEY_ERROR.CHALLENGE_NOT_FOUND,
+				"Challenge not found or already used",
+			);
+		}
 
 		if (challengeRow.expiresAt < new Date()) {
 			throw new PasskeyError(PASSKEY_ERROR.CHALLENGE_EXPIRED, "Challenge expired");

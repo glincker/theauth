@@ -42,6 +42,7 @@ import type { JWTPayload, JWTVerifyOptions } from "jose";
 import { importJWK, jwtVerify, SignJWT } from "jose";
 import { z } from "zod";
 import { generateId, randomBytesHex, sha256 } from "../crypto/web-crypto.js";
+import { claimCount } from "../db/claim.js";
 import type { Database } from "../db/database.js";
 import { jwtRefreshTokens } from "../db/schema.js";
 import type { AuthError, Result, TheAuthError } from "../mcp/types.js";
@@ -476,10 +477,18 @@ export function createJwtSessionModule(config: JwtSessionConfig, db: Database): 
 			}
 
 			// Mark the old token as used before issuing a new pair (rotate)
-			await db
-				.update(jwtRefreshTokens)
-				.set({ used: true })
-				.where(and(eq(jwtRefreshTokens.id, record.id), eq(jwtRefreshTokens.used, false)));
+			const claimed = await claimCount(
+				db
+					.update(jwtRefreshTokens)
+					.set({ used: true })
+					.where(and(eq(jwtRefreshTokens.id, record.id), eq(jwtRefreshTokens.used, false))),
+			);
+			if (claimed === 0) {
+				return {
+					success: false,
+					error: makeError("REFRESH_TOKEN_USED", "Refresh token has already been used"),
+				};
+			}
 
 			// Issue new token pair for the same user
 			return createSession({ id: record.userId });

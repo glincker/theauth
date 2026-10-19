@@ -32,10 +32,11 @@
  * ```
  */
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import * as jose from "jose";
 import { z } from "zod";
 import { generateId, randomBytesHex, sha256, sha256Raw } from "../crypto/web-crypto.js";
+import { claimCount } from "../db/claim.js";
 import type { Database } from "../db/database.js";
 import { oidcAuthCodes, oidcClients, oidcRefreshTokens } from "../db/schema.js";
 import type { AuthError, Result, TheAuthError } from "../mcp/types.js";
@@ -680,8 +681,19 @@ export function createOidcProviderModule(
 			};
 		}
 
-		// Mark as used immediately to prevent replay
-		await db.update(oidcAuthCodes).set({ used: true }).where(eq(oidcAuthCodes.id, authCode.id));
+		// Claim the code with one conditional write, so of two concurrent exchanges only one wins.
+		const claimed = await claimCount(
+			db
+				.update(oidcAuthCodes)
+				.set({ used: true })
+				.where(and(eq(oidcAuthCodes.id, authCode.id), eq(oidcAuthCodes.used, false))),
+		);
+		if (claimed === 0) {
+			return {
+				success: false,
+				error: makeError("CODE_ALREADY_USED", "Authorization code has already been used"),
+			};
+		}
 
 		// Validate client
 		if (authCode.clientId !== clientId) {
@@ -778,11 +790,19 @@ export function createOidcProviderModule(
 			};
 		}
 
-		// Revoke old refresh token (rotation)
-		await db
-			.update(oidcRefreshTokens)
-			.set({ revoked: true })
-			.where(eq(oidcRefreshTokens.id, record.id));
+		// Revoke old refresh token (rotation). The conditional write picks one winner among concurrent refreshes.
+		const rotated = await claimCount(
+			db
+				.update(oidcRefreshTokens)
+				.set({ revoked: true })
+				.where(and(eq(oidcRefreshTokens.id, record.id), eq(oidcRefreshTokens.revoked, false))),
+		);
+		if (rotated === 0) {
+			return {
+				success: false,
+				error: makeError("REFRESH_TOKEN_REVOKED", "Refresh token has been revoked"),
+			};
+		}
 
 		// Issue new token set
 		const scopes = record.scopes.split(" ").filter(Boolean);
