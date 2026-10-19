@@ -24,13 +24,15 @@ import { constantTimeEqual, fromHex, generateId, sha256 } from "../crypto/web-cr
 import type { Database } from "../db/database.js";
 import { emailOtps, users } from "../db/schema.js";
 import type { SessionManager } from "../session/session.js";
+import type { ClaimOptions } from "./email-claim.js";
+import { claimVerifiedMailbox } from "./email-claim.js";
 import { normalizeEmail } from "./normalize-email.js";
 import type { SignInGate } from "./sign-in-gate.js";
 import { createSignInGate, SignInGateError, signInGateResponse } from "./sign-in-gate.js";
 
 // Public types
 
-export interface EmailOtpConfig {
+export interface EmailOtpConfig extends ClaimOptions {
 	/** Send the OTP code via email. */
 	sendOtp: (email: string, code: string) => Promise<void>;
 	/** Digit length of the generated code (default: 6) */
@@ -214,6 +216,7 @@ export function createEmailOtpModule(
 		if (!consumed[0]) return null;
 
 		const user = await findOrCreateUser(email);
+		await claimVerifiedMailbox(db, user.id, config, (id) => sessionManager.revokeAll(id));
 		const decision = await gate.evaluate({
 			userId: user.id,
 			method: "email_otp",
