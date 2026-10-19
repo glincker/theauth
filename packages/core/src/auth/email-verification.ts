@@ -43,8 +43,10 @@ import { eq } from "drizzle-orm";
 import type { Database } from "../db/database.js";
 import { users } from "../db/schema.js";
 import type { AuthError, Result, TheAuthError } from "../mcp/types.js";
+import type { SessionManager } from "../session/session.js";
 import { normalizeEmail } from "./normalize-email.js";
 import type { OneTimeTokenModule } from "./one-time-token.js";
+import { sessionUserId } from "./request-session.js";
 
 // Re-export shared types
 
@@ -112,7 +114,7 @@ export interface EmailVerificationModule {
 	/**
 	 * Handle HTTP requests for email verification endpoints.
 	 *
-	 * - POST /auth/verify-email/send    — { userId, email }
+	 * - POST /auth/verify-email/send    — { email } for the signed-in user (session required, a body userId is ignored)
 	 * - POST /auth/verify-email/confirm — { token }
 	 */
 	handleRequest(request: Request): Promise<Response | null>;
@@ -142,6 +144,7 @@ export function createEmailVerificationModule(
 	config: EmailVerificationConfig,
 	db: Database,
 	tokenModule: OneTimeTokenModule,
+	sessionManager?: SessionManager,
 ): EmailVerificationModule {
 	const tokenTtl = config.tokenTtlSeconds ?? DEFAULT_TOKEN_TTL_SECONDS;
 
@@ -291,11 +294,22 @@ export function createEmailVerificationModule(
 		const b = body as Record<string, unknown>;
 
 		if (pathname === "/auth/verify-email/send") {
-			if (typeof b.userId !== "string" || typeof b.email !== "string") {
-				return jsonResponse({ error: "Missing required fields: userId, email" }, 400);
+			// Act on the signed-in user only. A `userId` in the body is ignored, and the address must
+			// be the one on that user's account, so a token cannot be mailed to a third party.
+			const sessionUser = await sessionUserId(request, sessionManager);
+			if (!sessionUser) return jsonResponse({ error: "Authentication required" }, 401);
+			if (typeof b.email !== "string") {
+				return jsonResponse({ error: "Missing required field: email" }, 400);
+			}
+			const owner = await db
+				.select({ email: users.email })
+				.from(users)
+				.where(eq(users.id, sessionUser));
+			if (!owner[0] || normalizeEmail(owner[0].email) !== normalizeEmail(b.email)) {
+				return jsonResponse({ error: "Email does not match the signed-in user" }, 400);
 			}
 
-			const result = await sendVerification(b.userId, b.email);
+			const result = await sendVerification(sessionUser, b.email);
 			if (!result.success) {
 				const status = result.error.code === "USER_NOT_FOUND" ? 404 : 500;
 				return jsonResponse({ error: result.error.message }, status);

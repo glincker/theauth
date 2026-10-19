@@ -12,6 +12,8 @@ import type { Database } from "../src/db/database.js";
 import { createDatabase } from "../src/db/database.js";
 import { createTables } from "../src/db/migrations.js";
 import { users } from "../src/db/schema.js";
+import type { SessionManager } from "../src/session/session.js";
+import { createSessionManager } from "../src/session/session.js";
 
 async function createTestDb(): Promise<Database> {
 	const db = await createDatabase({ provider: "sqlite", url: ":memory:" });
@@ -41,9 +43,14 @@ describe("EmailVerificationModule", () => {
 	let db: Database;
 	let verificationModule: EmailVerificationModule;
 	let sendVerificationEmail: ReturnType<typeof vi.fn>;
+	let sessions: SessionManager;
 
 	beforeEach(async () => {
 		db = await createTestDb();
+		sessions = createSessionManager(
+			{ secret: "test-session-secret-that-is-at-least-32-chars!!" },
+			db,
+		);
 		sendVerificationEmail = vi.fn().mockResolvedValue(undefined);
 		const tokenModule = createOneTimeTokenModule({}, db);
 		verificationModule = createEmailVerificationModule(
@@ -53,6 +60,7 @@ describe("EmailVerificationModule", () => {
 			},
 			db,
 			tokenModule,
+			sessions,
 		);
 	});
 
@@ -252,11 +260,12 @@ describe("EmailVerificationModule", () => {
 	describe("handleRequest", () => {
 		it("POST /auth/verify-email/send returns 204", async () => {
 			const { userId } = await insertUser(db, "alice@example.com");
+			const { token } = await sessions.create(userId);
 
 			const request = new Request("http://localhost/auth/verify-email/send", {
 				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ userId, email: "alice@example.com" }),
+				headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+				body: JSON.stringify({ email: "alice@example.com" }),
 			});
 
 			const response = await verificationModule.handleRequest(request);
@@ -265,7 +274,7 @@ describe("EmailVerificationModule", () => {
 			expect(sendVerificationEmail).toHaveBeenCalledOnce();
 		});
 
-		it("POST /auth/verify-email/send returns 404 for missing user", async () => {
+		it("POST /auth/verify-email/send returns 401 without a session", async () => {
 			const request = new Request("http://localhost/auth/verify-email/send", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
@@ -274,14 +283,16 @@ describe("EmailVerificationModule", () => {
 
 			const response = await verificationModule.handleRequest(request);
 			expect(response).not.toBeNull();
-			expect(response!.status).toBe(404);
+			expect(response!.status).toBe(401);
 		});
 
 		it("POST /auth/verify-email/send returns 400 on missing fields", async () => {
+			const { userId } = await insertUser(db, "alice@example.com");
+			const { token } = await sessions.create(userId);
 			const request = new Request("http://localhost/auth/verify-email/send", {
 				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ email: "alice@example.com" }),
+				headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+				body: JSON.stringify({}),
 			});
 
 			const response = await verificationModule.handleRequest(request);

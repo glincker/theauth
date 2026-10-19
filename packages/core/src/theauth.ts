@@ -267,7 +267,12 @@ export async function createTheAuth(config: TheAuthConfig) {
 
 	// Email verification — only created when caller provides config.emailVerification.
 	const emailVerificationModule: EmailVerificationModule | null = config.emailVerification
-		? createEmailVerificationModule(config.emailVerification, db, oneTimeTokenModule)
+		? createEmailVerificationModule(
+				config.emailVerification,
+				db,
+				oneTimeTokenModule,
+				sessionManager ?? undefined,
+			)
 		: null;
 
 	// Phone auth — only created when the caller provides config.phone.
