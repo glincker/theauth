@@ -5,8 +5,8 @@
  * policy engine can share one implementation.
  */
 
-import { and, eq, gte } from "drizzle-orm";
-import { generateId } from "../crypto/web-crypto.js";
+import { and, eq, gte, sql } from "drizzle-orm";
+import { claimCount } from "../db/claim.js";
 import type { Database } from "../db/database.js";
 import { rateLimits } from "../db/schema.js";
 import type { Permission, PermissionConstraints } from "../types.js";
@@ -165,7 +165,34 @@ export async function checkRateLimit(
 		return { allowed: true };
 	}
 
-	const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+	const now = Date.now();
+	const oneHourAgo = new Date(now - 60 * 60 * 1000);
+	const currentWindow = new Date(Math.floor(now / (5 * 60 * 1000)) * (5 * 60 * 1000));
+	// One row per bucket on a deterministic id, so two first calls in a bucket collide on the primary key.
+	const bucketId = `rl:${agentId}:${resource}:${Math.floor(currentWindow.getTime() / 1000)}`;
+	const bump = (delta: number) =>
+		claimCount(
+			db
+				.update(rateLimits)
+				.set({ count: sql`${rateLimits.count} + ${delta}` })
+				.where(eq(rateLimits.id, bucketId)),
+		);
+
+	// Reserve the slot first with one guarded increment, then sum. A read then write let parallel calls all pass.
+	if ((await bump(1)) === 0) {
+		try {
+			await db.insert(rateLimits).values({
+				id: bucketId,
+				agentId,
+				resource,
+				windowStart: currentWindow,
+				count: 1,
+			});
+		} catch (err) {
+			// Another call created the bucket first: add to its row instead.
+			if ((await bump(1)) === 0) throw err;
+		}
+	}
 
 	const rows = await db
 		.select()
@@ -177,32 +204,15 @@ export async function checkRateLimit(
 				gte(rateLimits.windowStart, oneHourAgo),
 			),
 		);
-
 	const totalCalls = rows.reduce((sum, r) => sum + r.count, 0);
 
-	if (totalCalls >= maxCallsPerHour) {
+	if (totalCalls > maxCallsPerHour) {
+		// Over the limit: hand the slot back. A call may be refused when it would just have fit, never the reverse.
+		await bump(-1);
 		return {
 			allowed: false,
-			reason: rateLimitReason(totalCalls, maxCallsPerHour, resource),
+			reason: rateLimitReason(totalCalls - 1, maxCallsPerHour, resource),
 		};
-	}
-
-	const currentWindow = new Date(Math.floor(Date.now() / (5 * 60 * 1000)) * (5 * 60 * 1000));
-	const existing = rows.find((r) => r.windowStart.getTime() === currentWindow.getTime());
-
-	if (existing) {
-		await db
-			.update(rateLimits)
-			.set({ count: existing.count + 1 })
-			.where(eq(rateLimits.id, existing.id));
-	} else {
-		await db.insert(rateLimits).values({
-			id: generateId(),
-			agentId,
-			resource,
-			windowStart: currentWindow,
-			count: 1,
-		});
 	}
 
 	return { allowed: true };
