@@ -123,7 +123,8 @@ Factory that resolves all defaults. Returns an immutable config object passed to
 | `endpoints.signOut` | `string` | `"/api/auth/logout"` | POST sign out |
 | `cookies.sessionPrefix` | `string` | `"glinr"` | Cookie name prefix |
 | `cookies.refresh` | `string` | `"{prefix}-refresh-token"` | Refresh cookie name |
-| `cookieCacheMaxAgeMs` | `number` | `300_000` (5 min) | Session cache TTL, `0` to disable |
+| `secret` | `string` | none | Signs the session cache cookie, at least 32 characters, server-only. Without it the cache is off and every `getServerSession` call asks the backend |
+| `cookieCacheMaxAgeMs` | `number` | `300_000` (5 min) | Session cache TTL when `secret` is set, `0` to disable |
 | `expiryRefreshBufferS` | `number` | `60` | Proactive refresh threshold |
 | `mapUser` | `(raw) => TUser \| null` | identity | Map backend payload to your User type |
 | `isProd` | `boolean` | `NODE_ENV === "production"` | Controls `__Host-` cookie prefix |
@@ -205,7 +206,7 @@ session?.user.role; // typed as "admin" | "member"
 
 ## Cookie cache tradeoffs
 
-The session cache stores `{ user, expiresAt, stampedAt }` in a short-lived httpOnly cookie. On cache hit (within `cookieCacheMaxAgeMs`), `getServerSession` returns immediately without calling the backend.
+The session cache stores `{ user, expiresAt, stampedAt }` in a short-lived httpOnly cookie. It is HMAC signed with `secret` and bound to the session token, and it is only used when `secret` is set. On cache hit (within `cookieCacheMaxAgeMs`), `getServerSession` returns immediately without calling the backend.
 
 **Benefits**: reduces backend load; avoids 50–200ms network hop per RSC render.
 

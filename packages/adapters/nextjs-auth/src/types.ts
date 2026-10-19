@@ -48,8 +48,16 @@ export interface AuthConfig<TUser = DefaultUser> {
 	/** Cookie name overrides. */
 	cookies?: Partial<AuthCookieConfig>;
 	/**
-	 * Skip calling the backend for getServerSession() if the session cache
-	 * cookie is fresher than this many milliseconds. Set to 0 to disable.
+	 * Secret that signs the session cache cookie, at least 32 characters (for example
+	 * `openssl rand -base64 48` in a server-only env var). Without it the cache cookie is
+	 * not used and getServerSession asks the backend every time, because an unsigned cache
+	 * can be written by hand. Never expose it to the browser.
+	 */
+	secret?: string;
+	/**
+	 * Skip calling the backend for getServerSession() if the signed session cache
+	 * cookie is fresher than this many milliseconds. Set to 0 to disable. Only used
+	 * when `secret` is set.
 	 * Default: 300_000 (5 minutes — matches better-auth's cookie cache TTL).
 	 */
 	cookieCacheMaxAgeMs?: number;
@@ -84,6 +92,8 @@ export interface ResolvedAuthConfig<TUser = DefaultUser> {
 		/** Session cache cookie name. */
 		cacheName: string;
 	};
+	/** Session cache signing secret, or null when the cache is off. */
+	secret: string | null;
 	cookieCacheMaxAgeMs: number;
 	expiryRefreshBufferS: number;
 	mapUser: (raw: unknown) => TUser | null;

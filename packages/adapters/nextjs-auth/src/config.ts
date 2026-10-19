@@ -28,6 +28,9 @@ export function createAuthConfig<TUser = DefaultUser>(
 	input: AuthConfig<TUser>,
 ): ResolvedAuthConfig<TUser> {
 	const isProd = input.isProd ?? process.env.NODE_ENV === "production";
+	if (input.secret !== undefined && input.secret.length < 32) {
+		throw new Error("createAuthConfig: secret must be at least 32 characters.");
+	}
 
 	const sessionPrefix = input.cookies?.sessionPrefix ?? "glinr";
 	const refreshCookieName = input.cookies?.refresh ?? `${sessionPrefix}-refresh-token`;
@@ -57,6 +60,7 @@ export function createAuthConfig<TUser = DefaultUser>(
 			csrfName,
 			cacheName,
 		},
+		secret: input.secret ?? null,
 		cookieCacheMaxAgeMs: input.cookieCacheMaxAgeMs ?? DEFAULT_COOKIE_CACHE_MAX_AGE_MS,
 		expiryRefreshBufferS: input.expiryRefreshBufferS ?? DEFAULT_EXPIRY_REFRESH_BUFFER_S,
 		mapUser: input.mapUser ?? defaultMapUser,

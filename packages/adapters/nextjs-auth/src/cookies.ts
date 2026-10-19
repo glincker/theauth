@@ -2,6 +2,7 @@ import "server-only";
 
 import { cookies } from "next/headers";
 import type { NextResponse } from "next/server";
+import { signSessionCache, verifySessionCache } from "./session-cache.js";
 import type { ResolvedAuthConfig, SessionCacheEntry } from "./types.js";
 
 // Cookie read helpers (server-only)
@@ -31,45 +32,34 @@ export async function hasSessionCookie<TUser>(config: ResolvedAuthConfig<TUser>)
 
 // Session cache cookie (better-auth-inspired cookie cache)
 //
-// Instead of calling the backend on every RSC render, we store a lightweight
-// JSON blob {user, expiresAt, stampedAt} in a short-lived cookie. If the
-// cookie is fresher than cookieCacheMaxAgeMs we return it immediately.
-//
-// v0.1: plain JSON (no HMAC signing). The cookie is httpOnly+sameSite=lax so
-// it can only be set by the server — a passive attacker reading TLS can see
-// it but cannot forge it (they'd need the access token anyway). An active
-// MITM could poison it, but that already requires breaking TLS. v0.2 will
-// add HMAC-SHA256 signing for defence-in-depth.
-//
-// Tradeoff: session data (user id, email, name) is stored in a cookie. Any
-// code path that can read cookies will see this. For most apps this is
-// acceptable since the same information is in the JWT claims anyway.
+// Instead of calling the backend on every RSC render, a lightweight blob {user, expiresAt,
+// stampedAt} is kept in a short-lived cookie. It is HMAC signed and bound to the session token
+// (see session-cache.ts), and it is only used when `secret` is configured. Without a secret there
+// is no way to tell a genuine entry from a hand-written one, so the cache is off and every
+// getServerSession call asks the backend. Versions up to 0.2.0 trusted unsigned JSON here, which
+// let anyone write a cookie and be treated as any user.
 
 export async function readSessionCache<TUser>(
 	config: ResolvedAuthConfig<TUser>,
 ): Promise<SessionCacheEntry<TUser> | null> {
-	if (config.cookieCacheMaxAgeMs === 0) return null;
+	if (config.cookieCacheMaxAgeMs === 0 || !config.secret) return null;
 	const store = await cookies();
 	const raw = store.get(config.cookies.cacheName)?.value;
 	if (!raw) return null;
-	try {
-		const entry = JSON.parse(raw) as SessionCacheEntry<TUser>;
-		const age = Date.now() - entry.stampedAt;
-		if (age > config.cookieCacheMaxAgeMs) return null;
-		return entry;
-	} catch {
-		return null;
-	}
+	const token = await getSessionToken(config);
+	return verifySessionCache<TUser>(config.secret, token, raw, config.cookieCacheMaxAgeMs);
 }
 
 export async function writeSessionCache<TUser>(
 	config: ResolvedAuthConfig<TUser>,
 	entry: SessionCacheEntry<TUser>,
 ): Promise<void> {
-	if (config.cookieCacheMaxAgeMs === 0) return;
+	if (config.cookieCacheMaxAgeMs === 0 || !config.secret) return;
 	try {
+		const token = await getSessionToken(config);
+		if (!token) return;
 		const store = await cookies();
-		store.set(config.cookies.cacheName, JSON.stringify(entry), {
+		store.set(config.cookies.cacheName, await signSessionCache(config.secret, token, entry), {
 			httpOnly: true,
 			secure: config.isProd,
 			sameSite: "lax",
