@@ -784,6 +784,8 @@ export function createOidcProviderModule(
 		}
 
 		if (record.revoked) {
+			// A rotated token came back: assume it leaked and end the family (RFC 9700 4.14.2).
+			await revokeRefreshFamily(record.userId, record.clientId);
 			return {
 				success: false,
 				error: makeError("REFRESH_TOKEN_REVOKED", "Refresh token has been revoked"),
@@ -798,6 +800,7 @@ export function createOidcProviderModule(
 				.where(and(eq(oidcRefreshTokens.id, record.id), eq(oidcRefreshTokens.revoked, false))),
 		);
 		if (rotated === 0) {
+			await revokeRefreshFamily(record.userId, record.clientId);
 			return {
 				success: false,
 				error: makeError("REFRESH_TOKEN_REVOKED", "Refresh token has been revoked"),
@@ -808,6 +811,22 @@ export function createOidcProviderModule(
 		const scopes = record.scopes.split(" ").filter(Boolean);
 		const sid = sidIndex ? await sidIndex.latest(record.userId, clientId) : null;
 		return generateTokenSet(record.userId, clientId, scopes, null, sid);
+	}
+
+	/**
+	 * The 1.x schema has no family id, so the family is every refresh token the user holds for this client.
+	 */
+	async function revokeRefreshFamily(userId: string, clientId: string): Promise<void> {
+		await db
+			.update(oidcRefreshTokens)
+			.set({ revoked: true })
+			.where(
+				and(
+					eq(oidcRefreshTokens.userId, userId),
+					eq(oidcRefreshTokens.clientId, clientId),
+					eq(oidcRefreshTokens.revoked, false),
+				),
+			);
 	}
 
 	async function authenticateClient(
