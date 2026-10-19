@@ -22,6 +22,7 @@ import { hmacSha256, sha256 } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
 import { auditLogs } from "../db/schema.js";
 import { computePseudonyms, resolvePseudonymKey } from "./pseudonym.js";
+import { scrubNul } from "./scrub.js";
 
 export type AuditInsert = typeof auditLogs.$inferInsert;
 export type AuditRow = typeof auditLogs.$inferSelect;
@@ -208,8 +209,9 @@ async function appendChained(
 ): Promise<void> {
 	// Whole seconds, because that is all the SQLite timestamp column keeps.
 	// Hashing the truncated value keeps read-back rows verifiable.
+	// NUL is scrubbed before hashing so the hashed text is what every backend stores.
 	const stamped: AuditInsert = {
-		...values,
+		...scrubNul(values),
 		hashVersion: CURRENT_HASH_VERSION,
 		timestamp: new Date(Math.floor(values.timestamp.getTime() / 1000) * 1000),
 	};
