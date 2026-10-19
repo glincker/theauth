@@ -53,7 +53,9 @@ function isResourceSubset(parentResource: string, childResource: string): boolea
 		if (parentParts[i] !== childParts[i]) return false;
 	}
 
-	return parentParts.length <= childParts.length;
+	// Every parent segment matched literally, so the child must not go deeper than the parent.
+	// An exact `tool:db` grant does not cover `tool:db:secrets` (the runtime matcher agrees).
+	return parentParts.length === childParts.length;
 }
 
 /**
