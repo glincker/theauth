@@ -669,66 +669,71 @@ async function verifySamlSignature(doc: XmlNode, certPem: string): Promise<boole
 		nodeAlgo = "RSA-SHA256";
 	}
 
-	// Verify digest
-	const referenceNode = findElement(signedInfoNode, "Reference");
-	if (referenceNode) {
-		const digestValueNode = findElement(referenceNode, "DigestValue");
-		const digestMethodNode = findElement(referenceNode, "DigestMethod");
-		if (digestValueNode && digestMethodNode) {
-			const expectedDigest = digestValueNode.textContent.replace(/\s/g, "");
-			const digestAlgo = digestMethodNode.attributes.get("Algorithm") ?? "";
+	// Verify the digest. Every check here fails closed: a signature that is valid over content that
+	// is not the login assertion must not authenticate anyone.
+	const references = findAllElements(signedInfoNode, "Reference");
+	if (references.length !== 1) return false;
+	const referenceNode = references[0] as XmlNode;
+	const digestValueNode = findElement(referenceNode, "DigestValue");
+	const digestMethodNode = findElement(referenceNode, "DigestMethod");
+	if (!digestValueNode || !digestMethodNode) return false;
+	const expectedDigest = digestValueNode.textContent.replace(/\s/g, "");
+	if (!expectedDigest) return false;
+	const digestAlgo = digestMethodNode.attributes.get("Algorithm") ?? "";
 
-			const refUri = referenceNode.attributes.get("URI") ?? "";
-			// Find the referenced element (URI is #id)
-			const refId = refUri.startsWith("#") ? refUri.substring(1) : "";
-
-			let referencedContent = "";
-			if (refId) {
-				// Find the element with matching ID
-				const findById = (node: XmlNode): XmlNode | null => {
-					const id =
-						node.attributes.get("ID") ?? node.attributes.get("Id") ?? node.attributes.get("id");
-					if (id === refId) return node;
-					for (const child of node.children) {
-						const found = findById(child);
-						if (found) return found;
-					}
-					return null;
-				};
-				const referencedNode = findById(doc);
-				if (referencedNode) {
-					// For enveloped signature transform, we need the content without the Signature element
-					referencedContent = removeSignatureFromXml(referencedNode.rawOuterXml);
-				}
-			} else {
-				// Empty URI means the whole document
-				referencedContent = removeSignatureFromXml(doc.rawOuterXml);
-			}
-
-			if (referencedContent && expectedDigest) {
-				let digestHashName: "SHA-256" | "SHA-1";
-				if (digestAlgo.includes("sha256") || digestAlgo.includes("SHA256")) {
-					digestHashName = "SHA-256";
-				} else if (digestAlgo.includes("sha1") || digestAlgo.includes("SHA1")) {
-					digestHashName = "SHA-1";
-				} else {
-					digestHashName = "SHA-256";
-				}
-
-				const contentBuf = new TextEncoder().encode(referencedContent);
-				const digestBuf = await globalThis.crypto.subtle.digest(digestHashName, contentBuf);
-				const digestBytes = new Uint8Array(digestBuf);
-				let digestBinary = "";
-				for (let i = 0; i < digestBytes.length; i++) {
-					digestBinary += String.fromCharCode(digestBytes[i] as number);
-				}
-				const actualDigest = btoa(digestBinary);
-				if (actualDigest !== expectedDigest) {
-					return false;
-				}
-			}
-		}
+	// The referenced element: the whole document (empty URI) or the unique element with that ID.
+	const refUri = referenceNode.attributes.get("URI") ?? "";
+	let referencedNode: XmlNode | null;
+	if (refUri === "") {
+		referencedNode = doc;
+	} else if (refUri.startsWith("#")) {
+		const refId = refUri.substring(1);
+		const matches: XmlNode[] = [];
+		const collect = (node: XmlNode): void => {
+			const id =
+				node.attributes.get("ID") ?? node.attributes.get("Id") ?? node.attributes.get("id");
+			if (id === refId) matches.push(node);
+			for (const child of node.children) collect(child);
+		};
+		collect(doc);
+		// A duplicated ID is the classic signature wrapping setup.
+		referencedNode = matches.length === 1 ? (matches[0] as XmlNode) : null;
+	} else {
+		referencedNode = null;
 	}
+	if (!referencedNode) return false;
+
+	// Enveloped signature: the Signature sits directly inside the element it covers.
+	if (!referencedNode.children.includes(signatureNode)) return false;
+
+	// Claims are read from the assertion, so there must be exactly one and the signature must
+	// cover it (directly, or through the Response that contains it).
+	const assertions = findAllElements(doc, "Assertion");
+	if (assertions.length > 1) return false;
+	if (referencedNode !== doc && referencedNode !== assertions[0]) return false;
+
+	const referencedContent = removeSignatureFromXml(
+		referencedNode === doc ? doc.rawOuterXml : referencedNode.rawOuterXml,
+	);
+	if (!referencedContent) return false;
+
+	let digestHashName: "SHA-256" | "SHA-1";
+	if (digestAlgo.includes("sha256") || digestAlgo.includes("SHA256")) {
+		digestHashName = "SHA-256";
+	} else if (digestAlgo.includes("sha1") || digestAlgo.includes("SHA1")) {
+		digestHashName = "SHA-1";
+	} else {
+		digestHashName = "SHA-256";
+	}
+
+	const contentBuf = new TextEncoder().encode(referencedContent);
+	const digestBuf = await globalThis.crypto.subtle.digest(digestHashName, contentBuf);
+	const digestBytes = new Uint8Array(digestBuf);
+	let digestBinary = "";
+	for (let i = 0; i < digestBytes.length; i++) {
+		digestBinary += String.fromCharCode(digestBytes[i] as number);
+	}
+	if (btoa(digestBinary) !== expectedDigest) return false;
 
 	// Normalize certificate
 	const normalizedCert = certPem.includes("-----")
