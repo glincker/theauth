@@ -12,5 +12,7 @@
 
 export type { TheAuthHonoOptions } from "./adapter.js";
 export { theAuthHono, theAuthHono as createHonoAdapter } from "./adapter.js";
+export type { PageSessionOptions } from "./page-session.js";
+export { refreshPageSession } from "./page-session.js";
 export type { AgentEnv, RequireScopeOptions } from "./require-scope.js";
 export { requireScope } from "./require-scope.js";

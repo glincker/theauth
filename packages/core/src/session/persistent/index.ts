@@ -1,4 +1,5 @@
 export type {
+	PageCookie,
 	PersistentRefreshInput,
 	PersistentRefreshOutcome,
 	PersistentSessions,

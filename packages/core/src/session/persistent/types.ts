@@ -106,6 +106,20 @@ export interface PersistentRefreshInput {
 	ip?: string;
 }
 
+/** A cookie a refresh sets or deletes, for frameworks with their own cookie API. */
+export interface PageCookie {
+	name: string;
+	/** Decoded. Empty for a deletion. */
+	value: string;
+	path: string;
+	domain?: string;
+	expires?: Date;
+	maxAge?: number;
+	httpOnly: boolean;
+	secure: boolean;
+	sameSite: "strict" | "lax" | "none";
+}
+
 /** A successful refresh. With `rotated: false` the caller keeps its cookies and both tokens are null. */
 export interface PersistentRefreshOutcome {
 	rotated: boolean;
@@ -119,6 +133,10 @@ export interface PersistentRefreshOutcome {
 /** Result of a server side refresh. Append every `setCookies` entry to the response, on failure too. */
 export type RequestRefresh = Result<{ session: Session; rotated: boolean }> & {
 	setCookies: string[];
+	/** The same cookies as `setCookies`, parsed. */
+	cookies: PageCookie[];
+	/** The request's `Cookie` header with those changes applied, for code later in the same request. */
+	cookieHeader: string;
 };
 
 export interface RememberOptions {
