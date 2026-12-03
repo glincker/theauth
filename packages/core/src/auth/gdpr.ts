@@ -33,6 +33,7 @@ import {
 import { applyWriteOps } from "../db/store/apply-ops.js";
 import { createDelegationModule } from "../delegation/delegation.js";
 import type { RevocationBus } from "../mcp/revocation-bus.js";
+import { endRememberedDevices } from "../session/persistent/cascade.js";
 import { anonymizedEmail } from "./gdpr-anon.js";
 import { runDeleteUser } from "./gdpr-delete.js";
 
@@ -219,6 +220,8 @@ export function createGdprModule(
 
 	async function anonymizeUser(userId: string): Promise<void> {
 		const anonEmail = await anonymizedEmail(await anonKey(), userId);
+		// Remembered devices hold the user agent and IP address, so they end and are erased.
+		await endRememberedDevices(db, userId, "user_anonymized", { erase: true });
 		// Credentials first and the user row last in the same group: the anonymous address is the
 		// "done" flag, so a half run (no atomic batch) is finished by calling again.
 		await applyWriteOps(db, [

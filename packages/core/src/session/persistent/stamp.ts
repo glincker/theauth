@@ -17,7 +17,8 @@ async function stampInput(ctx: PersistContext, userId: string): Promise<string> 
 	let totp = "off";
 	if (ctx.features.totp) {
 		const row = (await ctx.db.select().from(totpRecords).where(eq(totpRecords.userId, userId)))[0];
-		if (row?.enabled) totp = `on:${row.createdAt.getTime()}:${row.updatedAt.getTime()}`;
+		// Enrolment time only: updatedAt also moves when a backup code is used, which is no reset.
+		if (row?.enabled) totp = `on:${row.createdAt.getTime()}`;
 	}
 	return `stamp|${userId}|${password}|${totp}`;
 }

@@ -97,9 +97,10 @@ export function createPersistence(
 		observer,
 		attach(manager) {
 			base = manager;
-			registerDeviceCascade(deps.db, (userId, reason, options) =>
-				endDevices(userId, reason, options?.keepSessions),
-			);
+			registerDeviceCascade(deps.db, async (userId, reason, options) => {
+				await endDevices(userId, reason, options?.keepSessions);
+				if (options?.erase === true) await ctx.store.eraseUser(userId);
+			});
 			return cascadeRevocations(ctx, manager);
 		},
 		api: () => createPersistentApi(web),

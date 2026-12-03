@@ -3,6 +3,7 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { sessionFamilies, sessions } from "../src/db/schema.js";
+import { endRememberedDevices } from "../src/session/persistent/cascade.js";
 import type { Reply, World } from "./persistent/world.js";
 import {
 	call,
@@ -214,5 +215,21 @@ describe("refreshFromRequest", () => {
 		const own = await devices.refreshFromRequest(page("none"));
 		expect(own).toMatchObject({ success: true, data: { rotated: true } });
 		expect(own.setCookies).toHaveLength(2);
+	});
+});
+
+describe("erasure", () => {
+	it("ends and deletes a user's devices, which hold the user agent and IP", async () => {
+		const { world, alice, reply } = await signedIn();
+		expect(await familyOf(world, reply.cookies[REMEMBER_COOKIE])).toBeDefined();
+		await endRememberedDevices(world.db, alice.id, "user_anonymized", { erase: true });
+		const rows = await world.db
+			.select()
+			.from(sessionFamilies)
+			.where(eq(sessionFamilies.userId, alice.id));
+		expect(rows).toEqual([]);
+		expect(
+			(await refresh(world, { [REMEMBER_COOKIE]: reply.cookies[REMEMBER_COOKIE] })).status,
+		).toBe(401);
 	});
 });

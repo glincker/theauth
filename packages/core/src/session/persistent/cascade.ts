@@ -8,6 +8,8 @@ import type { Database } from "../../db/database.js";
 export interface EndDevicesOptions {
 	/** End only the remember families and leave the live sessions alone. */
 	keepSessions?: boolean;
+	/** Also delete the family rows, which hold the user agent and IP address. */
+	erase?: boolean;
 }
 
 type DeviceEnder = (

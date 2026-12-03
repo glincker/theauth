@@ -1,6 +1,6 @@
 /** Session family storage over Drizzle. Times are whole epoch seconds. */
 
-import { and, desc, eq, isNull, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { claimCount } from "../../db/claim.js";
 import type { Database } from "../../db/database.js";
 import { sessionFamilies, sessionFamilyTokens } from "../../db/schema.js";
@@ -43,6 +43,8 @@ export interface FamilyStore {
 	rename(id: string, label: string): Promise<void>;
 	/** Unrevoked families of a user, forgotten ones included, newest first. */
 	listUnrevoked(userId: string, exceptSessionId?: string): Promise<FamilyRow[]>;
+	/** Deletes every family and token row of a user, for erasure of personal data. */
+	eraseUser(userId: string): Promise<void>;
 }
 
 export function createFamilyStore(db: Database): FamilyStore {
@@ -172,6 +174,13 @@ export function createFamilyStore(db: Database): FamilyStore {
 					),
 				)
 				.orderBy(desc(f.createdAt), desc(f.id));
+		},
+		async eraseUser(userId) {
+			const ids = (await db.select({ id: f.id }).from(f).where(eq(f.userId, userId))).map(
+				(r) => r.id,
+			);
+			if (ids.length > 0) await db.delete(t).where(inArray(t.familyId, ids));
+			await db.delete(f).where(eq(f.userId, userId));
 		},
 	};
 }

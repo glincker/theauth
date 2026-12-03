@@ -131,7 +131,7 @@ export async function runDeleteUser(
 				{ op: "delete", model: "sessions", where: eqWhere("userId", userId) },
 				{ op: "delete", model: "apiKeys", where: eqWhere("userId", userId) },
 			]);
-			await endRememberedDevices(db, userId, "user_deleted");
+			await endRememberedDevices(db, userId, "user_deleted", { erase: true });
 		},
 		// 2: delete mode removes the agents later, so revoked links move to tombstone agents first
 		async () => {
