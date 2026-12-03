@@ -101,6 +101,19 @@ const theauth = await createTheAuth({
 
 The module's own `theauth.apiKeys.handleRequest` serves similar paths for the signed-in user. It answers 401 without a session, and creates, lists, rotates and revokes only that user's keys.
 
+### Which permissions a user can put on a key
+
+A key made over HTTP can only carry permissions the signed-in user holds. Tell theAuth what those are with `grantablePermissions` (`*` covers everything, `files:*` covers `files:` followed by anything). Without it, only an empty `permissions` list is accepted, and anything else answers 403 `permissions_not_grantable` with the refused entries in `denied`.
+
+```ts
+apiKeys({
+  grantablePermissions: (userId) => permissionsFor(userId),
+  adminOverride: (userId) => isPlatformAdmin(userId), // optional, lifts the cap
+});
+```
+
+Calls to `theauth.apiKeys.create()` from your own code are not capped. Rotating a key keeps its permissions, so review keys created over HTTP before you upgraded.
+
 ## Related
 
 <CardGroup cols={2}>

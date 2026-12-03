@@ -72,6 +72,7 @@ export type { ApiKey, ApiKeyManagerConfig, ApiKeyManagerModule } from "./api-key
 export { createApiKeyManagerModule } from "./api-key-manager.js";
 // API key plugin (TheAuthPlugin wrapper)
 export { apiKeys } from "./api-key-plugin.js";
+export type { ApiKeyScopeConfig } from "./api-key-scope.js";
 // Captcha integration (reCAPTCHA, hCaptcha, Turnstile)
 export type { CaptchaConfig, CaptchaModule, CaptchaVerifyResult } from "./captcha.js";
 export { createCaptchaModule } from "./captcha.js";

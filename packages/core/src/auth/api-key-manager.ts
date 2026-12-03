@@ -26,11 +26,13 @@ import { generateId, randomBytesHex, sha256 } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
 import { apiKeys as apiKeysTable } from "../db/schema.js";
 import type { SessionManager } from "../session/session.js";
+import type { ApiKeyScopeConfig } from "./api-key-scope.js";
+import { checkKeyPermissions, parsePermissionList } from "./api-key-scope.js";
 import { sessionUserId } from "./request-session.js";
 
 // Public types
 
-export interface ApiKeyManagerConfig {
+export interface ApiKeyManagerConfig extends ApiKeyScopeConfig {
 	/** Prefix for API keys (default: "kos_") */
 	prefix?: string;
 	/** Default expiry in days (default: 365) */
@@ -266,14 +268,19 @@ export function createApiKeyManagerModule(
 				return json({ error: "Invalid JSON body" }, 400);
 			}
 			const b = body as Record<string, unknown>;
-			if (typeof b.name !== "string" || !Array.isArray(b.permissions)) {
+			const permissions = parsePermissionList(b.permissions);
+			if (typeof b.name !== "string" || !permissions) {
 				return json({ error: "Missing required fields: name, permissions" }, 400);
+			}
+			const scope = await checkKeyPermissions(actorId, permissions, config);
+			if (!scope.ok) {
+				return json({ error: "permissions_not_grantable", denied: scope.denied }, 403);
 			}
 			const expiresAt = b.expiresAt ? new Date(b.expiresAt as string) : undefined;
 			const result = await create({
 				userId: actorId,
 				name: b.name,
-				permissions: b.permissions as string[],
+				permissions,
 				expiresAt,
 			});
 			return json(result, 201);
