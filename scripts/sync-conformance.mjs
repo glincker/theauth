@@ -10,6 +10,8 @@ const LOCAL = join(ROOT, "packages/core/tests/conformance/persistent-sessions");
 const TOP = ["README.md", "manifest.json"];
 const SCENARIOS = "scenarios";
 
+const byName = (a, b) => a.localeCompare(b);
+
 function listSuite(dir) {
 	const scenarios = existsSync(join(dir, SCENARIOS))
 		? readdirSync(join(dir, SCENARIOS)).filter((name) => name.endsWith(".json"))
@@ -17,11 +19,11 @@ function listSuite(dir) {
 	return [
 		...TOP.filter((name) => existsSync(join(dir, name))),
 		...scenarios.map((name) => `${SCENARIOS}/${name}`),
-	].sort();
+	].sort(byName);
 }
 
 function differences(source) {
-	const files = [...new Set([...listSuite(source), ...listSuite(LOCAL)])].sort();
+	const files = [...new Set([...listSuite(source), ...listSuite(LOCAL)])].sort(byName);
 	return files.filter((file) => {
 		const theirs = join(source, file);
 		const ours = join(LOCAL, file);

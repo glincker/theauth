@@ -65,7 +65,8 @@ jobs:
 
   python:
     needs: openapi-drift
-    runs-on: ubuntu-latest
+    # Pinned: Python 3.9 has no build for the newer ubuntu-latest image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false

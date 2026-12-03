@@ -17,7 +17,12 @@
 import type { RefetchOptions } from "./refetch.js";
 import { attachRefetch } from "./refetch.js";
 import type { RefreshSessionResult, TabOptions } from "./session-refresh.js";
-import { createSessionRefresher, errorCodeOf, SESSION_EXPIRED_CODE } from "./session-refresh.js";
+import {
+	createSessionRefresher,
+	errorCodeOf,
+	SESSION_EXPIRED_CODE,
+	trimTrailingSlashes,
+} from "./session-refresh.js";
 import type { WireBody } from "./session-wire.js";
 import { codeOf, errorOf, isExpired, str, toUser } from "./session-wire.js";
 import type { SyncEvent } from "./tab-sync.js";
@@ -149,7 +154,7 @@ export interface SessionStore {
 }
 
 export function createSessionStore(options: SessionStoreOptions = {}): SessionStore {
-	const base = (options.basePath ?? "/api/theauth").replace(/\/+$/, "");
+	const base = trimTrailingSlashes(options.basePath ?? "/api/theauth");
 	const key = options.storageKey ?? "theauth_session";
 	const preset = options.emailPassword
 		? EMAIL_PASSWORD_ROUTES

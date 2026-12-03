@@ -4,10 +4,6 @@ CREATE INDEX theauth_agents_token_hash ON theauth_agents (token_hash(191));
 
 CREATE INDEX theauth_agents_owner_status ON theauth_agents (owner_id, status);
 
-CREATE INDEX theauth_delegation_chains_to ON theauth_delegation_chains (to_agent_id(191), status(16));
-
-CREATE INDEX theauth_delegation_chains_from ON theauth_delegation_chains (from_agent_id(191), status(16));
-
 CREATE INDEX theauth_rate_limits_lookup ON theauth_rate_limits (agent_id, resource(191), window_start);
 
 CREATE INDEX theauth_approval_requests_status ON theauth_approval_requests (status, created_at);

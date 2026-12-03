@@ -60,20 +60,25 @@ export function databaseStorage(db: Database): DatabaseStorage {
 		async incr(key, ttlSeconds): Promise<IncrResult> {
 			for (let attempt = 0; attempt < MAX_INCR_ATTEMPTS; attempt++) {
 				const now = Date.now();
-				await db
-					.update(table)
-					.set({ counter: sql`${table.counter} + 1` })
-					.where(
-						and(
-							eq(table.storageKey, key),
-							isNotNull(table.counter),
-							isNotNull(table.expiresAt),
-							sql`${table.expiresAt} > ${now}`,
-						),
-					);
-				const live = await readLive(key, now);
-				if (live && live.counter !== null && live.expiresAt !== null) {
-					return { count: live.counter, expiresAt: live.expiresAt };
+				// Only trust a read back if the window existed before the UPDATE, else it may have matched no row.
+				const open = await readLive(key, now);
+				if (open && open.counter !== null && open.expiresAt !== null) {
+					await db
+						.update(table)
+						.set({ counter: sql`${table.counter} + 1` })
+						.where(
+							and(
+								eq(table.storageKey, key),
+								isNotNull(table.counter),
+								isNotNull(table.expiresAt),
+								sql`${table.expiresAt} > ${now}`,
+							),
+						);
+					const live = await readLive(key, now);
+					if (live && live.counter !== null && live.expiresAt !== null) {
+						return { count: live.counter, expiresAt: live.expiresAt };
+					}
+					continue;
 				}
 				// No live counter: clear any dead row, then open a new window.
 				await db

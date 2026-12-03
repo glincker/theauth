@@ -6,13 +6,27 @@ function terminate(statement: string): string {
 	return `${statement.trimEnd().replace(/;$/, "")};`;
 }
 
+/**
+ * MySQL has no `CREATE INDEX IF NOT EXISTS` and a hand run script stops on a duplicate, so drop index statements an earlier migration already has.
+ * Rendering only: `up` stays as it is because ledger checksums are computed from it.
+ */
+function renderedStatements(dialect: Dialect, migration: Migration): string[] {
+	const statements = migration.up[dialect];
+	if (dialect !== "mysql") return statements;
+	const earlier = new Set(
+		MIGRATIONS.slice(0, Math.max(0, findMigrationIndex(migration.id))).flatMap((m) => m.up.mysql),
+	);
+	return statements.filter((s) => !(s.startsWith("CREATE INDEX ") && earlier.has(s)));
+}
+
 /** SQL for one migration: its statements, then the ledger row, so a hand applied schema reads as applied. */
 export function singleMigrationSql(dialect: Dialect, migration: Migration): string {
 	const lines = [`/* Migration ${migration.id}: ${migration.name} */`, ""];
 	if (migration.id === BASELINE_ID) {
 		lines.push(`${terminate(ledgerCreateSql(dialect))}`, "");
 	}
-	for (const statement of migration.up[dialect]) lines.push(terminate(statement), "");
+	for (const statement of renderedStatements(dialect, migration))
+		lines.push(terminate(statement), "");
 	lines.push(terminate(ledgerInsertSql(dialect, migration)), "");
 	return lines.join("\n");
 }
