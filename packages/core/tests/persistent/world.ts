@@ -289,7 +289,7 @@ export async function createUser(world: World, name: string): Promise<TestUser> 
 	const user = {
 		id: `user-${name}`,
 		email: `${name}@ps.example.com`,
-		password: "conformance-pw-1",
+		password: `pw-${crypto.randomUUID()}`,
 	};
 	const now = new Date();
 	await world.db.insert(users).values({

@@ -69,7 +69,7 @@ export function familySuite(setup: () => Promise<TheAuthPrismaAdapter>): void {
 		it("lets exactly one of two parallel advances win", async () => {
 			await db.createSessionFamily(family("a"));
 			const counts = await Promise.all([advance("a", 0), advance("a", 0)]);
-			expect([...counts].sort()).toEqual([0, 1]);
+			expect([...counts].sort((a, b) => a - b)).toEqual([0, 1]);
 			expect(await db.findSessionFamilyById("a")).toMatchObject({
 				generation: 1,
 				sessionId: "a-s1",
