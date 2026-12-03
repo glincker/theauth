@@ -59,6 +59,19 @@ function Dashboard() {
 - `useRotateSession`: trigger / observe access-token rotation (v0.5+)
 - `useTheAuthContext`: raw context access
 
+## Persistent sessions
+
+`usePersistentSession()` is for apps with `auth.session.persistent` on the server. While `status` is `loading`, `user` and `session` are null, so a cached sign in does not flash before the server confirms it.
+
+```tsx
+const { status, user, signIn, fetch: authFetch } = usePersistentSession();
+
+if (status === "loading") return <Spinner />;
+await signIn(email, password, { remember: keepMeSignedIn });
+```
+
+Use it with `<TheAuthProvider managed={{ emailPassword: true }}>`. `authFetch` refreshes and retries once when the session has expired. With external auth, `remember` is ignored and rotation stays with `useRotateSession()`.
+
 ## TanStack Query hooks (theauth-go)
 
 Import from `@glinr/theauth-react/query`. Requires `@tanstack/react-query` v5 (optional peer, not loaded by the main entry).
