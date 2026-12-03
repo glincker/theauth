@@ -919,6 +919,9 @@ importers:
       better-sqlite3:
         specifier: ^12.9.0
         version: 12.9.0
+      jiti:
+        specifier: ^2.7.0
+        version: 2.7.0
       kysely:
         specifier: ^0.29.7
         version: 0.29.7
