@@ -125,11 +125,18 @@ async function parse(res: Response): Promise<RefreshSessionResult> {
 
 const isTransient = (status: number): boolean => status === 429 || status >= 500;
 
+/** A scan, not `/\/+$/`, which backtracks quadratically on long runs of slashes. */
+export function trimTrailingSlashes(value: string): string {
+	let end = value.length;
+	while (value[end - 1] === "/") end--;
+	return value.slice(0, end);
+}
+
 export function createSessionRefresher(
 	options: SessionRefresherOptions = {},
 	hooks: RefresherHooks = {},
 ): SessionRefresher {
-	const base = (options.basePath ?? "/api/theauth").replace(/\/+$/, "");
+	const base = trimTrailingSlashes(options.basePath ?? "/api/theauth");
 	const doFetch = options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
 	const route = `${base}${options.refreshPath ?? "/auth/session/refresh"}`;
 	const tabs = options.tabs ?? {};
