@@ -1,8 +1,10 @@
 import type { TheAuthPlugin } from "../plugin/types.js";
+import { memoryStorage } from "../storage/memory.js";
 import type { OtpService } from "./otp.js";
 import type { OtpChannel } from "./otp-senders.js";
 import type { TotpConfig } from "./totp.js";
-import { createTotpModule, enrolWithProof, TOTP_ALREADY_ENABLED } from "./totp.js";
+import { createTotpModule, enrolWithProof } from "./totp.js";
+import { createTotpAttempts, tooManyTotpAttempts } from "./totp-attempts.js";
 
 // Config
 
@@ -43,6 +45,10 @@ export function twoFactor(config?: TwoFactorConfig): TheAuthPlugin {
 
 		async init(ctx): Promise<undefined> {
 			const module = createTotpModule(config ?? {}, ctx.db);
+			const attempts = createTotpAttempts(
+				config?.attemptStorage ?? ctx.secondaryStorage?.for("rateLimit") ?? memoryStorage(),
+				config?.attemptLimit,
+			);
 			const otp = config?.otp;
 
 			if (otp) {
@@ -127,9 +133,7 @@ export function twoFactor(config?: TwoFactorConfig): TheAuthPlugin {
 					const body = await parseBody(request);
 
 					try {
-						const setup = await enrolWithProof(module, user.id, body.code);
-						if (!setup) return jsonResponse(TOTP_ALREADY_ENABLED, 403);
-						return jsonResponse(setup);
+						return await enrolWithProof(module, attempts, user.id, body.code);
 					} catch (err) {
 						return jsonResponse(
 							{ error: err instanceof Error ? err.message : "Enrollment failed" },
@@ -166,15 +170,25 @@ export function twoFactor(config?: TwoFactorConfig): TheAuthPlugin {
 					// confirmation step that activates it (post-enrollment flow).
 					const enabled = await module.isEnabled(user.id);
 					if (!enabled) {
-						const result = await module.enable(user.id, code);
-						if (!result.enabled) {
+						const activation = await attempts.guard(
+							user.id,
+							() => module.enable(user.id, code),
+							(r) => r.enabled,
+						);
+						if (activation.limited) return tooManyTotpAttempts(activation.retryAfter);
+						if (!activation.result.enabled) {
 							return jsonResponse({ error: "Invalid TOTP code" }, 400);
 						}
 						return jsonResponse({ valid: true, activated: true });
 					}
 
-					const result = await module.verify(user.id, code);
-					return jsonResponse(result);
+					const outcome = await attempts.guard(
+						user.id,
+						() => module.verify(user.id, code),
+						(r) => r.valid,
+					);
+					if (outcome.limited) return tooManyTotpAttempts(outcome.retryAfter);
+					return jsonResponse(outcome.result);
 				},
 			});
 
@@ -200,7 +214,13 @@ export function twoFactor(config?: TwoFactorConfig): TheAuthPlugin {
 						return jsonResponse({ error: "Missing required field: code" }, 400);
 					}
 
-					const result = await module.disable(user.id, code);
+					const outcome = await attempts.guard(
+						user.id,
+						() => module.disable(user.id, code),
+						(r) => r.disabled,
+					);
+					if (outcome.limited) return tooManyTotpAttempts(outcome.retryAfter);
+					const { result } = outcome;
 					if (!result.disabled) {
 						return jsonResponse({ error: "Invalid TOTP code" }, 400);
 					}
@@ -252,8 +272,13 @@ export function twoFactor(config?: TwoFactorConfig): TheAuthPlugin {
 					}
 
 					try {
-						const result = await module.regenerateBackupCodes(user.id, code);
-						return jsonResponse(result);
+						const outcome = await attempts.guard(
+							user.id,
+							() => module.regenerateBackupCodes(user.id, code),
+							() => true,
+						);
+						if (outcome.limited) return tooManyTotpAttempts(outcome.retryAfter);
+						return jsonResponse(outcome.result);
 					} catch (err) {
 						return jsonResponse(
 							{ error: err instanceof Error ? err.message : "Failed to regenerate backup codes" },

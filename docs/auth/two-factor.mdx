@@ -124,6 +124,10 @@ Codes are accepted within one 30-second step either side of the current time by 
 
 Ten single-use backup codes are generated at enrollment (`backupCodeCount`). Each is an 8-character code from an alphabet that leaves out `0`, `O`, `1` and `I`. A backup code can be submitted in place of a TOTP code at the verify and disable endpoints, useful when the user has lost access to their authenticator app. A used backup code cannot be reused, and the response reports `usedBackupCode: true`.
 
+## Guess limit
+
+A user gets 5 authenticator or backup code attempts per 300 seconds across the verify, enable, disable, backup codes and re-enrolment routes and the sign-in gate challenge. After that the routes answer 429 `TOTP_RATE_LIMITED` with `Retry-After`, and the gate reports `too_many_attempts`. A correct code clears the count. Change the budget with `attemptLimit: { max, window }`. Counts live in the `rateLimit` [secondary storage](/secondary-storage), which is process memory unless you configure one, so set a shared store when you run several instances. Calling `theauth.totp.verify()` from your own route is not limited.
+
 ### Regenerate backup codes
 
 `POST /auth/2fa/backup-codes`

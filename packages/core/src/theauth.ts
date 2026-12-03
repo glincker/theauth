@@ -178,12 +178,17 @@ export async function createTheAuth(config: TheAuthConfig) {
 		? createSessionManager(config.auth.session, db)
 		: null;
 
+	assertSecondaryStorageConfig(config.secondaryStorage);
+	const secondaryStorage = createSecondaryStorageResolver(config.secondaryStorage, db);
+
 	// Central sign-in gate: forced password change, 2FA policy, trusted devices.
 	// Always created; only the forced password change is active without config.
 	// The gate only reads tables whose feature is enabled, mirroring the
 	// feature detection used when the tables are created.
 	const signInGate: SignInGate = createSignInGate({
 		db,
+		attemptStorage: secondaryStorage.for("rateLimit"),
+		attemptLimit: config.totp?.attemptLimit,
 		config: config.signInGate,
 		sessionSecret: config.auth?.session?.secret,
 		totpAvailable: !!config.totp || (config.plugins?.some((p) => p.id === "theauth-2fa") ?? false),
@@ -222,7 +227,11 @@ export async function createTheAuth(config: TheAuthConfig) {
 
 	// TOTP — only created when the caller provides config.totp.
 	const totpModule: TotpModule | null = config.totp
-		? createTotpModule(config.totp, db, sessionManager ?? undefined)
+		? createTotpModule(
+				{ attemptStorage: secondaryStorage.for("rateLimit"), ...config.totp },
+				db,
+				sessionManager ?? undefined,
+			)
 		: null;
 
 	// Passkey — only created when the caller provides config.passkey.
@@ -305,8 +314,6 @@ export async function createTheAuth(config: TheAuthConfig) {
 
 	// Plugin system — runs after core modules so plugins can depend on them.
 	// Plugins may register endpoints, run migrations, and collect lifecycle hooks.
-	assertSecondaryStorageConfig(config.secondaryStorage);
-	const secondaryStorage = createSecondaryStorageResolver(config.secondaryStorage, db);
 	const pluginRegistry = await initializePlugins(
 		withSignInGatePlugin(config.plugins ?? [], sessionManager !== null),
 		db,

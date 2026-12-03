@@ -420,6 +420,7 @@ export { createStripeModule } from "./stripe.js";
 export { stripe } from "./stripe-plugin.js";
 export type { TotpConfig, TotpModule, TotpSetup } from "./totp.js";
 export { createTotpModule } from "./totp.js";
+export type { TotpAttemptLimit } from "./totp-attempts.js";
 export type { TwoFactorConfig, TwoFactorOtpConfig } from "./totp-plugin.js";
 // TOTP plugin (TheAuthPlugin wrapper)
 export { twoFactor } from "./totp-plugin.js";
