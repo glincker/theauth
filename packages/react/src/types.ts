@@ -1,4 +1,10 @@
-import type { HydrateInput, RefetchOptions } from "@glinr/theauth-client";
+import type {
+	HydrateInput,
+	RefetchOptions,
+	RefreshSessionResult,
+	SignInOptions,
+	TabOptions,
+} from "@glinr/theauth-client";
 
 export interface TheAuthUser {
 	id: string;
@@ -72,7 +78,8 @@ export type RotateErrorCode =
 	| "unknown";
 
 export type RotateResult =
-	| { success: true; accessTokenExpiresAt: Date }
+	/** `rotated: false` means the session was still live and nothing changed. */
+	| { success: true; accessTokenExpiresAt: Date; rotated?: boolean }
 	| { success: false; code: RotateErrorCode; message: string };
 
 /** Defaults match glinr-frontend's token-refresh-service.ts: 3 attempts, 1s/2s/4s backoff, 10s cap, 15s timeout. */
@@ -103,6 +110,8 @@ export interface ManagedAuthConfig {
 	signUpPath?: string;
 	/** Body field for the sign-in identifier. Default `username`, or `email` with `emailPassword`. */
 	identifierField?: string;
+	/** How tabs coordinate session refreshes and share sign in and sign out. */
+	tabs?: TabOptions;
 }
 
 /** Delegates all auth to an external API when passed to `<TheAuthProvider external={...}>`. */
@@ -175,7 +184,8 @@ export interface TheAuthContextValue {
 	user: TheAuthUser | null;
 	isLoading: boolean;
 	isAuthenticated: boolean;
-	signIn: (email: string, password: string) => Promise<ActionResult>;
+	/** `options.remember` asks for "keep me signed in". External auth adds it to the login redirect. */
+	signIn: (email: string, password: string, options?: SignInOptions) => Promise<ActionResult>;
 	signUp: (email: string, password: string, name?: string) => Promise<ActionResult<SignUpData>>;
 	/** Email and password only. Confirms an address with the token from the verification email. */
 	verifyEmail: (token: string) => Promise<ActionResult>;
@@ -187,6 +197,13 @@ export interface TheAuthContextValue {
 	resetPassword: (token: string, password: string) => Promise<ActionResult>;
 	signOut: () => Promise<void>;
 	refresh: () => Promise<void>;
+
+	/** False until the session is known. Absent means `!isLoading`. */
+	isResolved?: boolean;
+	/** Persistent sessions. With external auth, present only when `refreshPath` is set. */
+	refreshSession?: () => Promise<RefreshSessionResult>;
+	/** `fetch` that refreshes and retries once on `session_expired`. Present as above. */
+	authFetch?: typeof fetch;
 
 	/** Single-flight. In managed mode (no `external.refreshPath`) resolves to `network_error`. */
 	rotateSession: () => Promise<RotateResult>;

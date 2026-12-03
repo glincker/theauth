@@ -3,6 +3,8 @@
  * It reads a loaded config object, never a database or a network, and reports stable finding ids.
  */
 
+import type { PersistentLifetimes } from "./persistent-rules.js";
+import { persistentProblems } from "./persistent-rules.js";
 import { FLEET_FINDING_IDS, fleetFindings } from "./security-doctor-fleet.js";
 
 export type SecuritySeverity = "high" | "medium" | "low";
@@ -37,7 +39,9 @@ export interface SecurityConfig {
 	baseUrl?: string;
 	/** Hosts the deployment may answer on. Entries follow the base URL resolver pattern syntax. */
 	allowedHosts?: string[];
-	auth?: { session?: { secret?: string; cookieName?: string } };
+	auth?: {
+		session?: { secret?: string; cookieName?: string; persistent?: PersistentLifetimes };
+	};
 	username?: { pbkdf2Iterations?: number; lockout?: unknown };
 	passwordReset?: { pbkdf2Iterations?: number };
 	magicLink?: unknown;
@@ -161,6 +165,12 @@ function cookieFindings(c: SecurityConfig): SecurityFinding[] {
 		}
 	}
 	return out;
+}
+
+function persistentFindings(c: SecurityConfig, env: SecurityEnv): SecurityFinding[] {
+	return persistentProblems(c.auth?.session?.persistent, env).map((p) =>
+		finding(`sec.${p.id}`, "medium", p.message, p.fix),
+	);
 }
 
 function pbkdf2Findings(c: SecurityConfig, env: SecurityEnv): SecurityFinding[] {
@@ -294,6 +304,7 @@ export function lintSecurity(config: SecurityConfig, env: SecurityEnv = {}): Sec
 	const all = [
 		...secretFindings(config, env),
 		...cookieFindings(config),
+		...persistentFindings(config, env),
 		...pbkdf2Findings(config, env),
 		...throttleFindings(config, env),
 		...originFindings(config),
@@ -314,6 +325,8 @@ export const SECURITY_FINDING_IDS = [
 	"sec.cookie.secure_off",
 	"sec.cookie.samesite_none",
 	"sec.cookie.host_prefix_missing",
+	"sec.persistent.lifetime_long",
+	"sec.persistent.idle_missing",
 	"sec.password.pbkdf2_low",
 	"sec.rate_limit.off",
 	"sec.lockout.off",

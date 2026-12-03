@@ -5,6 +5,7 @@ import { getConfigSecret } from "./config.js";
 import { REFRESH_MAX_AGE_S, sessionCookieAttrs } from "./cookie-options.js";
 import { clearAllAuthCookiesFromStore, clearSessionCache } from "./cookies.js";
 import { createCsrfToken } from "./csrf.js";
+import { refreshPersistent } from "./refresh-persistent.js";
 import { createSessionMarker } from "./session-marker.js";
 import type { RefreshResult, ResolvedAuthConfig } from "./types.js";
 
@@ -22,6 +23,10 @@ interface BackendRefreshResponse {
 export async function refreshSession<TUser>(
 	config: ResolvedAuthConfig<TUser>,
 ): Promise<RefreshResult | null> {
+	if (config.persistent) {
+		const outcome = await refreshPersistent(config);
+		return outcome.status === "ok" ? outcome.result : null;
+	}
 	const store = await cookies();
 	const refreshToken = store.get(config.cookies.refresh)?.value;
 

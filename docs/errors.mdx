@@ -170,6 +170,23 @@ The MCP module returns `Result` errors with these codes. The token, registration
 | `GATEWAY_TIMEOUT` | 504 | Gateway only: the upstream did not respond in time. |
 | `INTERNAL_ERROR` | 500 | An unexpected error occurred. Check server logs for details. |
 
+## Persistent session codes
+
+These appear only when [persistent sessions](/persistent-sessions) are on.
+
+| Code | Status | Meaning |
+|------|--------|---------|
+| `session_expired` | 401 | No valid session, but a remember cookie is present. Refresh once and retry. |
+| `remember_invalid` | 401 | The remember token is unknown, or its device ended. |
+| `remember_expired` | 401 | The device passed its idle timeout or absolute lifetime. |
+| `remember_reused` | 401 | An old token came back and the device was ended. |
+| `refresh_denied` | 403 | The account or your `check` hook refused the refresh. |
+| `refresh_unavailable` | 503 | Temporary failure, nothing was revoked. |
+| `csrf_origin_rejected` | 403 | The refresh request's origin is not trusted. |
+| `insecure_transport` | 403 | Refresh over plain http with an `https` base URL. |
+
+See the [API reference](/persistent-sessions-api#error-codes) for which cookies each one clears.
+
 ## Related
 
 <CardGroup cols={2}>

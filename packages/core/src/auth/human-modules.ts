@@ -103,6 +103,7 @@ export function createHumanAuthModules(
 						createSecondaryStorageResolver(config.secondaryStorage, db).for("nonces"),
 				},
 				db,
+				{ logger: createObservability(config.observability, config.logger).logger },
 			)
 		: null;
 

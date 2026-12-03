@@ -1,0 +1,44 @@
+{
+  "name": "step-up not carried",
+  "description": "A refreshed session keeps the sign-in method and original sign-in time, is not elevated and does not count as fresh authentication.",
+  "config": {},
+  "steps": [
+    {
+      "op": "user",
+      "name": "alice"
+    },
+    {
+      "op": "signin",
+      "user": "alice",
+      "method": "password",
+      "remember": true,
+      "save": "a0",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "step_up",
+      "session": "a0"
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "save": "a1",
+      "expect": {
+        "ok": true,
+        "generation": 1
+      }
+    },
+    {
+      "op": "expect_session",
+      "session": "a1",
+      "elevated": false,
+      "freshAuthFrom": "a0"
+    }
+  ]
+}

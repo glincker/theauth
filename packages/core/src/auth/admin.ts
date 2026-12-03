@@ -20,6 +20,7 @@ import type { DatabaseHookRunner } from "../hooks/database-hooks.js";
 import { createDatabaseHookRunner } from "../hooks/database-hooks.js";
 import { withUserUpdate } from "../hooks/user-update-hooks.js";
 import type { RevocationBus } from "../mcp/revocation-bus.js";
+import { endRememberedDevices, tryEndRememberedDevices } from "../session/persistent/cascade.js";
 import type { SessionManager } from "../session/session.js";
 import { createGdprModule } from "./gdpr.js";
 import { escapeLike } from "./scim-helpers.js";
@@ -202,6 +203,7 @@ export function createAdminModule(
 
 		// Revoke all active sessions for the banned user
 		await db.delete(sessions).where(eq(sessions.userId, userId));
+		await tryEndRememberedDevices(db, userId, "account_disabled");
 
 		// Revoke the user's agents and push `sub` and `agent` rows so MCP access and refresh
 		// tokens die everywhere. The `sub` row is a watermark: unban does not bring old tokens back,
@@ -215,6 +217,8 @@ export function createAdminModule(
 	}
 
 	async function unbanUser(userId: string): Promise<void> {
+		// Throws on purpose: a device the ban failed to end must not come back with the unban.
+		await endRememberedDevices(db, userId, "account_disabled", { keepSessions: true });
 		await withUserUpdate(databaseHooks, db, userId, {}, async (hooked) => {
 			await db
 				.update(users)
@@ -285,6 +289,7 @@ export function createAdminModule(
 				.set({ ...hooked, forcePasswordReset: 1, updatedAt: new Date() })
 				.where(eq(users.id, userId));
 		});
+		await tryEndRememberedDevices(db, userId, "password_change_required", { keepSessions: true });
 
 		await logAdminAction("system", "force_password_reset", userId);
 	}

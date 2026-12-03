@@ -32,6 +32,14 @@ export interface AuthCookieConfig {
 	refresh: string;
 }
 
+/** The backend is a theAuth server with `auth.session.persistent`. */
+export interface AuthPersistentConfig {
+	/** The backend's session cookie name. Default `theauth_session`. */
+	sessionCookie?: string;
+	/** The backend's remember cookie name. Default `theauth_remember`. */
+	rememberCookie?: string;
+}
+
 export interface AuthConfig<TUser = DefaultUser> {
 	/**
 	 * Required. Secret (at least 32 bytes) used to sign the session cache cookie with HMAC-SHA256.
@@ -45,6 +53,12 @@ export interface AuthConfig<TUser = DefaultUser> {
 	 * request is https, even with `secure: false`.
 	 */
 	secure?: boolean;
+	/**
+	 * Set when the backend runs persistent sessions. The refresh cookie then holds the backend's
+	 * remember token, refresh uses its cookie routes, and `endpoints` default to the theAuth ones.
+	 * The backend must list `appUrl` in its trusted origins.
+	 */
+	persistent?: AuthPersistentConfig;
 	/** Backend URL, no trailing slash. E.g. "https://api.example.com" */
 	backendUrl: string;
 	/** Public app URL used for Origin / X-Client-Origin headers. */
@@ -101,6 +115,7 @@ export interface ResolvedAuthConfig<TUser = DefaultUser> {
 	isProd: boolean;
 	secure: boolean;
 	legacyCookieNames: boolean;
+	persistent?: Required<AuthPersistentConfig>;
 }
 
 /** Returned by refreshSession() on success. */

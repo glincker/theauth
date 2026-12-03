@@ -51,6 +51,22 @@ await theauth.delegations.create({
 });
 ```
 
+## Persistent sessions
+
+For "keep me signed in", turn on `auth.session.persistent` on the server and pass the choice at sign in. The email and password routes honor it.
+
+```ts
+const store = createSessionStore({ emailPassword: true, storage: localStorage });
+await store.signIn("ada@example.com", password, { remember: true });
+
+// Refreshes once and retries once when the session has expired.
+const res = await store.fetch("/api/projects");
+```
+
+`store.refreshSession()` calls `POST /auth/session/refresh` directly. Only one refresh runs at a time in a tab, and `navigator.locks` serializes tabs. Outside secure contexts a storage lease stands in. A network error or a 5xx on refresh keeps the session, so do not send the user to the login page for those. Tabs share sign in and sign out; `tabs: { sync: false }` turns that off.
+
+After a refresh the store drops its stored bearer token and relies on the cookie. Reconnect any stream of your own once `refreshSession()` succeeds. Without the store, use `createSessionRefresher()`.
+
 ## DPoP (RFC 9449)
 
 ```typescript
@@ -91,6 +107,8 @@ const { data: user } = await auth.session.get();
 ```
 
 Requests send `credentials: "include"` so the session cookie works cross-origin. Pass `fetch`, `headers` or `credentials` to override. Routes the server does not expose yet are listed in `MISSING.md`.
+
+With persistent sessions on the server, pass `remember: true` to `login`, `signup` or `passkeys.login`. A cookie request that answers `session_expired` refreshes once and retries once; `autoRefresh: false` turns that off, and bearer requests never refresh. To refresh by hand, use `createSessionRefresher({ basePath: "/auth", refreshPath: "/session/refresh" })`.
 
 Further namespaces: `session.list/revoke/revokeOthers`, `changePassword`, `stepUp.verify/passkey`, `apiTokens.list/mint/revoke/current/revokeCurrent`, `agents.list/register/revoke`, `delegations.list/grant/revoke`, `device.code/token/poll/info/approve/deny`, `bootstrap.status`, `totp.status/regenerateRecoveryCodes`, `passkeys.rename`, and `signup({ setupToken })` (sent as `X-Setup-Token`).
 

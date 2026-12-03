@@ -101,11 +101,14 @@ When `theauth.config.mjs` or `theauth.config.js` is present, the doctor reads it
 | `cookie.insecure_http` | fail | `baseUrl` is plain http on a host that is not localhost |
 | `webauthn.rpid_mismatch` | fail | `passkey.rpId` is neither the `baseUrl` host nor a parent domain of it |
 | `session.ttl_long` | warn | `auth.session.maxAge` is over 30 days |
+| `persistent.lifetime_long` | warn | `auth.session.persistent` has `idleTimeoutMs` over 30 days or `absoluteLifetimeMs` over 90 days. Ceilings: `THEAUTH_DOCTOR_PERSISTENT_MAX_IDLE_MS`, `THEAUTH_DOCTOR_PERSISTENT_MAX_ABSOLUTE_MS` |
+| `persistent.idle_missing` | warn | `auth.session.persistent.idleTimeoutMs` is not shorter than `absoluteLifetimeMs`, so devices have no effective idle limit |
 | `network.trusted_proxies_empty` | warn | `trustForwardedHeaders` is on and `trustedProxy` names no proxy |
 | `mfa.none_enabled` | warn | username or session sign-in is configured with neither `totp` nor `passkey` |
 | `password.min_length_low` | warn | `username.password.minLength` is under 12 (default 8) |
 | `password.pbkdf2_iterations_low` | warn | an iteration override (`username`, `passwordReset`, or `THEAUTH_PBKDF2_ITERATIONS`) resolves below 600000 |
 | `saml.tracker_in_memory` | warn | SAML providers are set with neither `sso.storage` nor `secondaryStorage` |
+| `sso.connection_routes_open` | warn | `sso` is configured without `sso.authorizeConnectionRoutes`, so `sso.handleRequest` would serve connection create, list and delete to any caller |
 | `mcp.offline_no_jti_denylist` | warn | MCP revocation mode is `offline` (config or `THEAUTH_MCP_REVOCATION_MODE`) and no `mcp.jtiDenylist` is set |
 | `cimd.no_host_allowlist` | warn | `mcp.clientIdMetadataDocuments` is enabled with no `allowedHosts` and no `resolver` |
 | `mcp.consent_page_missing` | warn | MCP is enabled with no `mcp.consentPage`, so codes are issued without a consent screen |

@@ -1,0 +1,62 @@
+{
+  "name": "absolute expiry",
+  "description": "The absolute lifetime counts from the original sign-in; rotations never extend it, and the last session ends at the deadline.",
+  "config": {
+    "idleTimeout": 604800,
+    "absoluteLifetime": 864000
+  },
+  "steps": [
+    {
+      "op": "user",
+      "name": "alice"
+    },
+    {
+      "op": "signin",
+      "user": "alice",
+      "method": "password",
+      "remember": true,
+      "save": "a0",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 432000
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "save": "a1",
+      "expect": {
+        "ok": true,
+        "generation": 1
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 345600
+    },
+    {
+      "op": "refresh",
+      "remember": "a1",
+      "save": "a2",
+      "expect": {
+        "ok": true,
+        "generation": 2
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 86460
+    },
+    {
+      "op": "refresh",
+      "remember": "a2",
+      "expect": {
+        "ok": false,
+        "code": "remember_expired"
+      }
+    }
+  ]
+}

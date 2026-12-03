@@ -4,6 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TheAuthContext } from "./auth-context.js";
 import { makeLogger } from "./debug.js";
 import {
+	externalSession,
+	isSessionExpired,
+	loginUrl,
+	nextRotationAt,
+	PERSISTENT_CODES,
+} from "./external-persistent.js";
+import {
 	AUTH_ERROR_CODES,
 	DEFAULT_PROACTIVE_LEAD_MS,
 	DEFAULT_RETRY,
@@ -23,6 +30,8 @@ import type {
 	TheAuthSession,
 	TheAuthUser,
 } from "./types.js";
+
+type SignIn = TheAuthContextValue["signIn"];
 
 /** External auth has no email routes of its own: the host API owns them. */
 const unsupported = async (): Promise<ActionResult> => ({
@@ -91,15 +100,30 @@ export function ExternalProvider({
 		errorCodeMapRef.current = config.errorCodeMap;
 	}, [config.onAuthError, config.onSessionRotated, config.errorCodeMap]);
 
+	// Forward ref: `refresh` and `scheduleProactive` call the rotation declared further down.
+	const runRotationRef = useRef<(() => Promise<RotateResult>) | null>(null);
+	// True when an outage left it unknown whether a remembered session can be restored.
+	const [unresolved, setUnresolved] = useState(false);
+
 	const refresh = useCallback(async (): Promise<void> => {
 		if (typeof window === "undefined") {
 			setIsLoading(false);
 			return;
 		}
 		try {
-			const res = await fetch(`${apiUrl}${mePath}`, {
-				credentials: "include",
-			});
+			const readMe = () => fetch(`${apiUrl}${mePath}`, { credentials: "include" });
+			let res = await readMe();
+			if (rotationEnabled && (await isSessionExpired(res))) {
+				const rotated = await runRotationRef.current?.();
+				if (rotated?.success) {
+					res = await readMe();
+				} else if (!rotated || !AUTH_ERROR_CODES.has(rotated.code)) {
+					// An outage is not a sign-out.
+					setUnresolved(true);
+					return;
+				}
+			}
+			setUnresolved(false);
 			if (res.ok) {
 				const data: Record<string, unknown> = await res.json();
 				const mapped = mapUser(data);
@@ -115,7 +139,7 @@ export function ExternalProvider({
 		} finally {
 			setIsLoading(false);
 		}
-	}, [apiUrl, mePath, mapUser, log]);
+	}, [apiUrl, mePath, mapUser, log, rotationEnabled]);
 
 	const hydratedRef = useRef(config.initialUser !== undefined);
 	useEffect(() => {
@@ -150,7 +174,7 @@ export function ExternalProvider({
 		if (KNOWN_SERVER_CODES.has(raw as RotateErrorCode)) {
 			return raw as RotateErrorCode;
 		}
-		return "unknown";
+		return PERSISTENT_CODES[raw] ?? "unknown";
 	}, []);
 
 	const performAttempt = useCallback(
@@ -171,9 +195,6 @@ export function ExternalProvider({
 			),
 		[apiUrl, refreshPath, rotationEnabled, retryCfg, proactiveLeadMs, mapServerCode],
 	);
-
-	// Forward ref breaks the runRotation <-> scheduleProactive cycle. Assigned after runRotation exists.
-	const runRotationRef = useRef<(() => Promise<RotateResult>) | null>(null);
 
 	const scheduleProactive = useCallback(
 		(expiresAtMs: number) => {
@@ -212,17 +233,20 @@ export function ExternalProvider({
 			const result = await performAttempt(1);
 
 			if (result.success) {
-				expiresAtRef.current = result.accessTokenExpiresAt.getTime();
+				const next = nextRotationAt(result, proactiveLeadMs);
+				expiresAtRef.current = next;
 				queuedWhileOfflineRef.current = false;
-				scheduleProactive(result.accessTokenExpiresAt.getTime());
+				scheduleProactive(next);
 				setRotationStatus("idle");
 				log("rotate:success", {
 					expiresAt: result.accessTokenExpiresAt.toISOString(),
 				});
 				try {
-					onSessionRotatedRef.current?.({
-						accessTokenExpiresAt: result.accessTokenExpiresAt,
-					});
+					if (result.rotated !== false) {
+						onSessionRotatedRef.current?.({
+							accessTokenExpiresAt: result.accessTokenExpiresAt,
+						});
+					}
 				} catch {
 					// Consumer callback failures must not break rotation flow.
 				}
@@ -245,11 +269,16 @@ export function ExternalProvider({
 		} finally {
 			inFlightRef.current = null;
 		}
-	}, [rotationEnabled, performAttempt, scheduleProactive, log]);
+	}, [rotationEnabled, performAttempt, scheduleProactive, log, proactiveLeadMs]);
 
 	useEffect(() => {
 		runRotationRef.current = runRotation;
 	}, [runRotation]);
+
+	const persistent = useMemo(
+		() => (rotationEnabled ? externalSession(runRotation) : undefined),
+		[rotationEnabled, runRotation],
+	);
 
 	useEffect(() => {
 		if (typeof window === "undefined") return;
@@ -305,13 +334,17 @@ export function ExternalProvider({
 		};
 	}, [user, rotationEnabled, proactiveLeadMs, runRotation, scheduleProactive]);
 
-	const signIn = useCallback(async (): Promise<ActionResult> => {
-		log("signIn:redirect", { url: `${apiUrl}${loginPath}` });
-		if (typeof window !== "undefined") {
-			window.location.href = `${apiUrl}${loginPath}`;
-		}
-		return { success: true, data: undefined };
-	}, [apiUrl, loginPath, log]);
+	const signIn = useCallback<SignIn>(
+		async (_email, _password, options) => {
+			const url = loginUrl(`${apiUrl}${loginPath}`, options?.remember);
+			log("signIn:redirect", { url });
+			if (typeof window !== "undefined") {
+				window.location.href = url;
+			}
+			return { success: true, data: undefined };
+		},
+		[apiUrl, loginPath, log],
+	);
 
 	const signOut = useCallback(async (): Promise<void> => {
 		log("signOut:start");
@@ -330,6 +363,7 @@ export function ExternalProvider({
 		expiresAtRef.current = null;
 		queuedWhileOfflineRef.current = false;
 		setRotationStatus("idle");
+		setUnresolved(false);
 		setUser(null);
 		log("signOut:complete");
 		if (config.onLogout) {
@@ -363,6 +397,8 @@ export function ExternalProvider({
 		rotateSession: runRotation,
 		rotationStatus,
 		isOnline,
+		...(unresolved && !user && { isResolved: false }),
+		...persistent,
 	};
 
 	return <TheAuthContext.Provider value={value}>{children}</TheAuthContext.Provider>;

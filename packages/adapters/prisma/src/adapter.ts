@@ -1,3 +1,5 @@
+import type { FamilyClient, FamilyDelegates } from "./families.js";
+import { createSessionFamilyMethods, eraseFamiliesIfPresent } from "./families.js";
 import type {
 	AgentFilter,
 	AuditLogFilter,
@@ -58,7 +60,7 @@ interface PrismaModelDelegate<T> {
 	count(args?: { where?: PrismaWhereInput }): Promise<number>;
 }
 
-interface PrismaClientLike {
+interface PrismaClientLike extends Partial<FamilyDelegates> {
 	theAuthUser: PrismaModelDelegate<PrismaUser>;
 	theAuthAgent: PrismaModelDelegate<PrismaAgent>;
 	theAuthPermission: PrismaModelDelegate<PrismaPermission>;
@@ -123,6 +125,7 @@ export function createPrismaAdapter(prisma: PrismaClientLike): TheAuthPrismaAdap
 	}
 
 	async function deleteUser(id: string): Promise<void> {
+		await eraseFamiliesIfPresent(prisma as unknown as FamilyClient, id);
 		await prisma.theAuthUser.delete({ where: { id } });
 	}
 
@@ -551,6 +554,7 @@ export function createPrismaAdapter(prisma: PrismaClientLike): TheAuthPrismaAdap
 	}
 
 	return {
+		...createSessionFamilyMethods(prisma as unknown as FamilyClient),
 		findUserById,
 		findUserByEmail,
 		createUser,

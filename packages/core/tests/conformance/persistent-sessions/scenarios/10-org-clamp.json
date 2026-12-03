@@ -1,0 +1,83 @@
+{
+  "name": "limits clamp",
+  "description": "A limits hook shortens the lifetime for one user only; longer hook values are ignored.",
+  "config": {
+    "idleTimeout": 2592000,
+    "absoluteLifetime": 7776000
+  },
+  "steps": [
+    {
+      "op": "user",
+      "name": "alice"
+    },
+    {
+      "op": "user",
+      "name": "bob"
+    },
+    {
+      "op": "limits_hook",
+      "user": "alice",
+      "idleTimeout": 86400,
+      "absoluteLifetime": 172800
+    },
+    {
+      "op": "limits_hook",
+      "user": "bob",
+      "idleTimeout": 34560000,
+      "absoluteLifetime": 34560000
+    },
+    {
+      "op": "signin",
+      "user": "alice",
+      "method": "password",
+      "remember": true,
+      "save": "a0",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "signin",
+      "user": "bob",
+      "method": "password",
+      "remember": true,
+      "save": "b0",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 86460
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "expect": {
+        "ok": false,
+        "code": "remember_expired"
+      }
+    },
+    {
+      "op": "refresh",
+      "remember": "b0",
+      "save": "b1",
+      "expect": {
+        "ok": true,
+        "generation": 1
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 2592060
+    },
+    {
+      "op": "refresh",
+      "remember": "b1",
+      "expect": {
+        "ok": false,
+        "code": "remember_expired"
+      }
+    }
+  ]
+}

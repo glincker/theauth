@@ -59,6 +59,19 @@ export interface RotationAttemptContext {
 	onQueuedOffline: () => void;
 }
 
+interface RefreshBody {
+	accessTokenExpiresAt?: string;
+	sessionExpiresAt?: string;
+	rotated?: boolean;
+}
+
+/** theAuth nests the code under `error`, theauth-go sends it flat, older backends as a string. */
+export function serverCodeOf(body: unknown): unknown {
+	const flat = body as { code?: unknown; error?: unknown } | null;
+	const nested = flat?.error as { code?: unknown } | null | undefined;
+	return nested?.code ?? flat?.code ?? flat?.error;
+}
+
 /** One rotation request, retrying server and network failures with backoff. */
 export async function performRotationAttempt(
 	ctx: RotationAttemptContext,
@@ -96,34 +109,38 @@ export async function performRotationAttempt(
 		clearTimeout(timeoutId);
 
 		if (res.ok) {
-			let parsed: { accessTokenExpiresAt?: string } = {};
+			let parsed: RefreshBody = {};
 			try {
-				parsed = (await res.json()) as { accessTokenExpiresAt?: string };
+				parsed = (await res.json()) as RefreshBody;
 			} catch {
 				// Tolerate empty body: server may rotate via cookies only.
 			}
-			const expiresAt = parsed.accessTokenExpiresAt ? new Date(parsed.accessTokenExpiresAt) : null;
+			// The persistent session routes report `sessionExpiresAt` and whether anything rotated.
+			const raw = parsed.accessTokenExpiresAt ?? parsed.sessionExpiresAt;
+			const expiresAt = raw ? new Date(raw) : null;
+			const kept = parsed.rotated === false ? { rotated: false } : {};
 			if (expiresAt && !Number.isNaN(expiresAt.getTime())) {
-				return { success: true, accessTokenExpiresAt: expiresAt };
+				return { success: true, accessTokenExpiresAt: expiresAt, ...kept };
 			}
 			// No usable expiry: still success, but the next rotation cannot be scheduled.
 			return {
 				success: true,
 				accessTokenExpiresAt: new Date(Date.now() + proactiveLeadMs * 5),
+				...kept,
 			};
 		}
 
-		let body: { error?: unknown } = {};
+		let body: unknown = {};
 		try {
-			body = (await res.json()) as { error?: unknown };
+			body = await res.json();
 		} catch {}
+		const serverCode = serverCodeOf(body);
 
-		if (res.status === 401) {
-			const code = mapServerCode(body.error);
+		if (res.status === 401 || (res.status === 403 && serverCode === "refresh_denied")) {
 			return {
 				success: false,
-				code,
-				message: typeof body.error === "string" ? body.error : "Unauthorized",
+				code: mapServerCode(serverCode),
+				message: typeof serverCode === "string" ? serverCode : "Unauthorized",
 			};
 		}
 

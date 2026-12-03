@@ -6,7 +6,7 @@ Source: https://docs.theauth.dev/
 
 **Auth for AI agents and for the humans behind them.** theAuth gives every agent its own identity, checks permissions at call time and writes an audit row for every decision. It also ships human auth: email and password, magic link, passkeys, TOTP and more, plus 48 OAuth providers. Use either half alone, or both. Runs on Node, edge, Workers, Deno and Bun.
 
-<Note>Building in Go? See the [theAuth Go library docs](/go/getting-started/overview).</Note>
+<Note>Building in Go? See the [theAuth Go library docs](/go/getting-started/overview) and the [theauth-go repository](https://github.com/glincker/theauth-go). Website: [theauth.dev](https://theauth.dev). Source: [glincker/theauth](https://github.com/glincker/theauth). Not sure it fits? Read [When not to use theAuth](/when-not-to-use).</Note>
 
 ## Pick your track
 
@@ -1011,6 +1011,119 @@ All names, logos and trademarks are the property of their respective owners and 
 ## Something missing?
 
 If your provider speaks OIDC, `genericOIDC` covers it with a discovery URL and a client ID. For a framework without an adapter, the core is plain Web `Request` and `Response`, so it mounts anywhere. See [more providers](/auth/more-providers) and the [adapter overview](/adapters).
+
+---
+
+# Packages and status
+
+Source: https://docs.theauth.dev/packages
+
+All packages live in the [theAuth monorepo](https://github.com/glincker/theauth) and publish under `@glinr/`. Versions below come from each `package.json` in the repository on 2026-10-31. These are not always what npm serves: npm `latest` for `@glinr/theauth` was 1.2.0 that day, so check `npm view <package> version` before you rely on a 2.x feature. Maturity follows the version: stable is 1.0 or later, beta is 0.2 to 0.9, experimental is 0.1. See [STABILITY.md](https://github.com/glincker/theauth/blob/main/STABILITY.md) for what a version bump promises.
+
+## Known limits
+
+Read these before you rely on theAuth in production.
+
+- **SAML is experimental.** The verifier is our own code, built on Web Crypto. It passes tests against xmllint and xml-crypto output and has had no independent audit. If you need an audit today, put an audited SAML library in front and pass the identity to your own session code.
+- **The cookie session cache is experimental and opt in.** It can lag a revocation by up to its `maxAge`. See [session hardening](/session-hardening).
+- **MySQL is not supported.** `provider: "mysql"` throws unless you pass `experimental: true`, and the baseline schema does not apply on a real server yet.
+- **Postgres is tested by hand, not in CI.** The full suite runs against Postgres 14 before each release. Only the `pg` driver is supported.
+- **D1 is not tested in CI or by hand yet.** The generated SQLite SQL is applied with `skipMigrations: true`.
+- **Client ID metadata documents (CIMD) on Workers and Deno.** Deno uses `node:dns` like Node. Workers need `createDohResolver()`, or `"none"` with `allowedHosts`. DNS rebinding cannot be fully closed without `allowedHosts`. See [CIMD](/mcp-client-id-metadata).
+- **No published third party security audit.** CI runs tests and CodeQL, which is not a substitute for one.
+
+## Supported databases
+
+| Provider | Use it for | Tested in CI |
+|---|---|---|
+| `sqlite` (sql.js) | Tests, CI, demos. In memory only. | Yes |
+| `sqlite-native` (better-sqlite3) | One process, a database file on disk. | Yes |
+| `postgres` (`pg`) | Several instances or real traffic. | No, run by hand |
+| `d1` | Cloudflare Workers. | No |
+| `mysql` | Not supported. | No |
+
+The Prisma adapter reads and writes theAuth tables from code that already uses Prisma. Picking a store and a secondary store: [choose storage](/choose-storage).
+
+## Core packages
+
+| Package | Version | Maturity | What it does |
+|---|---|---|---|
+| [`@glinr/theauth`](https://github.com/glincker/theauth/tree/main/packages/core) | 2.0.0 | Stable | Agent identity, delegation, MCP OAuth 2.1 server, DPoP, passkeys, audit |
+| [`@glinr/theauth-email`](https://github.com/glincker/theauth/tree/main/packages/auth/email) | 4.1.1 | Stable | Email and password sign in |
+| [`@glinr/theauth-mcp`](https://github.com/glincker/theauth/tree/main/packages/mcp) | 2.0.0 | Stable | Read-only MCP server to inspect agents, permissions and audit |
+| [`@glinr/theauth-gateway`](https://github.com/glincker/theauth/tree/main/packages/gateway) | 4.2.0 | Stable | Auth proxy in front of any API or MCP server |
+| [`@glinr/theauth-cli`](https://github.com/glincker/theauth/tree/main/packages/cli) | 1.3.0 | Stable | `init`, `doctor`, migrations, dashboard (also `npx theauth`) |
+| [`@glinr/theauth-client`](https://github.com/glincker/theauth/tree/main/packages/client) | 1.2.0 | Stable | TypeScript client for the REST API |
+| [`@glinr/theauth-plugin-discovery`](https://github.com/glincker/theauth/tree/main/packages/plugins/discovery) | 4.0.2 | Stable | A2A agent card discovery |
+| [`@glinr/theauth-plugin-telemetry`](https://github.com/glincker/theauth/tree/main/packages/plugins/telemetry) | 4.1.0 | Stable | OpenTelemetry spans from auth events |
+| [`@glinr/theauth-react`](https://github.com/glincker/theauth/tree/main/packages/react) | 0.8.0 | Beta | React hooks |
+| [`@glinr/theauth-vue`](https://github.com/glincker/theauth/tree/main/packages/vue) | 0.4.0 | Beta | Vue 3 composables |
+| [`@glinr/theauth-svelte`](https://github.com/glincker/theauth/tree/main/packages/svelte) | 0.4.0 | Beta | Svelte stores |
+| [`@glinr/theauth-expo`](https://github.com/glincker/theauth/tree/main/packages/expo) | 0.5.0 | Beta | React Native and Expo client |
+| [`@glinr/theauth-electron`](https://github.com/glincker/theauth/tree/main/packages/electron) | 0.4.0 | Beta | Electron client |
+| [`@glinr/theauth-ui`](https://github.com/glincker/theauth/tree/main/packages/ui) | 0.4.0 | Beta | Prebuilt auth components |
+| [`@glinr/theauth-ui-headless`](https://github.com/glincker/theauth/tree/main/packages/ui-headless) | 0.2.0 | Beta | Unstyled account components |
+| [`@glinr/theauth-dashboard`](https://github.com/glincker/theauth/tree/main/packages/dashboard) | 0.4.0 | Beta | Admin UI for agents, permissions and audit |
+| [`@glinr/theauth-agent-frameworks`](https://github.com/glincker/theauth/tree/main/packages/agent-frameworks) | 0.2.0 | Beta | Tool guard with human approval for LangChain.js, LangGraph and Mastra |
+| [`@glinr/theauth-conformance`](https://github.com/glincker/theauth/tree/main/packages/conformance) | 0.3.0 | Beta | Black-box conformance suite for OAuth 2.1 and MCP servers |
+| [`@glinr/theauth-test-utils`](https://github.com/glincker/theauth/tree/main/packages/test-utils) | 0.3.0 | Beta | Mock providers, factories and assertions |
+| [`@glinr/create-theauth-app`](https://github.com/glincker/theauth/tree/main/packages/create-theauth-app) | 0.6.0 | Beta | Scaffold an app |
+| [`@glinr/theauth-extension`](https://github.com/glincker/theauth/tree/main/packages/extension) | 0.1.0 | Experimental | OAuth 2.1 for Manifest V3 browser extensions |
+
+## Framework adapters
+
+Every adapter wraps one core handler, so all of them serve the same routes with the same status codes ([route reference](/adapters/routes)).
+
+| Adapter | Version | Docs |
+|---|---|---|
+| `@glinr/theauth-hono` | 6.0.0 | [Hono](/adapters/hono) |
+| `@glinr/theauth-nextjs` | 6.0.0 | [Next.js](/adapters/nextjs) |
+| `@glinr/theauth-express` | 6.0.0 | [Express](/adapters/express) |
+| `@glinr/theauth-fastify` | 6.0.0 | [Fastify](/adapters/fastify) |
+| `@glinr/theauth-nestjs` | 6.0.0 | [NestJS](/adapters/nestjs) |
+| `@glinr/theauth-nuxt` | 6.0.0 | [Nuxt](/adapters/nuxt) |
+| `@glinr/theauth-sveltekit` | 6.0.0 | [SvelteKit](/adapters/sveltekit) |
+| `@glinr/theauth-astro` | 6.0.0 | [Astro](/adapters/astro) |
+| `@glinr/theauth-solidstart` | 6.0.0 | [SolidStart](/adapters/solidstart) |
+| `@glinr/theauth-tanstack` | 6.0.0 | [TanStack Start](/adapters/tanstack) |
+| `@glinr/theauth-prisma` | 4.1.0 | [Prisma](/prisma) |
+| `@glinr/theauth-nextjs-auth` | 1.0.0 | Next.js client for external auth backends |
+
+Mounting Hono, for example:
+
+```typescript
+import { Hono } from "hono";
+import { createTheAuth } from "@glinr/theauth";
+import { theAuthHono } from "@glinr/theauth-hono";
+
+const auth = await createTheAuth({
+  database: { provider: "postgres", url: process.env.DATABASE_URL! },
+});
+
+const app = new Hono();
+app.route("/api/theauth", theAuthHono(auth, { authenticate }));
+```
+
+`authenticate` resolves the caller from the request, see the [Hono guide](/adapters/hono).
+
+## Other languages
+
+- [theauth-go](https://github.com/glincker/theauth-go) is the Go server library (v2). See the [Go library docs](/go/getting-started/overview).
+- A [Go REST client](/sdk-go) and a [Python client](https://pypi.org/project/theauth/) ([source](https://github.com/glincker/theauth/tree/main/sdks/python)) for the TypeScript server, both checked against the generated [`openapi.json`](https://github.com/glincker/theauth/blob/main/sdks/openapi.json).
+- A [Terraform provider](https://registry.terraform.io/providers/glincker/theauth) ([source](https://github.com/glincker/theauth/tree/main/sdks/terraform)).
+
+## Devices and robots
+
+Devices and robots use the same model as agents. A sensor, gateway or machine can hold its own credentials (a pre shared key, a signing key or a TLS client certificate), enroll with a claim code or a bulk token, and be revoked live. For ROS 2, `theauth ros2 export` writes the SROS2 and DDS Security files from the robot's permissions, and a gate node asks theAuth before a hazardous command is published. theAuth is not a safety system, so emergency stops stay in the robot's safety controller. See [IoT devices](/iot-devices) and [robotics and ROS 2](/robotics-ros2).
+
+## By the numbers
+
+Generated by `node scripts/stats.mjs` into [`docs/stats.json`](https://github.com/glincker/theauth/blob/main/docs/stats.json).
+
+- 48 OAuth providers: 22 first class and 26 presets
+- 10 framework adapters
+- 4 runtime dependencies in core (`drizzle-orm`, `jose`, `sql.js`, `zod`)
+- About 5,277 test cases in 410 test files (a textual count of `it(` and `test(` calls, so approximate)
 
 ---
 
@@ -3138,7 +3251,9 @@ Environment overrides, used when the option is not set in code: `THEAUTH_SESSION
 
 **Remember me.** `rememberMe: true` uses `rememberMeMaxAge` (default 30 days) as the absolute lifetime, never more than `rememberMeMaxAgeCap` (default 90 days). `rememberMe: false` keeps the normal lifetime and, through the cookie manager or `buildSessionCookie(name, token, session)`, sends a cookie with no `Max-Age`, so the browser drops it on close. Leaving it unset keeps the old behavior (persistent cookie for `maxAge`). The choice is kept when a session is refreshed. If you build the cookie yourself from `createTheAuth` sessions, use `buildSessionCookie` so `rememberMe: false` is honored.
 
-**Remember me on the sign in routes.** The built in sign in paths accept an optional `rememberMe` choice and pass it to `create`. Username sign in reads `rememberMe` (boolean) from the JSON body. Passkey verify (`/auth/passkey/authenticate/verify`) and the two-factor and password-change completions of the sign in gate read it from the JSON body too. The magic link verify route reads `?rememberMe=true|false`, and `/auth/oauth/authorize/:provider` reads the same query parameter and carries it to the callback in a short lived cookie. Routes that set the session cookie (passkey, OAuth callback, gate completions) send a browser session cookie for `false` and a persistent cookie until `expiresAt` for `true`. The username and magic link modules return JSON, so they report the choice as `session.rememberMe` for the code that sets your cookie. A value that is not a boolean counts as absent, and with no choice every route keeps the old persistent cookie and the normal lifetime. `true` never exceeds `rememberMeMaxAgeCap`. Email OTP, phone, one tap and anonymous sign in do not read the option yet.
+**Remember me on the sign in routes.** The built in sign in paths accept an optional `rememberMe` choice and pass it to `create`. Username sign in reads `rememberMe` (boolean) from the JSON body. Passkey verify (`/auth/passkey/authenticate/verify`) and the two-factor and password-change completions of the sign in gate read it from the JSON body too. The magic link verify route reads `?rememberMe=true|false`, and `/auth/oauth/authorize/:provider` reads the same query parameter and carries it to the callback in a short lived cookie. Routes that set the session cookie (passkey, OAuth callback, gate completions) send a browser session cookie for `false` and a persistent cookie until `expiresAt` for `true`. The username and magic link modules return JSON, so they report the choice as `session.rememberMe` for the code that sets your cookie. A value that is not a boolean counts as absent, and with no choice every route keeps the old persistent cookie and the normal lifetime. `true` never exceeds `rememberMeMaxAgeCap`. Email OTP, phone, one tap and anonymous sign in do not read this option.
+
+For a rotating remember cookie that outlives the session, with reuse detection and a device list, use [persistent sessions](/persistent-sessions). With them on, `rememberMe: true` no longer lengthens the session itself, and more sign-in paths read the choice.
 
 The activity stamp and the remember me flag live in the session `metadata` JSON (no schema change). They are hidden from `session.metadata` and exposed as `session.lastActiveAt` and `session.rememberMe`. The stamp write re-reads the row first, but a metadata write landing in the same few milliseconds can still be overwritten by it, and the next activity repairs the stamp.
 
@@ -3644,6 +3759,895 @@ The encrypted token cookie is bound to the identity cookie, so one user's token 
 ## Secure cookies by default
 
 Session, cache, refresh and plugin cookies are `Secure` on every runtime, with no `NODE_ENV` check. See [Cookie options](/cookies) for the https, trusted proxy and localhost rules and for `__Host-` prefix validation.
+
+---
+
+# Persistent sessions
+
+Source: https://docs.theauth.dev/persistent-sessions
+
+Persistent sessions are the "keep me signed in" checkbox. A sign-in that asks for it gets a second, long-lived cookie next to the normal session cookie. When the session ends, the client trades that remember cookie for a new session and a new remember cookie.
+
+Use it when people come back after your session `maxAge` has passed and you would rather not stretch `maxAge` to weeks. Leave it off for kiosks, shared terminals and anything where a returning browser should always prove who it is again.
+
+The feature is off unless you set `auth.session.persistent`. If you are adding it to a running app, start with [upgrading to persistent sessions](/persistent-sessions-upgrade).
+
+## Enable it
+
+```typescript title="lib/theauth.ts"
+import { createTheAuth } from '@glinr/theauth';
+
+export const theauth = await createTheAuth({
+  database: { provider: 'postgres', url: process.env.DATABASE_URL! },
+  baseUrl: 'https://auth.example.com',
+  emailPassword: { requireVerification: false },
+  auth: {
+    session: {
+      secret: process.env.THEAUTH_SESSION_SECRET!,
+      maxAge: 60 * 60 * 24, // seconds
+      persistent: { // [!code highlight]
+        secret: process.env.THEAUTH_REMEMBER_SECRET!, // [!code highlight]
+      }, // [!code highlight]
+    },
+  },
+});
+```
+
+Generate the remember secret once (`openssl rand -base64 48`), keep it in your secret store and give every instance the same value. The routes are served by `createTheAuthHandler` under its base path (`/api/theauth` by default), and migration `0016` adds the two tables at startup.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `secret` | required | At least 32 bytes. Derives each rotated token. |
+| `previousSecrets` | none | Older secrets, still accepted. Each at least 32 bytes. See [more than one instance](#more-than-one-instance). |
+| `idleTimeoutMs` | 30 days | A device unused for this long ends. Must be longer than the session `maxAge`. |
+| `absoluteLifetimeMs` | 90 days | A device ends this long after the original sign-in. Refreshing never moves it. |
+| `graceMs` | 30 seconds | How long the previous token still returns the same successor. 0 to 300000. |
+| `cookieName` | `theauth_remember` | Must differ from the session cookie name. |
+| `refreshRateLimitPerMinute` | 60 | Refresh requests per minute per client IP. |
+| `allowSaml` | `false` | Allow SAML sign-ins to be remembered. |
+| `eligible` | none | Return `false` to refuse remember for a session. |
+| `limits` | none | Shorten the two lifetimes per user. |
+| `check` | none | Your own veto on each refresh. |
+| `onReuse` | none | Called after a reused token ended a device. |
+
+### Startup checks
+
+`createTheAuth` throws, usually with a message starting `TheAuth: auth.session.persistent.`, when:
+
+- `secret` or an entry in `previousSecrets` is shorter than 32 bytes,
+- `idleTimeoutMs` or `absoluteLifetimeMs` is under 1000,
+- `idleTimeoutMs` is not longer than the session `maxAge`,
+- `graceMs` is negative or over 300000,
+- `cookieName` is not a valid cookie name or equals the session cookie name,
+- `refreshRateLimitPerMinute` is not a positive integer.
+
+The idle timeout rule needs a word. A device is only seen when it refreshes, so a session that outlives the idle timeout would expire the device of someone who is still active. `maxAge` defaults to 7 days. If yours is 30 days or more and you keep the default `idleTimeoutMs`, startup fails until you shorten `maxAge` or lengthen the idle timeout.
+
+[`theauth doctor`](/cli-tools) reports `persistent.lifetime_long` and `persistent.idle_missing` for lifetimes that boot but are looser than the defaults.
+
+## Ask to be remembered
+
+A sign-in is remembered only when the request asks. The built-in routes read:
+
+- a `remember` field in a JSON body or an `application/x-www-form-urlencoded` body, with `rememberMe` accepted as an alias,
+- or `?remember=1` in the query string, which wins over the body.
+
+Booleans and the strings `1`, `true`, `on`, `yes`, `0`, `false`, `off` and `no` are understood. Anything else counts as not asked.
+
+```typescript
+await fetch('/api/theauth/auth/email/sign-in', {
+  method: 'POST',
+  credentials: 'include',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ email, password, remember: true }),
+});
+```
+
+Some sign-ins take more than one request. There, `remember: true` on the first step sets a signed intent cookie (`theauth_remember_intent`, `Path` set to the handler's base path) that lasts 10 minutes and holds no credential. It is bound to that flow, so only a later step of the same flow picks it up. Starting another sign-in drops it, and an explicit `false` clears it.
+
+| Sign-in path | Where to put the choice |
+| --- | --- |
+| Password sign-in and sign-up | The body of the sign-in or sign-up request. |
+| Second factor or forced password change | The first password request. The intent cookie carries it to `/auth/sign-in/two-factor` or `/auth/sign-in/password-change`. |
+| OAuth redirect | `?remember=1` on `/auth/oauth/authorize/{provider}`. |
+| Magic link | The body of the send request. The user has to open the link in the same browser within 10 minutes. |
+| Email code and phone code | The send request, or the verify request. |
+| Passkey | The options request that starts authentication, or the verify request. |
+| SAML | Needs `allowSaml`, and a session your code issues. See [custom flows](#custom-flows). |
+
+Send `POST` sign-ins as `application/json`. The `handleRequest` routes of the username, magic link, email code and phone modules ignore the choice on other content types, and so do magic link send requests. One Tap is the exception: it posts a form, which its handler checks with a double submit token.
+
+### Sign-in routes that answer in JSON
+
+Some sign-in routes answer with the session token in JSON and set no session cookie: the username, magic link, email code and phone `handleRequest` routes, and the magic link, email code, One Tap and native app exchange routes of the plugins. They still set the remember cookie, so you do not have to call `persistentSessions.remember()` for them. With no session cookie to protect these answers, theAuth checks where the request came from before it touches remember cookies:
+
+| Request | Honored when |
+| --- | --- |
+| `POST` | It is `application/json`. Any `Origin` or `Referer` it carries is your `baseUrl`, the request's own origin or one of the handler's `trustedOrigins`. Without either header, `Sec-Fetch-Site` is not `cross-site`, so clients that send none of these headers, such as native apps, pass. |
+| `GET` | It carries a trusted `Origin` or `Referer`, or `Sec-Fetch-Site: same-origin`. |
+| `GET` from anywhere else, such as a link opened from email | Only a choice the same browser made when it requested the link. A `remember` in the query string is ignored. |
+| One Tap | Its handler checks a double submit token first. |
+
+A request that fails these rules can still sign in. It sets no remember cookie and leaves an existing one alone. The `handleRequest` routes of modules do not receive `trustedOrigins`, so a frontend on another origin should call the routes served by `createTheAuthHandler`.
+
+These are never remembered: anonymous sessions, impersonation sessions, device authorization sessions, and SAML sessions unless `allowSaml` is set. A pending second factor challenge is not a session, so nothing is created until it completes.
+
+`eligible` runs when the device is created and can refuse it. If it throws, or the device cannot be stored, the sign-in still succeeds without a remember cookie.
+
+```typescript
+persistent: {
+  secret: process.env.THEAUTH_REMEMBER_SECRET!,
+  eligible: ({ userId, method }) => userId !== DEMO_USER_ID && method !== 'oauth',
+},
+```
+
+### Custom flows
+
+For a flow of your own, or a client that keeps tokens itself, remember a session after you issue it.
+
+```typescript
+const grant = await theauth.persistentSessions!.remember(sessionToken, {
+  method: 'email_code',
+  request,
+});
+if (grant.success) {
+  headers.append('Set-Cookie', grant.data.setCookie); // browsers
+  // native apps: store grant.data.rememberToken in the platform keychain
+}
+```
+
+## What the browser does
+
+Both cookies are `HttpOnly`. The remember cookie is `SameSite=Lax` with `Path=/`, has an `Expires` date and no `Domain`, and is `Secure` except on plain-http loopback requests. A frontend on a different site than the auth routes will not send it on `fetch` calls.
+
+When a request carries a remember cookie and has no valid session, the 401 includes the code `session_expired`. A client then:
+
+1. calls `POST /auth/session/refresh` once, with cookies,
+2. retries the original request once if that returns 200,
+3. sends the user to sign-in if it returns 401 or 403 with a refresh code,
+4. keeps the user where they are on a network error, 429 or 5xx, and tries later.
+
+[`@glinr/theauth-client` and `@glinr/theauth-react`](/persistent-sessions-client) do this for you. If your own client redirects to sign-in on any 401, change that before you turn the feature on.
+
+## The refresh endpoint
+
+`POST /auth/session/refresh` takes no body. It reads the remember cookie and, if present, the session cookie. It is the only route that rotates a token. No auth middleware ever does.
+
+A success is 200:
+
+```json
+{ "ok": true, "rotated": true, "sessionExpiresAt": "...", "rememberExpiresAt": "..." }
+```
+
+`rotated: false` means the request already holds a live session, and no cookies change. Failures, status codes and which cookies are cleared are in the [API reference](/persistent-sessions-api#refresh-route).
+
+### Rotation, grace and reuse
+
+Each refresh replaces the remember token and the session.
+
+- The **previous** token, presented within the grace window, returns the same successor. Tabs or instances that refresh at once end up with identical cookies. Nothing is stored in plain text to do this: the successor is derived from the secret and the presented token.
+- If the previous token arrives after the grace window and nothing ever used the successor, theAuth assumes the response was lost and rotates once more.
+- Any other old token counts as reuse. The device and its session are revoked, `onReuse` runs, and an audit row with the action `session.reuse_detected` is written when the agent tables exist.
+
+A successor counts as used once a request authenticates with its session.
+
+The idle timeout counts from the device's last rotation, or from the first request made with a refreshed session. Later requests on the same session do not extend it.
+
+## Server-rendered pages
+
+`refreshFromRequest` is the server side version, for a page gate that should not flash the sign-in screen. It returns the request's live session, or refreshes from the remember cookie.
+
+```typescript
+const result = await theauth.persistentSessions!.refreshFromRequest(request);
+// Append these on success and on failure.
+for (const cookie of result.setCookies) headers.append('Set-Cookie', cookie);
+
+if (!result.success) {
+  if (result.error.code === 'refresh_unavailable') return new Response('Try again', { status: 503 });
+  return Response.redirect(new URL('/signin', request.url), 303);
+}
+renderFor(result.data.session);
+```
+
+On `GET` and `HEAD` it refuses to rotate when `Sec-Fetch-Site` says the navigation came from another origin. Other methods must pass the same origin check as the refresh route. [Framework adapters](/persistent-sessions-adapters#page-gates) wrap this as `refreshPageSession`. The result also has `cookies`, the same cookies parsed, and `cookieHeader`, the request's `Cookie` header with them applied.
+
+Call it only where `Set-Cookie` headers reach the browser. If a rendering layer drops them, the browser keeps the old token and can later trip reuse detection.
+
+## What a refreshed session is
+
+It keeps the sign-in methods, the original authentication time and, as `createdAt`, the original sign-in time. It never counts as a fresh sign-in and carries no step-up elevation. Custom session metadata from the first session is not copied. It expires after the session `maxAge`, or at the device's absolute deadline if that comes first. A refresh does not ask for a second factor again, and does not send new device or sign-in notices.
+
+## Manage devices
+
+Each remembered sign-in is one device (a session family).
+
+```typescript
+const devices = await theauth.persistentSessions!.list(userId, currentSessionId);
+await theauth.persistentSessions!.rename(userId, devices[0].id, 'Work laptop');
+await theauth.persistentSessions!.revoke(userId, devices[0].id);
+```
+
+The same operations are HTTP routes for the signed-in user: `GET /auth/session-families`, `PATCH` and `DELETE /auth/session-families/{id}`, and `POST /auth/session-families/{id}/forget`. The list includes dormant devices whose session has expired but which can still refresh. Forgetting a device turns remember off and leaves its current session running until it ends. Another user's device id answers 404.
+
+## What ends a device
+
+- Sign-out, even when only the remember cookie is left.
+- Revoking the device, or revoking a session or all of a user's sessions through the session manager. `multiSession.revokeOtherSessions` also ends devices that have no live session.
+- A new sign-in in the same browser. The earlier device ends, so one browser never holds two accounts' devices.
+- Password change and password reset, for every device including the current one. Users tick the box again at their next sign-in.
+- Removing TOTP.
+- Banning a user, requiring a password change, deleting or anonymizing the account (which also erases the device rows), SCIM deactivation or removal, and claiming a mailbox through a verified email sign-in.
+- Session cap eviction. A refresh counts against `maxConcurrent`: in `reject` mode a refresh over the cap answers `refresh_denied` and keeps the device. Refreshed sessions keep the original sign-in time, so in evict-oldest mode remembered devices tend to be evicted first.
+- `check` returning `'revoke'`.
+- Token reuse.
+- The idle timeout or the absolute lifetime.
+
+A session `idleTimeoutMs` ends the session, not the device: the next refresh mints a new session. Use `persistent.idleTimeoutMs` to limit how long a device stays remembered.
+
+A refresh never switches accounts. When the request also holds a live session of another user, it answers `remember_invalid` and clears the remember cookie.
+
+## Policy hooks
+
+`limits` runs at sign-in and on every refresh. It can only shorten: longer values are ignored, and a device keeps the shortest idle timeout and expiry it has received. A value shorter than the session `maxAge` is applied as given, so such a device can expire while its user is active.
+
+```typescript
+persistent: {
+  secret: process.env.THEAUTH_REMEMBER_SECRET!,
+  limits: async ({ userId }) =>
+    (await isAdmin(userId))
+      ? { idleTimeoutMs: 8 * 86_400_000, absoluteLifetimeMs: 14 * 86_400_000 }
+      : {},
+  check: async ({ user }) => {
+    const state = await accountState(user.id); // a throw answers refresh_unavailable
+    if (state === 'paused') return 'deny';
+    if (state === 'closed') return 'revoke';
+    return 'allow';
+  },
+  onReuse: (device) => notifyUser(device.sessionId, device.deviceLabel),
+},
+```
+
+`check` runs after the built-in user checks on every refresh that would hand out cookies. `'deny'` refuses and keeps the device, `'revoke'` ends it, and a thrown error refuses without revoking anything.
+
+## More than one instance
+
+Instances agree on one rotation through a conditional database update, and derive the same cookies from the same secret.
+
+Changing the secret takes three deploys:
+
+1. Add the new value to `previousSecrets` everywhere.
+2. Swap: new value in `secret`, old one in `previousSecrets`.
+3. Keep the old one for at least `idleTimeoutMs` plus the session `maxAge`, then remove it.
+
+Replacing `secret` without keeping the old value in `previousSecrets` ends remembered devices at their next refresh. That is what you want if the secret leaked (also revoke the devices at once), and not otherwise.
+
+## Storage
+
+Migration `0016-persistent-sessions` creates `theauth_session_families` and `theauth_session_family_tokens` on SQLite, Postgres and MySQL, and runs only when `auth.session.persistent` is set. Token verifiers are stored as SHA-256 hashes. Device rows also hold the user agent and client IP address.
+
+On SQL Server, `applyMssqlSchema` creates the same tables. With Prisma, [add the two models](/persistent-sessions-adapters#prisma) to your schema.
+
+On Cloudflare D1, or with `database.skipMigrations: true`, apply it yourself: `theauth db sql --dialect sqlite --from 0016`.
+
+## Trade-offs
+
+- A stolen token replayed within the grace window gets the same successor as the real client, and nothing flags it at that moment.
+- The lost response rule allows exactly one extra rotation from the previous token after the grace window, if the successor was never used. A thief who replays that token before the real client returns gets one session. The real client's next refresh then trips reuse detection and ends the device.
+
+See the [threat model](/persistent-sessions-threat-model) for the full list.
+
+## Example
+
+[`examples/persistent-sessions`](https://github.com/glincker/theauth/tree/main/examples/persistent-sessions) runs the whole loop against an in-memory database: remember, lose the session, refresh, list devices and sign one out.
+
+---
+
+# Persistent sessions API
+
+Source: https://docs.theauth.dev/persistent-sessions-api
+
+Reference for [persistent sessions](/persistent-sessions). All types are exported from `@glinr/theauth`.
+
+## theauth.persistentSessions
+
+`null` unless `auth.session.persistent` is set. Methods that take a `userId` act only on that user's devices.
+
+| Method | Returns | Notes |
+| --- | --- | --- |
+| `refresh(input)` | `Result<PersistentRefreshOutcome>` | Trades a remember token for a session. For browsers prefer the HTTP route, which sets cookies and checks the origin. |
+| `refreshFromRequest(request, options?)` | `RequestRefresh` | The request's live session, or a refresh from its cookies. `options.trustedOrigins` extends the origin check. |
+| `list(userId, currentSessionId?)` | `SessionFamilyView[]` | Newest first, dormant devices included. |
+| `rename(userId, familyId, label)` | `Result<{ familyId }>` | Label up to 100 bytes. Errors: `invalid_body`, `not_found`. |
+| `revoke(userId, familyId)` | `Result<{ sessionId }>` | Ends the device and its session. Error: `not_found`. |
+| `revokeOthers(userId, keepSessionId)` | `number` | Ends every device except the one holding that session. |
+| `revokeAll(userId)` | `number` | Ends every device of the user. |
+| `revokeBySession(sessionId)` | `void` | Ends the device behind a session. It takes no user id, so check permission yourself. |
+| `forget(userId, familyId)` | `Result<{ sessionId }>` | Turns remember off. The current session keeps working until it ends. |
+| `remember(sessionToken, options?)` | `Result<RememberGrant>` | Remembers a session you issued. Errors: `invalid_session`, `not_eligible`, `remember_unavailable`. |
+
+### refresh
+
+```typescript
+const result = await theauth.persistentSessions!.refresh({
+  rememberToken,
+  sessionToken, // optional: a live session of the same device makes this a no-op
+  userAgent,
+  ip,
+});
+
+if (result.success && result.data.rotated) {
+  save(result.data.sessionToken, result.data.rememberToken);
+}
+```
+
+`PersistentRefreshOutcome` has `rotated`, `session`, `sessionToken`, `rememberToken`, `rememberExpiresAt` and `family`. With `rotated: false`, both tokens are `null` and you keep the ones you have. Failures carry one of the [refresh error codes](#error-codes).
+
+Replace both stored tokens before you use either of them. A client that keeps an old remember token will trip reuse detection.
+
+### RequestRefresh
+
+`Result<{ session, rotated }>` plus:
+
+| Field | Meaning |
+| --- | --- |
+| `setCookies` | `Set-Cookie` values. Append every one to the response, on failure too. |
+| `cookies` | The same cookies parsed into name, value and attributes, for framework cookie APIs. |
+| `cookieHeader` | The request's `Cookie` header with those cookies applied, for code that runs later in the same request. |
+
+`refreshFromRequest` reads headers only, so a request body stays unread. `toWebRequest` from `@glinr/theauth/http` takes `skipBody` for the same reason.
+
+### RememberOptions
+
+| Field | Meaning |
+| --- | --- |
+| `method` | Recorded on the device. Derived from the session's authentication methods when unset. |
+| `request` | Supplies the user agent, client IP and the cookie `Secure` decision. |
+| `userAgent`, `ip` | Used instead of the request's values. |
+
+`RememberGrant` has `rememberToken`, `rememberExpiresAt` and `setCookie`.
+
+`RememberMethod` is one of `password`, `signup`, `mfa`, `passkey`, `magic_link`, `email_code`, `oauth`, `saml`, `phone` or `programmatic`.
+
+## SessionFamilyView
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Device id, used by the management calls. |
+| `sessionId` | Session of the current generation. It may have expired. |
+| `live` | That session can still authenticate. |
+| `persistent` | `false` once the device was forgotten. |
+| `current` | The caller's own device. |
+| `method`, `label` | Sign-in method and the user's own name for the device. |
+| `deviceLabel` | A short "Browser on OS" text from the user agent. |
+| `userAgent` | As sent at sign-in or the last refresh. |
+| `ipPrefix` | The address masked to /24 (IPv4) or /48 (IPv6). |
+| `signedInAt`, `lastUsedAt` | Original sign-in and last activity. |
+| `idleDeadline`, `absoluteDeadline` | When the device ends if unused, and regardless. |
+
+## Hooks
+
+| Hook | Input | Result |
+| --- | --- | --- |
+| `eligible` | `{ userId, session, method }` | `false` refuses remember. A throw refuses. |
+| `limits` | `{ userId, method }` | `{ idleTimeoutMs?, absoluteLifetimeMs? }`, which can only shorten. |
+| `check` | `{ user: { id, email, name }, family }` | `'allow'`, `'deny'` or `'revoke'`. A throw refuses without revoking. |
+| `onReuse` | `SessionFamilyView` | Runs after the device was revoked. Errors are logged. |
+
+All four may be async.
+
+## HTTP routes
+
+Paths are relative to the handler's base path, `/api/theauth` by default. Responses carry `Cache-Control: no-store` unless noted.
+
+### Refresh route
+
+`POST /auth/session/refresh`, no body.
+
+Checks, in order:
+
+- **Origin.** `Origin`, or `Referer` without it, must match `baseUrl`, the request's own origin or the handler's `trustedOrigins`. With neither header, `Sec-Fetch-Site: same-origin` is required. A remember cookie alone can mint a session, so this check is separate from the general cross-site one.
+- **Transport.** With an `https` `baseUrl`, plain http requests are refused. Behind a TLS terminating proxy, set `trustedProxy` so its forwarded protocol counts.
+- **Rate limit.** `refreshRateLimitPerMinute` per client IP.
+
+Success:
+
+```json
+{
+  "ok": true,
+  "rotated": true,
+  "sessionExpiresAt": "2026-01-02T10:00:00.000Z",
+  "rememberExpiresAt": "2026-02-01T09:00:00.000Z"
+}
+```
+
+Failures have the shape `{ "error": { "code", "message" } }`.
+
+### Error codes
+
+| Status | Code | What happened | Cookies |
+| --- | --- | --- | --- |
+| 401 | `remember_invalid` | No token, an unknown one, or a device that ended, was forgotten or saw a password or second factor change. | Remember cookie cleared. |
+| 401 | `remember_expired` | Idle timeout or absolute lifetime passed. | Remember cookie cleared. |
+| 401 | `remember_reused` | An old token came back, and the device was ended. | Both cleared. |
+| 403 | `refresh_denied` | The user is gone, banned or has to change the password (this ends the device), `check` said no, or the session cap refused. | Kept. |
+| 503 | `refresh_unavailable` | A temporary failure. Nothing was revoked. `Retry-After: 1`. | Kept. |
+| 403 | `csrf_origin_rejected` | Origin check failed. | Kept. |
+| 403 | `insecure_transport` | Plain http with an `https` base URL. | Kept. |
+| 429 | `rate_limited` | Too many refreshes. `Retry-After: 60`. | Kept. |
+
+### Device routes
+
+All need a valid session. Without one they answer 401 with `session_expired` when a remember cookie is present, otherwise `unauthorized`.
+
+| Route | Body | Success |
+| --- | --- | --- |
+| `GET /auth/session-families` | none | 200 `{ "devices": SessionFamilyView[] }`, dates as ISO strings. |
+| `PATCH /auth/session-families/{id}` | `{ "label": "Work laptop" }` | 204 |
+| `DELETE /auth/session-families/{id}` | none | 204. Clears both cookies when it is the current device. |
+| `POST /auth/session-families/{id}/forget` | none | 204. Clears the remember cookie when it is the current device. |
+
+An unknown id, or one of another user, answers 404 `not_found`.
+
+### Changes to existing routes
+
+While persistent sessions are on:
+
+- `GET /auth/session` answers `{ "error": "Not authenticated", "code": "session_expired" }` when a remember cookie is present and no session is valid.
+- Plugin routes that require a session add `"code": "session_expired"` to their 401 under the same condition.
+- `POST /auth/sign-out` also ends the device named by the remember cookie, clears it, and answers 200 even if the session had already ended. If the device cannot be ended it answers 500 and the user should retry.
+- `POST /auth/2fa/disable` ends the user's remembered devices when it succeeds.
+- Sign-in routes read `remember` and may set the remember and intent cookies.
+
+## Cookies
+
+| Cookie | Default name | Attributes | Lifetime |
+| --- | --- | --- | --- |
+| Remember | `theauth_remember` | `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` except on plain-http loopback | `Expires` at the idle deadline of the current token, never past the absolute deadline |
+| Intent | `theauth_remember_intent` | Same, with `Path` set to the base path | 10 minutes |
+
+The remember cookie value is `<device id>.<verifier>`. Do not parse it and do not log it.
+
+---
+
+# Persistent sessions in the client and React
+
+Source: https://docs.theauth.dev/persistent-sessions-client
+
+`@glinr/theauth-client` and `@glinr/theauth-react` handle the client side of [persistent sessions](/persistent-sessions). Against a server without the feature, nothing here sends a refresh request, because the server never answers `session_expired`.
+
+## Session store
+
+```typescript
+import { createSessionStore } from '@glinr/theauth-client';
+
+const store = createSessionStore({ emailPassword: true, storage: localStorage });
+
+await store.signIn('ada@example.com', password, { remember: keepMeSignedIn });
+
+// Refreshes once and retries once when the session has expired.
+const response = await store.fetch('/api/projects');
+```
+
+| Member | What it does |
+| --- | --- |
+| `signIn(identifier, password, { remember })` | Sends `remember` with the sign-in body. Left out, the request is unchanged. `signUp` takes no choice. |
+| `refresh()` | Reads `GET /auth/session`. On `session_expired` it refreshes and reads again. |
+| `refreshSession()` | Calls `POST /auth/session/refresh` directly. |
+| `fetch(input, init)` | `fetch` with one refresh and one retry on `session_expired`. |
+| `isResolved()` | `false` until the session is known. Use it to hold back signed-in UI. |
+
+After a refresh the new session lives in the cookie, so the store drops its stored bearer token. Reconnect streams of your own, such as WebSockets or event sources, once a refresh succeeds.
+
+### RefreshSessionResult
+
+```typescript
+const result = await store.refreshSession();
+
+if (result.success) {
+  reconnect(); // result.rotated, result.sessionExpiresAt, result.rememberExpiresAt
+} else if (result.sessionEnded) {
+  showSignIn();
+} else {
+  retryLater(); // offline, 429 or 5xx
+}
+```
+
+`sessionEnded` is `true` only when the server said the device is over (`remember_invalid`, `remember_expired`, `remember_reused` or `refresh_denied`). `status` is 0 when no answer arrived. `refreshSession()` never throws, and the store signs out only if the server also reports no session.
+
+## How the retry behaves
+
+`fetch` clones the request before the first attempt and retries at most once.
+
+- A 401 without the code `session_expired` is returned untouched.
+- A request with a `ReadableStream` body is not retried, because the body cannot be sent twice.
+- If the refresh gets no answer, `fetch` throws a `TypeError`, like any network failure.
+- If the refresh answers 429 or 5xx, you get that status in place of the 401, so an outage never looks like a sign-out.
+- If the refresh says the device is over, you get the original 401.
+
+## Without the store
+
+```typescript
+import { createSessionRefresher, SESSION_EXPIRED_CODE } from '@glinr/theauth-client';
+
+const refresher = createSessionRefresher({ basePath: '/api/theauth' });
+const response = await refresher.fetch('/api/projects');
+```
+
+`refresher.refresh()` returns the same `RefreshSessionResult`. `SESSION_EXPIRED_CODE` is the string to match if you write the retry yourself.
+
+## Tabs
+
+Only one refresh runs at a time in a tab, and `navigator.locks` serializes tabs. Where `navigator.locks` is missing, outside secure contexts, a best effort storage lease stands in. The server tolerates parallel refreshes inside the grace window either way.
+
+Tabs tell each other about sign in, sign out and rotation through `BroadcastChannel`, or storage events without it. Messages carry no token and no user data.
+
+| Option (`tabs`) | Default | Meaning |
+| --- | --- | --- |
+| `sync` | `true` | `false` keeps tabs independent. |
+| `refreshTimeoutMs` | 15000 | Aborts a refresh so it cannot hold the lock forever. |
+| `locks` | `navigator.locks` | `null` forces the storage lease. |
+| `createChannel`, `window` | browser globals | Replace the sync transport, mainly in tests. |
+
+The storage lease and the storage event fallback need a `storage` option on the store.
+
+## React
+
+```tsx
+import { TheAuthProvider, usePersistentSession } from '@glinr/theauth-react';
+
+function App() {
+  return (
+    <TheAuthProvider managed={{ emailPassword: true }}>
+      <SignIn />
+    </TheAuthProvider>
+  );
+}
+
+function SignIn() {
+  const { status, user, signIn, signOut } = usePersistentSession();
+  const [keep, setKeep] = useState(false);
+
+  if (status === 'loading') return <p>Loading</p>;
+  if (status === 'authenticated') return <button onClick={signOut}>Sign out {user?.email}</button>;
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        void signIn(String(data.get('email')), String(data.get('password')), { remember: keep });
+      }}
+    >
+      <input name="email" type="email" />
+      <input name="password" type="password" />
+      <label>
+        <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+        Keep me signed in
+      </label>
+      <button type="submit">Sign in</button>
+    </form>
+  );
+}
+```
+
+While `status` is `loading`, `user` and `session` are `null`, so a cached sign in does not flash before the server confirms it.
+
+`usePersistentSession()` returns `status` (`loading`, `authenticated` or `unauthenticated`), `session`, `user`, `isAuthenticated`, `isLoading`, `signIn`, `isSigningIn`, `error`, `signOut`, `refreshSession` and `fetch`. Use that `fetch` for your own API calls so they refresh and retry like the hooks do.
+
+### External auth
+
+With external auth (`<TheAuthProvider external={...}>`), `signIn(email, password, { remember })` adds `remember=1` or `remember=0` to the login redirect. Set `refreshPath` to your backend's refresh route, `/auth/session/refresh` under the `apiUrl` mount of a theAuth or theauth-go server. When `mePath` then answers `session_expired`, the provider refreshes once and reads it again. A network error or 5xx keeps the user as it was.
+
+`refreshSession` and `authFetch` on the context, and `refreshSession` and `fetch` from `usePersistentSession()`, refresh only when `refreshPath` is set. Without it `refreshSession` reports that it is not available and `fetch` is the plain one. Tabs refresh independently in this mode, which the server's grace window covers.
+
+## Go server client
+
+`createTheAuthGoClient` talks to a [theauth-go](/sdk-go) server. It needs a server version that supports persistent sessions.
+
+```typescript
+import { createTheAuthGoClient } from '@glinr/theauth-client';
+
+const client = createTheAuthGoClient({ baseUrl: 'https://auth.example.com' });
+
+await client.login({ email, password, remember: true });
+await client.signup({ email, password, remember: true });
+await client.passkeys.login({ remember: true });
+```
+
+A cookie request that answers `session_expired` refreshes once and retries once. Requests that use `getToken` send a bearer token and never refresh.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `autoRefresh` | `true` | `false` turns the refresh and retry off. |
+| `tabs` | see [tabs](#tabs) | How tabs share one refresh. |
+| `storage` | `localStorage` in a browser | Holds the refresh lease where `navigator.locks` is missing. |
+
+The client has no method that only refreshes. To do that by hand, create a refresher for the Go routes:
+
+```typescript
+import { createSessionRefresher } from '@glinr/theauth-client';
+
+const refresher = createSessionRefresher({ basePath: '/auth', refreshPath: '/session/refresh' });
+const result = await refresher.refresh();
+```
+
+The TanStack Query hooks in `@glinr/theauth-react/query` use the same client, and `useLogin()` and `usePasskeys().login` take `remember`:
+
+```typescript
+const login = useLogin();
+login.mutate({ email, password, remember: true });
+```
+
+## Server rendering
+
+Resolve the session on the server with [`refreshFromRequest`](/persistent-sessions#server-rendered-pages), forward its `Set-Cookie` headers, and pass the result as `initialSession` so the client does not start in `loading`. See [React](/react).
+
+## Native and other non-browser clients
+
+Keep the remember token in the platform's secure storage and call [`persistentSessions.refresh`](/persistent-sessions-api#refresh) from your own endpoint, or send both cookies to the refresh route with an `Origin` header that matches `baseUrl` or a trusted origin. Run one refresh at a time and save the new tokens before using them.
+
+---
+
+# Persistent sessions in frameworks and Prisma
+
+Source: https://docs.theauth.dev/persistent-sessions-adapters
+
+Mounting `createTheAuthHandler` through a framework adapter is enough for the [refresh route](/persistent-sessions-api#refresh-route) and the device routes. This page covers the code that runs outside those routes: page gates, a Next.js app in front of a separate theAuth backend, and Prisma schemas.
+
+## Page gates
+
+Every framework adapter below exports `refreshPageSession`. It returns the request's live session, or refreshes from the remember cookie, using the framework's own request and cookie types.
+
+| Package | Call | Where the new cookies go |
+| --- | --- | --- |
+| `@glinr/theauth-nextjs` | `refreshPageSession(auth, request)` | Wrap your response in `withSessionCookies(response, gate)`. |
+| `@glinr/theauth-solidstart` | `refreshPageSession(auth, event)` | `withSessionCookies(response, gate)`. |
+| `@glinr/theauth-tanstack` | `refreshPageSession(auth, input)` | `withSessionCookies(response, gate)`. |
+| `@glinr/theauth-hono` | `refreshPageSession(auth, c)` | Appended to the response. |
+| `@glinr/theauth-astro` | `refreshPageSession(auth, Astro)` | `Astro.cookies`. |
+| `@glinr/theauth-sveltekit` | `refreshPageSession(auth, event)` | `event.cookies`. |
+| `@glinr/theauth-nuxt` | `refreshPageSession(auth, event)` | Appended to the response. |
+| `@glinr/theauth-express` | `refreshPageSession(auth, req, res)` | Appended to `res`. |
+| `@glinr/theauth-fastify` | `refreshPageSession(auth, request, reply)` | Added to `reply`. |
+| `@glinr/theauth-nestjs` | `refreshPageSession(auth, req, res)` | Appended to `res`. |
+
+```typescript
+import { refreshPageSession } from '@glinr/theauth-express';
+
+app.get('/account', async (req, res) => {
+  const gate = await refreshPageSession(theauth, req, res);
+  if (!gate.success) {
+    if (gate.error.code === 'refresh_unavailable') return res.status(503).send('Try again');
+    return res.redirect('/sign-in');
+  }
+  res.render('account', { userId: gate.data.session.userId });
+});
+```
+
+The last argument is optional. `trustedOrigins` adds origins that a non-`GET` request may come from. The Express, Fastify, NestJS and Nuxt gates also take `trustProxy`, which believes `X-Forwarded-Proto` and `X-Forwarded-Host`. Set it behind a TLS terminating proxy.
+
+Call a gate only where `Set-Cookie` reaches the browser. A Next.js Server Component cannot set cookies, so use middleware on the Node.js runtime or a route handler. `refreshPageSession` throws when `auth.session.persistent` is not set.
+
+Without one of these adapters, call [`persistentSessions.refreshFromRequest`](/persistent-sessions#server-rendered-pages) yourself.
+
+## Next.js app with a theAuth backend
+
+`@glinr/theauth-nextjs-auth` runs in a Next.js app whose backend is a separate server. When that backend is theAuth with persistent sessions, set `persistent`.
+
+```typescript title="auth.config.ts"
+import { createAuthConfig } from '@glinr/theauth-nextjs-auth';
+
+export const authConfig = createAuthConfig({
+  secret: process.env.THEAUTH_SESSION_SECRET!,
+  backendUrl: 'https://api.example.com',
+  appUrl: 'https://app.example.com',
+  persistent: {},
+});
+```
+
+The endpoints then default to the theAuth routes under `/api/theauth`, and the backend must list `appUrl` in its trusted origins. `persistent.sessionCookie` and `persistent.rememberCookie` name the backend's cookies if you changed them.
+
+- Sign in on the server with `remember: true` in the body. Pass the backend response to `adoptBackendSession(authConfig, response)` in a server action, or to `setSessionCookiesFromBackend(nextResponse, response, authConfig)` in a route handler. The adapter's refresh cookie then holds the backend's remember token. A sign-in without `remember` removes an earlier one.
+- `withAuth` is the page gate. It refreshes for page navigations from your own app, never for `/api` routes, subresources or cross-site navigations. If the backend is unreachable, a protected page without a live session answers 503 and nothing is cleared.
+- `export const POST = createRefreshRouteHandler(authConfig)` gives client code a refresh route. It answers 401 when the sign-in is over, 403 when refused and 503 on an outage.
+- `refreshSession` does nothing in a Server Component, because the rotated cookies could not be saved there.
+- Sign-out sends the remember token to the backend, so the device ends even after the session lapsed.
+
+Without the `persistent` option the adapter behaves as before.
+
+## Prisma
+
+`@glinr/theauth-prisma` ships `TheAuthSessionFamily` and `TheAuthSessionFamilyToken`, which match migration `0016`. Copy both models from `node_modules/@glinr/theauth-prisma/src/schema.prisma` into your schema, then:
+
+```bash
+pnpm prisma migrate dev --name persistent-sessions
+pnpm prisma generate
+```
+
+On MySQL add `@db.Text` to `userAgent` and `label`. If `createTheAuth` already created the tables, add the models anyway so a later `prisma db push` does not treat them as drift.
+
+The adapter exposes typed methods for the two tables, such as `listSessionFamilies`, `revokeSessionFamily` and `eraseSessionFamilies`. `deleteUser` erases a user's device rows when the models exist. The [adapter is a standalone query layer](/prisma): refresh and rotation run in `createTheAuth`, so prefer `theauth.persistentSessions` for anything that changes a device. A revocation made through Prisma marks the device row only and leaves its current session running.
+
+A client generated from an older schema still type checks and works. Calling a device method on it throws an error that names the missing models.
+
+## SQL Server
+
+`applyMssqlSchema` creates the two tables on its next run. It alters no existing table.
+
+---
+
+# Upgrading to persistent sessions
+
+Source: https://docs.theauth.dev/persistent-sessions-upgrade
+
+Upgrading the packages changes nothing for your users until you set `auth.session.persistent`. Without it there are no new routes, cookies or tables, and error bodies stay as they were.
+
+## 1. Upgrade the packages
+
+Move `@glinr/theauth`, and `@glinr/theauth-client` and `@glinr/theauth-react` if you use them, to the releases that include persistent sessions. Upgrade `@glinr/theauth-cli` with them to get the doctor checks.
+
+## 2. Check your session lifetime
+
+Startup fails when `persistent.idleTimeoutMs` is not longer than the session `maxAge`:
+
+```text
+TheAuth: auth.session.persistent.idleTimeoutMs must be longer than the session maxAge (2592000 seconds)
+```
+
+`maxAge` defaults to 7 days and `idleTimeoutMs` to 30. If you raised `maxAge` to keep people signed in, lower it now, since the remember cookie takes over that job. A day or less is a reasonable starting point.
+
+## 3. Apply migration 0016
+
+It creates `theauth_session_families` and `theauth_session_family_tokens` and changes no existing table. It runs only when `auth.session.persistent` is set.
+
+| Setup | What to do |
+| --- | --- |
+| Default | Nothing. `createTheAuth` applies it at startup. |
+| `database.skipMigrations: true` | Run `theauth db up` with your config in the deploy step, or apply `theauth db sql --dialect <sqlite\|postgres\|mysql> --from 0016`. Otherwise startup throws `SchemaOutdatedError`. |
+| Cloudflare D1 | Apply `theauth db sql --dialect sqlite --from 0016` with wrangler before you deploy. |
+
+SQL Server users run `applyMssqlSchema`, which creates the two tables. Prisma users also [add the two models](/persistent-sessions-adapters#prisma) to their schema.
+
+## 4. Know what changes once it is on
+
+| Area | Behavior with persistent sessions on |
+| --- | --- |
+| `rememberMe: true` | No longer gives the session the longer `rememberMeMaxAge` lifetime. The session keeps `maxAge`, and the remember cookie carries the user. `rememberMe: false` still produces a browser session cookie. |
+| Sign-in routes | Accept `remember` (or `rememberMe`) and may set two more cookies. |
+| 401 responses | Carry the code `session_expired` when a remember cookie is present. |
+| Sign-out | Also ends the device, and answers 200 when only the remember cookie is left. |
+| Password change, reset, TOTP removal | End the user's remembered devices. |
+| `admin.unbanUser` and SCIM reactivation | Fail, and the user stays disabled, if their remembered devices cannot be ended. |
+| SCIM `PATCH` with `active: false` that leaves the ban flag off | Answers with an error if remembered devices cannot be ended, so the identity provider retries. Sessions and MCP access are still revoked on that attempt. |
+| A new sign-in in the same browser | Ends the device that browser remembered before. |
+| `maxConcurrent` | Refreshed sessions count against it. |
+
+If you delete session rows yourself, with SQL or your own scripts, the device behind them can still refresh. Call `theauth.persistentSessions.revokeBySession` or `revokeAll` instead.
+
+## 5. Configure
+
+```typescript
+auth: {
+  session: {
+    secret: process.env.THEAUTH_SESSION_SECRET!,
+    maxAge: 60 * 60 * 24,
+    ...(process.env.PERSISTENT_SESSIONS === 'on' && {
+      persistent: { secret: process.env.THEAUTH_REMEMBER_SECRET! },
+    }),
+  },
+},
+```
+
+Before you deploy, check:
+
+- Every instance gets the same remember secret.
+- Behind a TLS terminating proxy, `trustedProxy` is set. Without it an `https` base URL makes the refresh route answer `insecure_transport`.
+- A frontend on another origin is listed in the handler's `trustedOrigins`. The remember cookie is `SameSite=Lax`, so that origin must be on the same site as the auth routes.
+
+## 6. Update the client
+
+Without this step the checkbox has no visible effect.
+
+- With `@glinr/theauth-client` or `@glinr/theauth-react`, pass `{ remember }` to `signIn` and send your API calls through the store's `fetch`. See [client and React](/persistent-sessions-client).
+- With your own client, refresh once and retry once on `session_expired`, and never send users to sign-in on a network error, 429 or 5xx.
+- Server rendered pages call `refreshFromRequest` in the page gate, or the [`refreshPageSession`](/persistent-sessions-adapters#page-gates) of your framework adapter.
+- A Next.js app using `@glinr/theauth-nextjs-auth` sets [`persistent`](/persistent-sessions-adapters#nextjs-app-with-a-theauth-backend).
+- With `createTheAuthGoClient`, pass `remember` to `login`, `signup` or `passkeys.login`.
+
+## 7. Add a device list
+
+Build a "your devices" screen on `GET /auth/session-families`, with rename, sign out and forget. It differs from a sessions list: a remembered device whose session has expired still appears, with `live: false`.
+
+## 8. Roll it out
+
+1. Deploy with migration 0016 applied and the flag off.
+2. Ship the client change. It does nothing while the feature is off.
+3. Turn the flag on in staging. Sign in with the box ticked, delete the session cookie in the browser, reload, and confirm one refresh followed by the retried request.
+4. Turn it on in production. To limit it to a group of users first, return `false` from `eligible` for everyone else.
+5. Watch for `session.reuse_detected`. A steady stream usually means a client or proxy drops `Set-Cookie` headers or restores old cookies.
+
+Run [`theauth doctor`](/cli-tools) against the config to catch very long lifetimes.
+
+## Turn it off again
+
+Remove `auth.session.persistent` and deploy. The refresh and device routes disappear, remember cookies are ignored, and users sign in again when their current session ends. Sessions already issued stay valid until they expire.
+
+The rows stay in the database, and revocations made while the feature is off do not update them. If you may turn it back on, empty both tables first, or old remember cookies that have not expired can work again:
+
+```sql
+DELETE FROM theauth_session_family_tokens;
+DELETE FROM theauth_session_families;
+```
+
+## Downgrade
+
+Turn the feature off first, then roll the packages back.
+
+- Migration `0016` is additive, so an older version of `@glinr/theauth` runs against the migrated database. It ignores both tables, and `theauth db status` lists `0016` as unknown to that version. This does not stop startup.
+- Remove the `persistent` key from your config if the older version's types reject it.
+- A session that was created by a refresh may show an extra `theauthRefreshed` key in `session.metadata` on the older version until it expires.
+- Client packages can be rolled back on their own. An older client does not refresh, so users sign in again when their session ends.
+
+You do not need to drop the tables. If you do, also delete the ledger row. Without that, a later upgrade treats `0016` as applied and does not recreate them:
+
+```sql
+DROP TABLE theauth_session_family_tokens;
+DROP TABLE theauth_session_families;
+DELETE FROM theauth_schema_migrations WHERE id = '0016';
+```
+
+Dropping the tables signs every remembered device out for good.
+
+---
+
+# Persistent sessions threat model
+
+Source: https://docs.theauth.dev/persistent-sessions-threat-model
+
+Scope: the opt-in [persistent sessions](/persistent-sessions) feature (`auth.session.persistent`), which sits next to cookie sessions.
+
+## Assets
+
+| Asset | Held where | Notes |
+| --- | --- | --- |
+| Remember token | `HttpOnly`, `SameSite=Lax` cookie, or a native client's secure storage | A device id plus a random or derived verifier. The database keeps only SHA-256 of the verifier, for the current and past generations. |
+| Refreshed session token | Session cookie | Signed with the session secret like any session token. Its nonce is derived from the remember secret. |
+| `persistent.secret` | Your secret store and every instance | Derives successor tokens, signs the intent cookie and keys the per user security stamp. |
+| Intent cookie | Browser, 10 minutes | Signed and not a credential. It says that one sign-in flow asked to be remembered. |
+| Device rows | Database | User agent, client IP address, label and times. Anonymizing or deleting a user erases them. |
+
+## Threats and mitigations
+
+| Threat | Mitigation | Limit |
+| --- | --- | --- |
+| Database read | Only verifier hashes are stored. | Device rows expose user agent, IP address and label. |
+| Cookie theft | The token rotates on every refresh. Devices have an idle timeout and an absolute lifetime counted from the original sign-in. Users and your server can revoke a device. | Until it rotates or ends, a stolen remember cookie can mint a session. Tokens are not bound to an IP address or a device key. |
+| Replay of an old token | A token older than the previous one, or a previous one whose successor was used, revokes the device and its session, writes `session.reuse_detected` and calls `onReuse`. | See the grace window and lost response items below. |
+| Parallel refreshes | One conditional update per rotation, so instances agree on a single successor. Requests inside the grace window get identical cookies without any plain text token being stored. | A thief inside the window looks like a second tab. |
+| CSRF on refresh | `POST` only, with a required trusted `Origin` or `Referer`, or `Sec-Fetch-Site: same-origin`. | Origins you list as trusted may refresh. |
+| Planted remember cookie on sign-in | Routes that answer with a token in JSON set the remember cookie on `POST` only for JSON requests that name no untrusted origin, on `GET` only for requests from a trusted source, for One Tap after its double submit check, or, for a link opened from email, on a choice the same browser made earlier. | Anyone who can write cookies for your domain, such as a hostile sibling subdomain, is outside what cookies can defend against. |
+| Planted or stale intent | The intent cookie is bound to the flow that set it and dropped when another sign-in starts. | |
+| Account switching on a shared browser | A new sign-in ends the previously remembered device, and a refresh never changes the user of a live session. | |
+| Interception in transit | With an `https` base URL, refresh over plain http is refused. | A trusted proxy is believed about the original protocol. |
+| Session fixation | Remember tokens are minted by the server for a session it issued. Each refresh creates a new session id and revokes the old session. | |
+| Quiet privilege gain | A refreshed session keeps the original methods, authentication time and sign-in time. It is never elevated or counted as fresh. | A refresh does not repeat the second factor. |
+| Access after the account changes | Sign-out, revocation, password change and reset, TOTP removal, ban, forced password change, deletion and SCIM deprovisioning end devices. Every rotation or replay rechecks the user and runs `check`. A changed password hash or TOTP enrolment is also noticed at the next refresh. | See revocations outside theAuth below. |
+| Sign-out racing a refresh | The device is revoked before its session. A refresh that loses the race fails its conditional update, or sees the revocation on its final read and revokes the session it made. | |
+| Forced sign-out by guessing | Ending a device needs a token from its history, a session of its owner or server side access. A wrong verifier revokes nothing, and the refresh route is rate limited. | Whoever holds any past token of a device can end it. That is the intended response to theft. |
+| Outage turned into mass sign-out | Storage errors and `check` errors answer `refresh_unavailable` and revoke nothing. | Users cannot refresh until the dependency returns. |
+| Secret compromise | The secret alone yields no session: stored hashes cannot be reversed, and derivation also needs a presented token. `previousSecrets` allows rotation without downtime. | The secret together with any past token of a device lets an attacker compute later tokens derived under it. Replace the secret without keeping the old one and revoke the remembered devices. |
+
+## Residual risks
+
+- A token stolen and replayed within the grace window (30 seconds by default) gets the same successor.
+- The lost response rule allows one extra rotation from the previous token after the grace window when the successor was never used. A thief who replays it before the real client returns gets one session. The real client's next refresh then trips reuse detection.
+- Revocations made outside theAuth, such as deleting session rows with SQL, do not end the device. Use `theauth.persistentSessions`.
+- Rows left from a period when the feature was turned off are not kept up to date. [Empty the tables](/persistent-sessions-upgrade#turn-it-off-again) before turning it back on.
+- Cross-site scripting on your origin can call the refresh route from the victim's browser, even though it cannot read the `HttpOnly` cookies.
+
+## Operating it
+
+Keep the secret out of source control, never log cookie values, set `trustedProxy` correctly so rate limits and transport checks see real values, and alert on `session.reuse_detected`.
 
 ---
 
@@ -11336,7 +12340,7 @@ Source: https://docs.theauth.dev/auth/sso
 
 ## Setup
 
-Configure your identity providers when creating the theAuth instance. `theauth.sso` is `null` unless the `sso` key is passed, so use `theauth.sso!.` (or `?.`) in your code. There is no SSO plugin: routes are served through `theauth.sso.handleRequest`.
+Configure your identity providers when creating the theAuth instance. `theauth.sso` is `null` unless the `sso` key is passed, so use `theauth.sso!.` (or `?.`) in your code. There is no SSO plugin: mount `theauth.sso.handleLoginRequest` for sign-in, as shown under [Endpoints](#endpoints).
 
 <Tabs>
 <Tab title="SAML 2.0">
@@ -11503,7 +12507,30 @@ OIDC discovery is fetched automatically from `issuer/.well-known/openid-configur
 
 ## Endpoints
 
-Served by `theauth.sso.handleRequest(request)`. The handler does no authentication of its own, so put your own admin check in front of the connection routes.
+For sign-in, mount `theauth.sso.handleLoginRequest`. It serves only the SAML and OIDC login and callback routes, and returns `null` for everything else, including connection management.
+
+```ts
+async function handler(request: Request): Promise<Response> {
+  const response = await theauth.sso!.handleLoginRequest(request); // [!code highlight]
+  return response ?? new Response('Not found', { status: 404 });
+}
+```
+
+`theauth.sso.handleRequest(request)` serves those routes plus connection create, list and delete. If you mount it, set `authorizeConnectionRoutes`:
+
+```ts
+const theauth = await createTheAuth({
+  database: { provider: 'sqlite-native', url: 'theauth.db' },
+  sso: {
+    saml: [okta],
+    authorizeConnectionRoutes: async (request) => isAdminRequest(request), // your own check // [!code highlight]
+  },
+});
+```
+
+The connection routes answer `403` with code `SSO_CONNECTION_ROUTE_FORBIDDEN` when the function resolves `false` or throws. It receives a clone of the request, so it can read the body. The check is a yes or no for the whole request: to limit an admin to one org, read the org id (or connection id) from the request and compare it yourself.
+
+Without `authorizeConnectionRoutes`, `handleRequest` leaves the connection routes open to any caller. It logs one warning through your configured `logger`, and `theauth doctor` reports `sso.connection_routes_open`. The direct methods (`createConnection`, `listConnections`, `removeConnection`) are never gated.
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -20988,11 +22015,14 @@ When `theauth.config.mjs` or `theauth.config.js` is present, the doctor reads it
 | `cookie.insecure_http` | fail | `baseUrl` is plain http on a host that is not localhost |
 | `webauthn.rpid_mismatch` | fail | `passkey.rpId` is neither the `baseUrl` host nor a parent domain of it |
 | `session.ttl_long` | warn | `auth.session.maxAge` is over 30 days |
+| `persistent.lifetime_long` | warn | `auth.session.persistent` has `idleTimeoutMs` over 30 days or `absoluteLifetimeMs` over 90 days. Ceilings: `THEAUTH_DOCTOR_PERSISTENT_MAX_IDLE_MS`, `THEAUTH_DOCTOR_PERSISTENT_MAX_ABSOLUTE_MS` |
+| `persistent.idle_missing` | warn | `auth.session.persistent.idleTimeoutMs` is not shorter than `absoluteLifetimeMs`, so devices have no effective idle limit |
 | `network.trusted_proxies_empty` | warn | `trustForwardedHeaders` is on and `trustedProxy` names no proxy |
 | `mfa.none_enabled` | warn | username or session sign-in is configured with neither `totp` nor `passkey` |
 | `password.min_length_low` | warn | `username.password.minLength` is under 12 (default 8) |
 | `password.pbkdf2_iterations_low` | warn | an iteration override (`username`, `passwordReset`, or `THEAUTH_PBKDF2_ITERATIONS`) resolves below 600000 |
 | `saml.tracker_in_memory` | warn | SAML providers are set with neither `sso.storage` nor `secondaryStorage` |
+| `sso.connection_routes_open` | warn | `sso` is configured without `sso.authorizeConnectionRoutes`, so `sso.handleRequest` would serve connection create, list and delete to any caller |
 | `mcp.offline_no_jti_denylist` | warn | MCP revocation mode is `offline` (config or `THEAUTH_MCP_REVOCATION_MODE`) and no `mcp.jtiDenylist` is set |
 | `cimd.no_host_allowlist` | warn | `mcp.clientIdMetadataDocuments` is enabled with no `allowedHosts` and no `resolver` |
 | `mcp.consent_page_missing` | warn | MCP is enabled with no `mcp.consentPage`, so codes are issued without a consent screen |
@@ -29676,7 +30706,9 @@ I would not add a package yet. If Lynx use turns out to be real, in order:
 
 Source: https://docs.theauth.dev/sdk-go
 
-`github.com/glincker/theauth-go` is the Go client for a theAuth server. It talks to the same REST API as `@glinr/theauth-client`. This is a client, not the Go server library.
+This is the Go REST client for a theAuth TypeScript server, source in [`sdks/go`](https://github.com/glincker/theauth/tree/main/sdks/go). It talks to the same REST API as `@glinr/theauth-client`. The Go server library is a separate project, [theauth-go](https://github.com/glincker/theauth-go), see its [docs](/go/getting-started/overview).
+
+<Warning>The module path in `sdks/go/go.mod` is `github.com/glincker/theauth-go`, the same path as the server library repository, so `go get` below fetches the server library. Vendor `sdks/go` until the client gets its own path.</Warning>
 
 ## Installation
 
@@ -32946,6 +33978,14 @@ The linter reads the real `createTheAuth` config (`TheAuthConfig`). Settings tha
 <a id="sec-cookie-host-prefix-missing"></a>
 ### sec.cookie.host_prefix_missing (low)
 `auth.session` is set, `baseUrl` is not localhost, and `auth.session.cookieName` (default `theauth_session`) does not start with `__Host-`. The prefix stops a sibling subdomain from overwriting the cookie. Fires on the default name.
+
+<a id="sec-persistent-lifetime-long"></a>
+### sec.persistent.lifetime_long (medium)
+[`auth.session.persistent`](/persistent-sessions) is set with `idleTimeoutMs` over 30 days or `absoluteLifetimeMs` over 90 days, so a stolen remember cookie stays useful for longer. Move the ceilings with `THEAUTH_DOCTOR_PERSISTENT_MAX_IDLE_MS` and `THEAUTH_DOCTOR_PERSISTENT_MAX_ABSOLUTE_MS` (milliseconds).
+
+<a id="sec-persistent-idle-missing"></a>
+### sec.persistent.idle_missing (medium)
+`auth.session.persistent` has an `idleTimeoutMs` (default 30 days) that is not shorter than `absoluteLifetimeMs` (default 90 days), so an unused device lives as long as a used one. Set the idle timeout below the absolute lifetime.
 
 <a id="sec-password-pbkdf2-low"></a>
 ### sec.password.pbkdf2_low (high)
@@ -36725,6 +37765,10 @@ Google One Tap, magic link and email OTP no longer trust an unverified account. 
 
 If your existing One Tap users were created by your own sign-up flow with unverified addresses, set `emailVerified` for them before upgrading, or they get a 409 at their next sign-in.
 
+## Persistent sessions and migration 0016
+
+Opt-in [persistent sessions](/persistent-sessions) add migration `0016-persistent-sessions`, two new tables, applied only when `auth.session.persistent` is set. Without that key nothing changes. [Upgrading to persistent sessions](/persistent-sessions-upgrade) covers the new startup check, behavior changes and downgrading.
+
 ---
 
 # Pick a migration path
@@ -38192,7 +39236,7 @@ Clerk is a hosted identity service with a strong Next.js story and paid tiers th
 When the switch makes sense:
 
 - You are hitting Clerk's MAU pricing tiers and the cost stops matching the value.
-- Your product now needs AI agents as first-class entities, an MCP OAuth 2.1 server, or per-agent trust scoring. Clerk does not model any of that.
+- Your product now needs AI agents as first-class entities, an MCP OAuth 2.1 server, or per-agent trust scoring. Check Clerk's own agent features first, see [theAuth vs paid platforms](/compare/vs-paid).
 - You want full control over session cookies, token issuance, and audit logs.
 - Data-handling needs (GDPR export tooling, self-hosted data residency) are easier with a service you run yourself. theAuth supplies building blocks, it does not certify your deployment.
 
@@ -38934,7 +39978,7 @@ Auth0 is a hosted identity platform with a deep enterprise feature set, Rules, A
 When the switch makes sense:
 
 - Your M2M client count (or Auth0 MAU) has outgrown what the tier price pays for.
-- You are building AI agents and Auth0's per-connection M2M model does not give you delegation chains, per-agent rate caps, trust scoring, or cost attribution.
+- You are building AI agents and you want delegation chains, per-agent rate caps, trust scoring or cost attribution in the library you run. Check Auth0's own agent features first, see [theAuth vs paid platforms](/compare/vs-paid).
 - You want an MCP OAuth 2.1 server wired into the same auth instance rather than a second system.
 - You want GDPR data export tooling and self-hosted data residency on the same platform that issues your tokens. theAuth gives you the building blocks, it does not certify your deployment against any regulation.
 
@@ -40291,6 +41335,23 @@ The MCP module returns `Result` errors with these codes. The token, registration
 | `GATEWAY_TIMEOUT` | 504 | Gateway only: the upstream did not respond in time. |
 | `INTERNAL_ERROR` | 500 | An unexpected error occurred. Check server logs for details. |
 
+## Persistent session codes
+
+These appear only when [persistent sessions](/persistent-sessions) are on.
+
+| Code | Status | Meaning |
+|------|--------|---------|
+| `session_expired` | 401 | No valid session, but a remember cookie is present. Refresh once and retry. |
+| `remember_invalid` | 401 | The remember token is unknown, or its device ended. |
+| `remember_expired` | 401 | The device passed its idle timeout or absolute lifetime. |
+| `remember_reused` | 401 | An old token came back and the device was ended. |
+| `refresh_denied` | 403 | The account or your `check` hook refused the refresh. |
+| `refresh_unavailable` | 503 | Temporary failure, nothing was revoked. |
+| `csrf_origin_rejected` | 403 | The refresh request's origin is not trusted. |
+| `insecure_transport` | 403 | Refresh over plain http with an `https` base URL. |
+
+See the [API reference](/persistent-sessions-api#error-codes) for which cookies each one clears.
+
 ## Related
 
 <CardGroup cols={2}>
@@ -40829,9 +41890,9 @@ Source: https://docs.theauth.dev/compare/vs-ba
 
 better-auth and theAuth are both open-source TypeScript auth libraries, and they start from different places. better-auth grew out of human sign-in and added a plugin system on top. theAuth is built around identities that can be humans, agents or devices, so permissions, delegation and audit apply to all of them.
 
-better-auth is the larger project with the larger community, and it has an agent plugin of its own. Its latest stable release on 2026-10-18 was v1.7.10, published 2026-10-15 (a v1.8.0 beta was out the day after). This page lists what each documents, with the source for each row, so you can check the rows that matter to you. Where we did not verify a row for better-auth, we left it out instead of guessing. Last checked: 2026-10-18.
+better-auth is the larger project with the larger community, and it has an agent plugin of its own. Its latest stable release on 2026-10-31 was v1.7.14, published 2026-10-26 (GitHub API). This page lists what each documents, with the source for each row, so you can check the rows that matter to you. Where we did not verify a row for better-auth, we left it out instead of guessing. Last checked: 2026-10-31. The "did not find" statements below were last fetched on 2026-10-18 and have not all been re-read.
 
-Status words for theAuth rows: "Published" means it is in the npm release `@glinr/theauth` 1.2.0 (or the Go release named). "Release branch" means it is written and tested on `release/agent-wave9-2026-10-18` and is not in a published release.
+Status words for theAuth rows: "Published" means it is in the npm release `@glinr/theauth` 1.2.0 (`latest` on 2026-10-31) or the Go release named. "Release branch" means it is in the repository and not in a published npm release.
 
 A migration guide is available: [Migrate from better-auth](/migrate/from-better-auth).
 
@@ -40871,7 +41932,7 @@ These come from our own repository. For each of the five differentiators below w
 
 ## Where better-auth is ahead or equal
 
-- Adoption and ecosystem. better-auth had 30.4k GitHub stars on 2026-10-18 and a large plugin and integration community. It also ships more named social providers than we do. We counted 36 provider source files in its repository on 2026-10-18, which is a file count and not a figure from its docs. theAuth is new and has no user numbers we can quote.
+- Adoption and ecosystem. better-auth had 30.5k GitHub stars on 2026-10-31 (GitHub API) and a large plugin and integration community. It also ships more named social providers than we do. We counted 36 provider source files in its repository on 2026-10-18, which is a file count and not a figure from its docs. theAuth is new and has no user numbers we can quote.
 - Databases. better-auth documents Kysely (SQLite and D1, PostgreSQL, MySQL, MSSQL), Prisma, Drizzle and MongoDB. theAuth has Drizzle and a Prisma adapter, and the Go library has memory, SQLite, Postgres and MySQL. If you need MongoDB or MSSQL, better-auth covers it today. Redis in better-auth is secondary storage, not a database.
 - MCP. Both ship an OAuth 2.1 server for MCP, so that alone does not separate them.
 - Approvals. Both support human approval of agent actions. The difference is the argument binding noted above.
@@ -40890,6 +41951,8 @@ These come from our own repository. For each of the five differentiators below w
 - You want its agent plugin and are fine with it being marked not yet stable.
 
 ## Related
+
+If theAuth is the wrong fit, read [When not to use theAuth](/when-not-to-use).
 
 <CardGroup cols={2}>
   <Card title="Migrate from better-auth" href="/migrate/from-better-auth" icon="arrow-right-arrow-left">
@@ -41114,13 +42177,13 @@ The tradeoff is real too. You run on their service, and the bill scales with you
 
 ## The structural differences
 
-**Open source vs. closed.** theAuth is MIT. You can read every line, fork it, run it anywhere. Clerk and Auth0 are hosted platforms, so you rely on their security posture, their uptime commitments and their product roadmap. Both services are proprietary. Clerk's terms keep all rights in the service and give customers a limited, revocable right to use it ([terms](https://clerk.com/legal/terms), fetched 2026-10-18). Only their SDKs are open source: Clerk's `clerk/javascript` repository and Auth0's `node-auth0` are MIT licensed (GitHub, 2026-10-18). Auth0 does list a Private Deployment add-on on its pricing page as an Enterprise option with a custom quote ([pricing](https://auth0.com/pricing), 2026-10-18). We did not find a self-hosting offer for Clerk on the pages we fetched.
+**Open source vs. closed.** theAuth is MIT. You can read every line, fork it, run it anywhere. Clerk and Auth0 are hosted platforms, so you rely on their security posture, their uptime commitments and their product roadmap. Both services are proprietary. Clerk's terms keep all rights in the service and give customers a limited, revocable right to use it ([terms](https://clerk.com/legal/terms), fetched 2026-10-31). Only their SDKs are open source: Clerk's `clerk/javascript` repository and Auth0's `node-auth0` are MIT licensed (GitHub API, 2026-10-31). Auth0 does list a Private Deployment add-on on its pricing page as an Enterprise option with a custom quote ([pricing](https://auth0.com/pricing), 2026-10-31). We did not find a self-hosting offer for Clerk on the pages we fetched.
 
 **Self-hosted vs. vendor.** Running theAuth means you control the database, the logs, and the data residency. That matters if you're in healthcare, finance, or working under GDPR data locality requirements. Vendor platforms handle the infrastructure, which also means your auth logs live in their service.
 
-**Agent identity in the core.** theAuth models agents directly: `AgentIdentity`, delegation chains, ephemeral sessions and cost attribution are part of the library. Clerk and Auth0 now document MCP and agent features of their own, so compare what each one covers (Auth0 labels parts of this early access, as of 2026-10-18). Clerk's Agent Tasks create authenticated sessions on behalf of users, and Auth0 documents Token Vault and CIBA (CIBA needs an Enterprise plan or add-on). On 2026-10-18 we did not find approvals bound to call arguments, a tamper evident audit chain, device or IoT principals, ROS 2 support, or delegation chains with revocation that reaches issued tokens on the Clerk and Auth0 pages we fetched. That says nothing about pages we did not read.
+**Agent identity in the core.** theAuth models agents directly: `AgentIdentity`, delegation chains, ephemeral sessions and cost attribution are part of the library. Clerk and Auth0 now document MCP and agent features of their own, so compare what each one covers . Auth0 documents Token Vault and CIBA for agents ([Auth0 for AI Agents](https://auth0.com/docs/get-started/auth0-for-ai-agents), read 2026-10-31). Clerk lists Agent Task create and revoke methods in its [documentation index](https://clerk.com/docs/llms.txt) (read 2026-10-31). We have not compared these against theAuth feature by feature, so check each vendor's docs for the rows that matter to you.
 
-Status of the theAuth pieces named here: `AgentIdentity` and delegation chains are Published (npm `@glinr/theauth` 1.2.0). Devices, MQTT and ROS 2 support, and revocation that reaches issued MCP tokens, are on the release branch and not yet in a published release. With theAuth the model lives in the library you run.
+Status: npm `@glinr/theauth` `latest` was 1.2.0 on 2026-10-31. Some pieces named here are in the repository at 2.0.0 and not yet published. See [Packages and status](/packages).
 
 ## When managed platforms make sense
 
@@ -41136,6 +42199,8 @@ For a product with AI agents, compare the agent features of each option. Better 
 
 ## Related
 
+If theAuth is the wrong fit, read [When not to use theAuth](/when-not-to-use).
+
 <CardGroup cols={2}>
   <Card title="Migrate from Clerk" href="/migrate/from-clerk" icon="arrow-right-arrow-left">
     How to move a Clerk app to theAuth with a concrete migration plan.
@@ -41147,8 +42212,52 @@ For a product with AI agents, compare the agent features of each option. Better 
     Built-in data export and deletion for self-hosted data residency.
   </Card>
   <Card title="Agent identity" href="/agents" icon="robot">
-    The agent primitives that paid platforms don't ship.
+    The agent primitives theAuth ships in the library.
   </Card>
 </CardGroup>
+
+---
+
+# When not to use theAuth
+
+Source: https://docs.theauth.dev/when-not-to-use
+
+theAuth is a young project (20 GitHub stars on 2026-10-31, GitHub API). It will not be the right pick for every product. These are the cases where we would look elsewhere first. Facts about other products were checked on 2026-10-31 and are linked to their source.
+
+## You only need human sign in for a web app
+
+If your app has no agents, devices or MCP, most of what theAuth adds goes unused. [Better Auth](https://www.better-auth.com) is MIT licensed and had 30,541 GitHub stars on 2026-10-31 (GitHub API, `better-auth/better-auth`). It has a much larger community and more third party material. [Auth.js](https://authjs.dev) is a good fit when all you need is sign in with a provider and a session in Next.js or another supported framework. See [Migrate from Auth.js](/migrate/from-next-auth) if you start there and outgrow it.
+
+## You want a hosted service and no auth code to run
+
+[Clerk](https://clerk.com/pricing) and [Auth0](https://auth0.com/pricing) run the service for you, ship prebuilt UI, and take on operations. theAuth runs on your stack with your database, so you own uptime, backups and upgrades. If nobody on your team wants that, pick a managed platform. Clerk and Auth0 both document features for AI agents of their own: Auth0 documents Token Vault and CIBA for agents on its [Auth0 for AI Agents](https://auth0.com/docs/get-started/auth0-for-ai-agents) page, and Clerk lists Agent Task methods in its [documentation index](https://clerk.com/docs/llms.txt) (both read 2026-10-31). Compare what each covers against your needs before assuming a gap. See [theAuth vs paid platforms](/compare/vs-paid).
+
+## You need a server with an admin console for employee SSO
+
+[Keycloak](https://www.keycloak.org) is a deployed identity server with an admin console, built for workforce identity. theAuth is a library you embed. See [theAuth vs Keycloak](/compare/vs-keycloak).
+
+## You need MongoDB, MSSQL or MySQL today
+
+Better Auth documents more database options than theAuth does. theAuth's Postgres support is run by hand before each release, D1 is untested and MySQL is not supported in the TypeScript library. See [Packages and status](/packages#supported-databases).
+
+## You need an audited SAML implementation
+
+theAuth's SAML verifier is our own code and has had no independent audit. Put an audited SAML library or a managed provider in front, and pass the identity to your own session code.
+
+## You are building a Go OAuth server from low-level parts
+
+If you want a toolkit rather than a batteries-included library, look at [ory/fosite](https://github.com/ory/fosite) or [zitadel/oidc](https://github.com/zitadel/oidc). The [theauth-go](https://github.com/glincker/theauth-go) library is opinionated and ships the agent and MCP model with it.
+
+## You need certification or a named production user
+
+theAuth has no OpenID certification, no published third party security audit and no case study we can link. If your procurement process requires them, a certified or commercially backed product is the safer choice.
+
+## Features marked unstable
+
+Check the [Packages and status](/packages) page. Packages below 1.0 may change between minor releases, and the cookie session cache and SAML are experimental.
+
+## Still a fit
+
+If your product runs AI agents or devices that need their own identity, scoped permissions, delegation and an audit trail, and you are happy to run it yourself, start with the [quickstart](/quickstart). The [comparison pages](/compare) list what we verified for each alternative.
 
 ---

@@ -37,6 +37,7 @@ import type { AuthContext, AuthMethod } from "./auth-context.js";
 import { normalizeEvents, recordAuthEvent, resolveAuthContext } from "./auth-context.js";
 import { assertUserNotBanned } from "./banned.js";
 import { MultiSessionLimitError } from "./multi-session.js";
+import type { PersistentSessionsConfig } from "./persistent/types.js";
 
 export type { SessionInvalidReason } from "./activity.js";
 
@@ -53,6 +54,17 @@ export interface SessionConfig extends SessionActivityConfig {
 	onLimit?: "evict-oldest" | "reject";
 	/** Called after sessions are revoked (explicit revoke, revokeAll, or limit eviction). */
 	onRevoke?: (revoked: Session[]) => Promise<void> | void;
+	/** "Keep me signed in" with rotating remember tokens. Wired up by `createTheAuth`. */
+	persistent?: PersistentSessionsConfig;
+}
+
+/** @internal What persistent sessions need to see from the manager. Only passed when the feature is on. */
+export interface SessionObserver {
+	validated(sessionId: string, refreshed: boolean): Promise<void>;
+	/** Receives the `maxConcurrent` check, for sessions minted outside `create`. */
+	capacity(admit: (userId: string, replacing: string) => Promise<void>): void;
+	/** Sessions dropped by `maxConcurrent`. Idle and expiry deletes are not reported: remember exists for those. */
+	evicted(sessionIds: string[]): Promise<void>;
 }
 
 export interface Session {
@@ -115,13 +127,14 @@ export interface SessionManager {
 	recordAuth(sessionId: string, method: AuthMethod): Promise<Session | null>;
 }
 
-const DEFAULT_MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 days
+export const DEFAULT_MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 /** Creates a `SessionManager` backed by the `theauth_sessions` table. */
 export function createSessionManager(
 	config: SessionConfig,
 	db: Database,
 	databaseHooks: DatabaseHookRunner = createDatabaseHookRunner(undefined),
+	observer?: SessionObserver,
 ): SessionManager {
 	if (!config.secret || config.secret.length < 32) {
 		throw new Error("SessionManager: secret must be at least 32 characters.");
@@ -193,6 +206,7 @@ export function createSessionManager(
 		for (const old of evicted) {
 			await db.delete(sessions).where(eq(sessions.id, old.id));
 		}
+		await observer?.evicted(evicted.map((r) => r.id));
 		await notifyRevoked(
 			evicted.map((r) => ({
 				id: r.id,
@@ -248,6 +262,7 @@ export function createSessionManager(
 		for (const row of dropped) {
 			await db.delete(sessions).where(eq(sessions.id, row.id));
 		}
+		await observer?.evicted(dropped.map((r) => r.id));
 		if (onLimit === "evict-oldest") {
 			await notifyRevoked(
 				dropped
@@ -260,6 +275,8 @@ export function createSessionManager(
 			throw new MultiSessionLimitError(userId, maxConcurrent);
 	}
 
+	observer?.capacity((userId, replacing) => enforceLimit(userId, undefined, replacing));
+
 	async function create(
 		userId: string,
 		metadata?: Record<string, unknown>,
@@ -271,7 +288,8 @@ export function createSessionManager(
 		const now = new Date(nowMs);
 		const split = splitMetadata(metadata);
 		const rememberMe = options?.rememberMe ?? split.rememberMe;
-		const lifetime = rememberMe === true ? activity.rememberMeSeconds : maxAge;
+		// With persistent sessions the remember cookie replaces the longer session lifetime.
+		const lifetime = rememberMe === true && !observer ? activity.rememberMeSeconds : maxAge;
 		let expiresAt = new Date(nowMs + lifetime * 1000);
 		// A refresh (`replacing`) passes the old row's metadata back, so its events carry over untouched.
 		// Any other caller starts from an empty history and names its methods in options, so metadata
@@ -388,7 +406,8 @@ export function createSessionManager(
 
 		const session = rowToSession(row);
 		const idle = activity.idleTimeoutMs;
-		if (idle === undefined) return { session };
+		const refreshed = splitMetadata(row.metadata).refreshed;
+		if (idle === undefined) return accept(session, refreshed);
 
 		// A session with no stamp predates idle tracking: treat it as active now
 		// instead of killing every live session the moment the feature is enabled.
@@ -399,8 +418,13 @@ export function createSessionManager(
 			return { session: null, reason: "idle_timeout" };
 		}
 		if (last === undefined || nowMs - last >= activity.granularityMs) {
-			return { session: await touch(sessionId, session, nowMs) };
+			return accept(await touch(sessionId, session, nowMs), refreshed);
 		}
+		return accept(session, refreshed);
+	}
+
+	async function accept(session: Session, refreshed: boolean): Promise<SessionValidation> {
+		await observer?.validated(session.id, refreshed);
 		return { session };
 	}
 

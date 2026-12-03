@@ -1,0 +1,562 @@
+{
+  "name": "revocation paths",
+  "description": "Every revocation path ends the device's family, including dormant devices whose session already expired.",
+  "config": {
+    "accountState": true,
+    "totp": true
+  },
+  "steps": [
+    {
+      "op": "user",
+      "name": "u0"
+    },
+    {
+      "op": "signin",
+      "user": "u0",
+      "method": "password",
+      "remember": true,
+      "save": "u0d",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "signin",
+      "user": "u0",
+      "method": "password",
+      "remember": false,
+      "save": "u0k",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 10
+    },
+    {
+      "op": "revoke",
+      "path": "logout",
+      "target": "u0d",
+      "keep": "u0k"
+    },
+    {
+      "op": "expect_family",
+      "of": "u0d",
+      "revoked": true
+    },
+    {
+      "op": "refresh",
+      "remember": "u0d",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "op": "user",
+      "name": "u1"
+    },
+    {
+      "op": "signin",
+      "user": "u1",
+      "method": "password",
+      "remember": true,
+      "save": "u1d",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "signin",
+      "user": "u1",
+      "method": "password",
+      "remember": false,
+      "save": "u1k",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 10
+    },
+    {
+      "op": "revoke",
+      "path": "revoke_one",
+      "target": "u1d",
+      "keep": "u1k"
+    },
+    {
+      "op": "expect_family",
+      "of": "u1d",
+      "revoked": true
+    },
+    {
+      "op": "refresh",
+      "remember": "u1d",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "op": "user",
+      "name": "u2"
+    },
+    {
+      "op": "signin",
+      "user": "u2",
+      "method": "password",
+      "remember": true,
+      "save": "u2d",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "signin",
+      "user": "u2",
+      "method": "password",
+      "remember": false,
+      "save": "u2k",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 10
+    },
+    {
+      "op": "revoke",
+      "path": "revoke_others",
+      "target": "u2d",
+      "keep": "u2k"
+    },
+    {
+      "op": "expect_family",
+      "of": "u2d",
+      "revoked": true
+    },
+    {
+      "op": "refresh",
+      "remember": "u2d",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "op": "user",
+      "name": "u3"
+    },
+    {
+      "op": "signin",
+      "user": "u3",
+      "method": "password",
+      "remember": true,
+      "save": "u3d",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "signin",
+      "user": "u3",
+      "method": "password",
+      "remember": false,
+      "save": "u3k",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 10
+    },
+    {
+      "op": "revoke",
+      "path": "revoke_all",
+      "target": "u3d",
+      "keep": "u3k"
+    },
+    {
+      "op": "expect_family",
+      "of": "u3d",
+      "revoked": true
+    },
+    {
+      "op": "refresh",
+      "remember": "u3d",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "op": "user",
+      "name": "u4"
+    },
+    {
+      "op": "signin",
+      "user": "u4",
+      "method": "password",
+      "remember": true,
+      "save": "u4d",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "signin",
+      "user": "u4",
+      "method": "password",
+      "remember": false,
+      "save": "u4k",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 10
+    },
+    {
+      "op": "revoke",
+      "path": "password_change",
+      "target": "u4d",
+      "keep": "u4k"
+    },
+    {
+      "op": "expect_family",
+      "of": "u4d",
+      "revoked": true
+    },
+    {
+      "op": "refresh",
+      "remember": "u4d",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "op": "user",
+      "name": "u5"
+    },
+    {
+      "op": "signin",
+      "user": "u5",
+      "method": "password",
+      "remember": true,
+      "save": "u5d",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "signin",
+      "user": "u5",
+      "method": "password",
+      "remember": false,
+      "save": "u5k",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 10
+    },
+    {
+      "op": "revoke",
+      "path": "password_reset",
+      "target": "u5d",
+      "keep": "u5k"
+    },
+    {
+      "op": "expect_family",
+      "of": "u5d",
+      "revoked": true
+    },
+    {
+      "op": "refresh",
+      "remember": "u5d",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "op": "user",
+      "name": "u6"
+    },
+    {
+      "op": "signin",
+      "user": "u6",
+      "method": "password",
+      "remember": true,
+      "save": "u6d",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "signin",
+      "user": "u6",
+      "method": "password",
+      "remember": false,
+      "save": "u6k",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 10
+    },
+    {
+      "op": "revoke",
+      "path": "mfa_reset",
+      "target": "u6d",
+      "keep": "u6k"
+    },
+    {
+      "op": "expect_family",
+      "of": "u6d",
+      "revoked": true
+    },
+    {
+      "op": "refresh",
+      "remember": "u6d",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "op": "user",
+      "name": "u7"
+    },
+    {
+      "op": "signin",
+      "user": "u7",
+      "method": "password",
+      "remember": true,
+      "save": "u7d",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "signin",
+      "user": "u7",
+      "method": "password",
+      "remember": false,
+      "save": "u7k",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 10
+    },
+    {
+      "op": "revoke",
+      "path": "account_recovery",
+      "target": "u7d",
+      "keep": "u7k"
+    },
+    {
+      "op": "expect_family",
+      "of": "u7d",
+      "revoked": true
+    },
+    {
+      "op": "refresh",
+      "remember": "u7d",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "op": "user",
+      "name": "u8"
+    },
+    {
+      "op": "signin",
+      "user": "u8",
+      "method": "password",
+      "remember": true,
+      "save": "u8d",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "signin",
+      "user": "u8",
+      "method": "password",
+      "remember": false,
+      "save": "u8k",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 10
+    },
+    {
+      "op": "revoke",
+      "path": "disable",
+      "target": "u8d",
+      "keep": "u8k"
+    },
+    {
+      "op": "expect_family",
+      "of": "u8d",
+      "revoked": true
+    },
+    {
+      "op": "refresh",
+      "remember": "u8d",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "op": "user",
+      "name": "u9"
+    },
+    {
+      "op": "signin",
+      "user": "u9",
+      "method": "password",
+      "remember": true,
+      "save": "u9d",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "signin",
+      "user": "u9",
+      "method": "password",
+      "remember": false,
+      "save": "u9k",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 10
+    },
+    {
+      "op": "revoke",
+      "path": "delete",
+      "target": "u9d",
+      "keep": "u9k"
+    },
+    {
+      "op": "expect_family",
+      "of": "u9d",
+      "revoked": true
+    },
+    {
+      "op": "refresh",
+      "remember": "u9d",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "op": "user",
+      "name": "u10"
+    },
+    {
+      "op": "signin",
+      "user": "u10",
+      "method": "password",
+      "remember": true,
+      "save": "u10d",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "signin",
+      "user": "u10",
+      "method": "password",
+      "remember": false,
+      "save": "u10k",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 10
+    },
+    {
+      "op": "revoke",
+      "path": "scim_deprovision",
+      "target": "u10d",
+      "keep": "u10k"
+    },
+    {
+      "op": "expect_family",
+      "of": "u10d",
+      "revoked": true
+    },
+    {
+      "op": "refresh",
+      "remember": "u10d",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "op": "user",
+      "name": "u11"
+    },
+    {
+      "op": "signin",
+      "user": "u11",
+      "method": "password",
+      "remember": true,
+      "save": "u11d",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "signin",
+      "user": "u11",
+      "method": "password",
+      "remember": false,
+      "save": "u11k",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 10
+    },
+    {
+      "op": "revoke",
+      "path": "admin_revoke",
+      "target": "u11d",
+      "keep": "u11k"
+    },
+    {
+      "op": "expect_family",
+      "of": "u11d",
+      "revoked": true
+    },
+    {
+      "op": "refresh",
+      "remember": "u11d",
+      "expect": {
+        "ok": false
+      }
+    }
+  ]
+}

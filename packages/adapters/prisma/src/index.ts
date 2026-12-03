@@ -1,5 +1,6 @@
 export { createPrismaAdapter } from "./adapter.js";
 export type {
+	AdvanceSessionFamilyInput,
 	AgentFilter,
 	ApprovalVoteErrorCode,
 	AuditLogFilter,
@@ -28,6 +29,9 @@ export type {
 	PrismaPermission,
 	PrismaRateLimit,
 	PrismaSession,
+	PrismaSessionFamily,
+	PrismaSessionFamilyAdapter,
+	PrismaSessionFamilyToken,
 	PrismaTrustScore,
 	PrismaUser,
 	TheAuthPrismaAdapter,

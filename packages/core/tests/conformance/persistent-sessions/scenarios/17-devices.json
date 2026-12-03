@@ -1,0 +1,154 @@
+{
+  "name": "device list",
+  "description": "Devices include dormant ones, can be renamed, forgotten and revoked; another user's device is not found.",
+  "config": {},
+  "steps": [
+    {
+      "op": "user",
+      "name": "alice"
+    },
+    {
+      "op": "user",
+      "name": "bob"
+    },
+    {
+      "op": "signin",
+      "user": "alice",
+      "method": "password",
+      "remember": true,
+      "save": "d1",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "signin",
+      "user": "alice",
+      "method": "password",
+      "remember": true,
+      "save": "d2",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "list",
+      "user": "alice",
+      "as": "d2",
+      "expect": {
+        "count": 2,
+        "dormant": 1
+      }
+    },
+    {
+      "op": "rename",
+      "actor": "d2",
+      "target": "d1",
+      "label": "Old laptop",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "op": "signin",
+      "user": "bob",
+      "method": "password",
+      "remember": true,
+      "save": "bob0",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "rename",
+      "actor": "bob0",
+      "target": "d1",
+      "label": "x",
+      "expect": {
+        "code": "not_found"
+      }
+    },
+    {
+      "op": "revoke_device",
+      "actor": "bob0",
+      "target": "d1",
+      "expect": {
+        "code": "not_found"
+      }
+    },
+    {
+      "op": "forget",
+      "actor": "bob0",
+      "target": "d2",
+      "expect": {
+        "code": "not_found"
+      }
+    },
+    {
+      "op": "forget",
+      "actor": "d2",
+      "target": "d2",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "op": "authenticate",
+      "session": "d2",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "d2",
+      "expect": {
+        "ok": false,
+        "code": "remember_invalid"
+      }
+    },
+    {
+      "op": "signin",
+      "user": "alice",
+      "method": "password",
+      "remember": true,
+      "save": "d3",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "revoke_device",
+      "actor": "d3",
+      "target": "d1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "op": "refresh",
+      "remember": "d1",
+      "expect": {
+        "ok": false,
+        "code": "remember_invalid"
+      }
+    },
+    {
+      "op": "list",
+      "user": "alice",
+      "as": "d3",
+      "expect": {
+        "count": 1,
+        "dormant": 0
+      }
+    }
+  ]
+}

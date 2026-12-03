@@ -7,3 +7,4 @@ export * from "./schema/human.js";
 export * from "./schema/mcp-revocation.js";
 export * from "./schema/oauth.js";
 export * from "./schema/org.js";
+export * from "./schema/persistent.js";

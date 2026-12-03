@@ -1,3 +1,5 @@
+import type { PersistentLifetimes } from "./persistent-rules.js";
+import { persistentProblems } from "./persistent-rules.js";
 import type { DoctorCheck } from "./tools-commands.js";
 
 /**
@@ -34,12 +36,15 @@ export interface RuleConfig {
 	trustedProxy?: { trustedProxyCount?: number; trustedHeader?: string };
 	secondaryStorage?: unknown;
 	audit?: { tamperEvident?: boolean; hmacKey?: string };
-	auth?: { adapter?: unknown; session?: { secret?: string; maxAge?: number } };
+	auth?: {
+		adapter?: unknown;
+		session?: { secret?: string; maxAge?: number; persistent?: PersistentLifetimes };
+	};
 	username?: { password?: { minLength?: number }; pbkdf2Iterations?: number };
 	passwordReset?: { pbkdf2Iterations?: number; sendResetEmail?: unknown };
 	totp?: unknown;
 	passkey?: { rpId?: string };
-	sso?: { saml?: unknown[]; storage?: unknown };
+	sso?: { saml?: unknown[]; storage?: unknown; authorizeConnectionRoutes?: unknown };
 	mcp?: {
 		enabled?: boolean;
 		signingSecret?: string;
@@ -122,6 +127,12 @@ function sessionRules(c: RuleConfig): DoctorRule[] {
 			"Set auth.session.maxAge to 2592000 or less.",
 		),
 	];
+}
+
+function persistentRules(c: RuleConfig, env: RuleEnv): DoctorRule[] {
+	return persistentProblems(c.auth?.session?.persistent, env).map((p) =>
+		rule(p.id, "warn", p.message, p.fix),
+	);
 }
 
 function cookieRules(c: RuleConfig): DoctorRule[] {
@@ -239,6 +250,18 @@ function samlRules(c: RuleConfig): DoctorRule[] {
 	];
 }
 
+function ssoRouteRules(c: RuleConfig): DoctorRule[] {
+	if (!c.sso || c.sso.authorizeConnectionRoutes) return [];
+	return [
+		rule(
+			"sso.connection_routes_open",
+			"warn",
+			"sso.authorizeConnectionRoutes is not set, so sso.handleRequest lets any caller create, list and delete SSO connections",
+			"Set sso.authorizeConnectionRoutes to an admin check, or mount sso.handleLoginRequest, which serves only login and callback routes.",
+		),
+	];
+}
+
 function mcpRules(c: RuleConfig, env: RuleEnv): DoctorRule[] {
 	const mcp = c.mcp;
 	if (!mcp?.enabled) return [];
@@ -337,6 +360,7 @@ function auditRules(c: RuleConfig): DoctorRule[] {
 const RULES: RuleFn[] = [
 	(c) => secretRules(c),
 	(c) => sessionRules(c),
+	persistentRules,
 	(c) => cookieRules(c),
 	(c) => proxyRules(c),
 	(c) => mfaRules(c),
@@ -344,6 +368,7 @@ const RULES: RuleFn[] = [
 	pbkdf2Rules,
 	(c) => passkeyRules(c),
 	(c) => samlRules(c),
+	(c) => ssoRouteRules(c),
 	mcpRules,
 	hookRules,
 	(c) => auditRules(c),

@@ -1,0 +1,313 @@
+{
+  "name": "sign-in methods",
+  "description": "The remember choice survives every sign-in path, including the MFA step and round trips; remember false issues no remember token.",
+  "config": {
+    "totp": true
+  },
+  "steps": [
+    {
+      "op": "user",
+      "name": "m_password"
+    },
+    {
+      "op": "signin",
+      "user": "m_password",
+      "method": "password",
+      "remember": true,
+      "save": "m_password1",
+      "expect": {
+        "family": true,
+        "method": "password"
+      }
+    },
+    {
+      "op": "signin",
+      "user": "m_password",
+      "method": "password",
+      "remember": false,
+      "save": "m_password0",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "m_password1",
+      "save": "m_password2",
+      "expect": {
+        "ok": true,
+        "generation": 1
+      }
+    },
+    {
+      "op": "user",
+      "name": "m_signup"
+    },
+    {
+      "op": "signin",
+      "user": "m_signup",
+      "method": "signup",
+      "remember": true,
+      "save": "m_signup1",
+      "expect": {
+        "family": true,
+        "method": "signup"
+      }
+    },
+    {
+      "op": "signin",
+      "user": "m_signup",
+      "method": "signup",
+      "remember": false,
+      "save": "m_signup0",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "m_signup1",
+      "save": "m_signup2",
+      "expect": {
+        "ok": true,
+        "generation": 1
+      }
+    },
+    {
+      "op": "user",
+      "name": "m_mfa"
+    },
+    {
+      "op": "signin",
+      "user": "m_mfa",
+      "method": "mfa",
+      "remember": true,
+      "save": "m_mfa1",
+      "expect": {
+        "family": true,
+        "method": "mfa"
+      }
+    },
+    {
+      "op": "signin",
+      "user": "m_mfa",
+      "method": "mfa",
+      "remember": false,
+      "save": "m_mfa0",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "m_mfa1",
+      "save": "m_mfa2",
+      "expect": {
+        "ok": true,
+        "generation": 1
+      }
+    },
+    {
+      "op": "user",
+      "name": "m_passkey"
+    },
+    {
+      "op": "signin",
+      "user": "m_passkey",
+      "method": "passkey",
+      "remember": true,
+      "save": "m_passkey1",
+      "expect": {
+        "family": true,
+        "method": "passkey"
+      }
+    },
+    {
+      "op": "signin",
+      "user": "m_passkey",
+      "method": "passkey",
+      "remember": false,
+      "save": "m_passkey0",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "m_passkey1",
+      "save": "m_passkey2",
+      "expect": {
+        "ok": true,
+        "generation": 1
+      }
+    },
+    {
+      "op": "user",
+      "name": "m_magic_link"
+    },
+    {
+      "op": "signin",
+      "user": "m_magic_link",
+      "method": "magic_link",
+      "remember": true,
+      "save": "m_magic_link1",
+      "expect": {
+        "family": true,
+        "method": "magic_link"
+      }
+    },
+    {
+      "op": "signin",
+      "user": "m_magic_link",
+      "method": "magic_link",
+      "remember": false,
+      "save": "m_magic_link0",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "m_magic_link1",
+      "save": "m_magic_link2",
+      "expect": {
+        "ok": true,
+        "generation": 1
+      }
+    },
+    {
+      "op": "user",
+      "name": "m_email_code"
+    },
+    {
+      "op": "signin",
+      "user": "m_email_code",
+      "method": "email_code",
+      "remember": true,
+      "save": "m_email_code1",
+      "expect": {
+        "family": true,
+        "method": "email_code"
+      }
+    },
+    {
+      "op": "signin",
+      "user": "m_email_code",
+      "method": "email_code",
+      "remember": false,
+      "save": "m_email_code0",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "m_email_code1",
+      "save": "m_email_code2",
+      "expect": {
+        "ok": true,
+        "generation": 1
+      }
+    },
+    {
+      "op": "user",
+      "name": "m_oauth"
+    },
+    {
+      "op": "signin",
+      "user": "m_oauth",
+      "method": "oauth",
+      "remember": true,
+      "save": "m_oauth1",
+      "expect": {
+        "family": true,
+        "method": "oauth"
+      }
+    },
+    {
+      "op": "signin",
+      "user": "m_oauth",
+      "method": "oauth",
+      "remember": false,
+      "save": "m_oauth0",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "m_oauth1",
+      "save": "m_oauth2",
+      "expect": {
+        "ok": true,
+        "generation": 1
+      }
+    },
+    {
+      "op": "user",
+      "name": "m_login_approval"
+    },
+    {
+      "op": "signin",
+      "user": "m_login_approval",
+      "method": "login_approval",
+      "remember": true,
+      "save": "m_login_approval1",
+      "expect": {
+        "family": true,
+        "method": "login_approval"
+      }
+    },
+    {
+      "op": "signin",
+      "user": "m_login_approval",
+      "method": "login_approval",
+      "remember": false,
+      "save": "m_login_approval0",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "m_login_approval1",
+      "save": "m_login_approval2",
+      "expect": {
+        "ok": true,
+        "generation": 1
+      }
+    }
+  ]
+}

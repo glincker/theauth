@@ -1,0 +1,95 @@
+{
+  "name": "lost response",
+  "description": "After grace, the previous token whose successor was never used allows exactly one re-rotation; a second loss is treated as reuse.",
+  "config": {},
+  "steps": [
+    {
+      "op": "user",
+      "name": "alice"
+    },
+    {
+      "op": "signin",
+      "user": "alice",
+      "method": "password",
+      "remember": true,
+      "save": "a0",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "expect": {
+        "ok": true,
+        "generation": 1
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 60
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "save": "a1",
+      "expect": {
+        "ok": true,
+        "generation": 2
+      }
+    },
+    {
+      "op": "authenticate",
+      "session": "a1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "a1",
+      "expect": {
+        "ok": true,
+        "generation": 3
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 60
+    },
+    {
+      "op": "refresh",
+      "remember": "a1",
+      "save": "a2",
+      "expect": {
+        "ok": true,
+        "generation": 4
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 60
+    },
+    {
+      "op": "refresh",
+      "remember": "a1",
+      "expect": {
+        "ok": false,
+        "code": "remember_reused"
+      }
+    },
+    {
+      "op": "expect_family",
+      "of": "a2",
+      "revoked": true
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "name": "idle expiry",
+  "description": "A device unused for longer than the idle timeout cannot refresh; using it inside the window keeps it alive.",
+  "config": {
+    "idleTimeout": 604800,
+    "absoluteLifetime": 7776000
+  },
+  "steps": [
+    {
+      "op": "user",
+      "name": "alice"
+    },
+    {
+      "op": "signin",
+      "user": "alice",
+      "method": "password",
+      "remember": true,
+      "save": "a0",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 518400
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "save": "a1",
+      "expect": {
+        "ok": true,
+        "generation": 1
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 518400
+    },
+    {
+      "op": "refresh",
+      "remember": "a1",
+      "save": "a2",
+      "expect": {
+        "ok": true,
+        "generation": 2
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 604860
+    },
+    {
+      "op": "refresh",
+      "remember": "a2",
+      "expect": {
+        "ok": false,
+        "code": "remember_expired"
+      }
+    }
+  ]
+}

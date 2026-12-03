@@ -59,6 +59,23 @@ function Dashboard() {
 - `useRotateSession`: trigger / observe access-token rotation (v0.5+)
 - `useTheAuthContext`: raw context access
 
+## Persistent sessions
+
+`usePersistentSession()` is for apps with `auth.session.persistent` on the server. While `status` is `loading`, `user` and `session` are null, so a cached sign in does not flash before the server confirms it.
+
+```tsx
+const { status, user, signIn, fetch: authFetch } = usePersistentSession();
+
+if (status === "loading") return <Spinner />;
+await signIn(email, password, { remember: keepMeSignedIn });
+```
+
+Use it with `<TheAuthProvider managed={{ emailPassword: true }}>`. `authFetch` refreshes and retries once when the session has expired.
+
+With external auth, `signIn(..., { remember })` adds `remember=1` or `remember=0` to the login redirect. Set `refreshPath: "/auth/session/refresh"` (under your `apiUrl` mount) for a theAuth or theauth-go backend: when `mePath` answers `session_expired` the provider refreshes once and reads it again, and a network error or 5xx keeps the user as it was. `refreshSession` and `authFetch` are available whenever `refreshPath` is set. Tabs refresh independently here, which the server's grace window covers.
+
+The TanStack Query hooks below get the same retry from `createTheAuthGoClient`, and `useLogin()` and `usePasskeys().login` take `remember`.
+
 ## TanStack Query hooks (theauth-go)
 
 Import from `@glinr/theauth-react/query`. Requires `@tanstack/react-query` v5 (optional peer, not loaded by the main entry).

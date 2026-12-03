@@ -30,6 +30,20 @@ describe("SQL Server DDL generator", () => {
 		}
 	});
 
+	it("creates the persistent session tables with their keys, lookups and cascades", () => {
+		const families = ddl.tables.find((s) => s.includes("[theauth_session_families] (")) ?? "";
+		expect(families).toContain("[session_id] NVARCHAR(191)");
+		expect(families).toContain("[user_agent] NVARCHAR(MAX)");
+		const tokens = ddl.tables.find((s) => s.includes("[theauth_session_family_tokens] (")) ?? "";
+		expect(tokens).toContain("PRIMARY KEY NONCLUSTERED ([family_id], [verifier_hash])");
+		for (const name of ["user", "session", "previous", "expires"]) {
+			expect(text).toContain(`[theauth_session_families_${name}]`);
+		}
+		const keys = ddl.foreignKeys.filter((f) => f.name.startsWith("fk_theauth_session_famil"));
+		expect(keys).toHaveLength(2);
+		for (const key of keys) expect(key.sql).toContain("ON DELETE CASCADE");
+	});
+
 	it("keeps every index and multi column unique the portable DDL and the migrations declare", () => {
 		const statements = [
 			...baselineStatements("sqlite").map((s) => s.sql),

@@ -1,0 +1,49 @@
+{
+  "name": "parallel",
+  "description": "Twenty concurrent refreshes with one token step the generation once and all receive identical cookies.",
+  "config": {},
+  "steps": [
+    {
+      "op": "user",
+      "name": "alice"
+    },
+    {
+      "op": "signin",
+      "user": "alice",
+      "method": "password",
+      "remember": true,
+      "save": "a0",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh_parallel",
+      "remember": "a0",
+      "count": 20,
+      "save": "p",
+      "expect": {
+        "ok": true,
+        "generation": 1,
+        "distinct": 1
+      }
+    },
+    {
+      "op": "expect_family",
+      "of": "p",
+      "revoked": false,
+      "generation": 1
+    },
+    {
+      "op": "authenticate",
+      "session": "p",
+      "expect": {
+        "ok": true
+      }
+    }
+  ]
+}

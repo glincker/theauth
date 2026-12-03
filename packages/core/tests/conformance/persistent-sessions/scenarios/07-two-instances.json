@@ -1,0 +1,82 @@
+{
+  "name": "two instances",
+  "description": "Two instances sharing storage and secret agree: the second returns the identical successor for the previous token and detects reuse.",
+  "config": {},
+  "steps": [
+    {
+      "op": "user",
+      "name": "alice"
+    },
+    {
+      "op": "instance",
+      "name": "b"
+    },
+    {
+      "op": "signin",
+      "user": "alice",
+      "method": "password",
+      "remember": true,
+      "save": "a0",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "save": "a1",
+      "expect": {
+        "ok": true,
+        "generation": 1
+      }
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "instance": "b",
+      "save": "a1b",
+      "expect": {
+        "ok": true,
+        "generation": 1,
+        "sameAs": "a1"
+      }
+    },
+    {
+      "op": "authenticate",
+      "session": "a1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "a1",
+      "instance": "b",
+      "save": "a2",
+      "expect": {
+        "ok": true,
+        "generation": 2
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "expect": {
+        "ok": false,
+        "code": "remember_reused"
+      }
+    }
+  ]
+}

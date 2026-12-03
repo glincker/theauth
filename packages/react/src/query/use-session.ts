@@ -21,7 +21,7 @@ export function useSession() {
 export function useLogin() {
 	const client = useTheAuthGoClient();
 	const qc = useQueryClient();
-	return useMutation<LoginResult, Error, { email: string; password: string }>({
+	return useMutation<LoginResult, Error, { email: string; password: string; remember?: boolean }>({
 		mutationFn: async (input) => unwrap(await client.login(input)),
 		onSuccess: () => qc.invalidateQueries({ queryKey: authKeys.session() }),
 	});

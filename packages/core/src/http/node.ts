@@ -8,6 +8,8 @@ export interface ToWebRequestOptions {
 	trustProxy?: boolean;
 	/** Largest body to buffer, in bytes. Default 1048576. */
 	maxBodyBytes?: number;
+	/** Build the request from the head only and leave the body stream unread, for page gates. */
+	skipBody?: boolean;
 }
 
 /** Thrown by {@link toWebRequest} when the body exceeds `maxBodyBytes`. */
@@ -116,7 +118,10 @@ export async function toWebRequest(
 		if (remote) peerAddresses.set(request, remote.replace(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i, "$1"));
 		return request;
 	};
-	if (method === "GET" || method === "HEAD") return record(new Request(url, { method, headers }));
+	if (method === "GET" || method === "HEAD" || options.skipBody === true) {
+		if (options.skipBody === true) headers.delete("content-length");
+		return record(new Request(url, { method, headers }));
+	}
 	const body = await readBody(req, options.maxBodyBytes ?? 1024 * 1024);
 	// The buffered length is authoritative; a stale header would confuse the web layer.
 	headers.delete("content-length");

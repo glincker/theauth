@@ -144,10 +144,19 @@ export function createPluginsFacade(deps: {
 	const { pluginRegistry, pluginRouter, runRequestHooks, endpointCtx } = deps;
 	return {
 		/** Route a request through plugin endpoints. Returns null if no plugin handles it. */
-		async handleRequest(request: Request, basePath = ""): Promise<Response | null> {
+		async handleRequest(
+			request: Request,
+			basePath = "",
+			options: { trustedOrigins?: string[] } = {},
+		): Promise<Response | null> {
 			const hooked = await runRequestHooks(request);
 			if (hooked instanceof Response) return hooked;
-			return pluginRouter.handle(hooked, basePath, endpointCtx);
+			const { trustedOrigins } = options;
+			return pluginRouter.handle(
+				hooked,
+				basePath,
+				trustedOrigins ? { ...endpointCtx, trustedOrigins } : endpointCtx,
+			);
 		},
 		/** Runs plugin `onRequest` hooks for requests TheAuth does not route itself, such as `/mcp/token`. */
 		runRequestHooks,

@@ -8,6 +8,8 @@ export const LAST_ACTIVE_KEY = "theauthLastActiveAt";
 export const REMEMBER_ME_KEY = "theauthRememberMe";
 /** Authentication events (`AuthEvent[]`) behind `Session.auth`. */
 export const AUTH_EVENTS_KEY = "theauthAuthEvents";
+/** Set on a session minted from a remember token. */
+export const REFRESHED_KEY = "theauthRefreshed";
 
 const DAY_SECONDS = 60 * 60 * 24;
 const DEFAULT_ACTIVITY_GRANULARITY_MS = 60_000;
@@ -91,6 +93,7 @@ export interface SplitMetadata {
 	metadata: Record<string, unknown> | undefined;
 	lastActiveAt: number | undefined;
 	rememberMe: boolean | undefined;
+	refreshed: boolean;
 	/** The stored authentication events, unvalidated. Run them through `normalizeEvents`. */
 	authEvents: unknown;
 }
@@ -102,6 +105,7 @@ export function splitMetadata(raw: Record<string, unknown> | null | undefined): 
 			metadata: undefined,
 			lastActiveAt: undefined,
 			rememberMe: undefined,
+			refreshed: false,
 			authEvents: undefined,
 		};
 	}
@@ -109,12 +113,14 @@ export function splitMetadata(raw: Record<string, unknown> | null | undefined): 
 		[LAST_ACTIVE_KEY]: last,
 		[REMEMBER_ME_KEY]: remember,
 		[AUTH_EVENTS_KEY]: authEvents,
+		[REFRESHED_KEY]: refreshed,
 		...rest
 	} = raw;
 	return {
 		metadata: Object.keys(rest).length > 0 ? rest : undefined,
 		lastActiveAt: typeof last === "number" && Number.isFinite(last) ? last : undefined,
 		rememberMe: typeof remember === "boolean" ? remember : undefined,
+		refreshed: refreshed === true,
 		authEvents,
 	};
 }

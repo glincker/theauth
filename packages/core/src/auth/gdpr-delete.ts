@@ -1,6 +1,7 @@
 /**
  * GDPR deleteUser as an ordered list of steps. There is no transaction around the whole thing (D1 has none), so instead every step is safe to rerun and a progress marker (gdpr-progress.ts) records how many steps finished. A crash at any statement is repaired by calling `deleteUser` again: it resumes at the first unfinished step. Write-only runs inside a step go through one atomic batch where the backend has it. Design: docs-local/design/db-adapter-abstraction.md section 2.
  */
+
 import { eq, inArray, or } from "drizzle-orm";
 import { ensureTombstoneAgent, ensureTombstoneUser, eraseAuditIdentity } from "../audit/erasure.js";
 import type { Database } from "../db/database.js";
@@ -17,6 +18,7 @@ import { applyWriteOps } from "../db/store/apply-ops.js";
 import type { Where, WriteOp } from "../db/store/types.js";
 import type { createDelegationModule } from "../delegation/delegation.js";
 import type { RevocationBus } from "../mcp/revocation-bus.js";
+import { endRememberedDevices } from "../session/persistent/cascade.js";
 import type { DeleteOptions, DeleteResult } from "./gdpr.js";
 import { anonymizedUserId } from "./gdpr-anon.js";
 import type { ErasureMarker } from "./gdpr-progress.js";
@@ -129,6 +131,7 @@ export async function runDeleteUser(
 				{ op: "delete", model: "sessions", where: eqWhere("userId", userId) },
 				{ op: "delete", model: "apiKeys", where: eqWhere("userId", userId) },
 			]);
+			await endRememberedDevices(db, userId, "user_deleted", { erase: true });
 		},
 		// 2: delete mode removes the agents later, so revoked links move to tombstone agents first
 		async () => {

@@ -42,11 +42,16 @@ const enabledFactor: TwoFactorFactor = {
 	verify: async () => true,
 };
 
-async function setup(opts: { mobile?: boolean; gate?: boolean } = {}) {
+async function setup(opts: { mobile?: boolean; gate?: boolean; persistent?: boolean } = {}) {
 	const theauth = await createTheAuth({
 		database: { provider: "sqlite", url: ":memory:" },
 		baseUrl: BASE,
-		auth: { session: { secret: SECRET } },
+		auth: {
+			session: {
+				secret: SECRET,
+				...(opts.persistent && { persistent: { secret: SECRET } }),
+			},
+		},
 		...(opts.gate
 			? { signInGate: { require2faFor: ["social" as const], factors: [enabledFactor] } }
 			: {}),
@@ -125,6 +130,24 @@ describe("native app OAuth sign-in", () => {
 
 		const replay = await exchange(send, code, verifier);
 		expect(replay.status).toBe(400);
+	});
+
+	it("remembers the exchange when the app asks and persistent sessions are on", async () => {
+		const { send } = await setup({ persistent: true });
+		const verifier = generateCodeVerifier();
+		const { cookie, state } = await start(send, await deriveCodeChallenge(verifier));
+		const cb = await send(`/auth/oauth/callback/mock?code=c&state=${state}`, {
+			headers: { cookie },
+		});
+		const code = new URL(cb.headers.get("location") ?? "").searchParams.get("code") ?? "";
+
+		const done = await send("/auth/oauth/mobile/exchange", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ code, code_verifier: verifier, remember: true }),
+		});
+		expect(done.status).toBe(200);
+		expect(done.headers.getSetCookie().join("\n")).toMatch(/theauth_remember=[^;]+/);
 	});
 
 	it("refuses a wrong verifier and burns the code", async () => {

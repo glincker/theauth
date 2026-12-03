@@ -1,4 +1,4 @@
-import type { SessionStorageLike, StoreActionResult } from "@glinr/theauth-client";
+import type { SessionStorageLike, SignInOptions, StoreActionResult } from "@glinr/theauth-client";
 import { createSessionStore } from "@glinr/theauth-client";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -64,6 +64,7 @@ export function ManagedProvider({
 			signUpPath: m?.signUpPath,
 			identifierField: m?.identifierField,
 			refetch: m?.refetch,
+			tabs: m?.tabs,
 		});
 		if (m?.initialSession !== undefined) created.hydrateSession(m.initialSession);
 		return created;
@@ -90,8 +91,8 @@ export function ManagedProvider({
 	const refresh = useCallback(() => store.refresh(), [store]);
 
 	const signIn = useCallback(
-		async (email: string, password: string): Promise<ActionResult> => {
-			const result = await store.signIn(email, password);
+		async (email: string, password: string, options?: SignInOptions): Promise<ActionResult> => {
+			const result = await store.signIn(email, password, options);
 			log(result.success ? "signIn:success" : "signIn:error");
 			return toActionResult(result);
 		},
@@ -127,6 +128,8 @@ export function ManagedProvider({
 		await store.signOut();
 	}, [store, log]);
 
+	const refreshSession = useCallback(() => store.refreshSession(), [store]);
+
 	const session: TheAuthSession | null = state.session;
 	const user: TheAuthUser | null = session?.user ?? null;
 
@@ -148,6 +151,9 @@ export function ManagedProvider({
 		resetPassword,
 		signOut,
 		refresh,
+		isResolved: store.isResolved(),
+		refreshSession,
+		authFetch: store.fetch,
 		rotateSession,
 		rotationStatus: "idle",
 		isOnline,

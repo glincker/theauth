@@ -6,7 +6,7 @@ icon: shield-halved
 
 ## Setup
 
-Configure your identity providers when creating the theAuth instance. `theauth.sso` is `null` unless the `sso` key is passed, so use `theauth.sso!.` (or `?.`) in your code. There is no SSO plugin: routes are served through `theauth.sso.handleRequest`.
+Configure your identity providers when creating the theAuth instance. `theauth.sso` is `null` unless the `sso` key is passed, so use `theauth.sso!.` (or `?.`) in your code. There is no SSO plugin: mount `theauth.sso.handleLoginRequest` for sign-in, as shown under [Endpoints](#endpoints).
 
 <Tabs>
 <Tab title="SAML 2.0">
@@ -173,7 +173,30 @@ OIDC discovery is fetched automatically from `issuer/.well-known/openid-configur
 
 ## Endpoints
 
-Served by `theauth.sso.handleRequest(request)`. The handler does no authentication of its own, so put your own admin check in front of the connection routes.
+For sign-in, mount `theauth.sso.handleLoginRequest`. It serves only the SAML and OIDC login and callback routes, and returns `null` for everything else, including connection management.
+
+```ts
+async function handler(request: Request): Promise<Response> {
+  const response = await theauth.sso!.handleLoginRequest(request); // [!code highlight]
+  return response ?? new Response('Not found', { status: 404 });
+}
+```
+
+`theauth.sso.handleRequest(request)` serves those routes plus connection create, list and delete. If you mount it, set `authorizeConnectionRoutes`:
+
+```ts
+const theauth = await createTheAuth({
+  database: { provider: 'sqlite-native', url: 'theauth.db' },
+  sso: {
+    saml: [okta],
+    authorizeConnectionRoutes: async (request) => isAdminRequest(request), // your own check // [!code highlight]
+  },
+});
+```
+
+The connection routes answer `403` with code `SSO_CONNECTION_ROUTE_FORBIDDEN` when the function resolves `false` or throws. It receives a clone of the request, so it can read the body. The check is a yes or no for the whole request: to limit an admin to one org, read the org id (or connection id) from the request and compare it yourself.
+
+Without `authorizeConnectionRoutes`, `handleRequest` leaves the connection routes open to any caller. It logs one warning through your configured `logger`, and `theauth doctor` reports `sso.connection_routes_open`. The direct methods (`createConnection`, `listConnections`, `removeConnection`) are never gated.
 
 | Method | Path | Description |
 |--------|------|-------------|

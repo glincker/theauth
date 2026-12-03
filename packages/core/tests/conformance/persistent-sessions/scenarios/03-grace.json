@@ -1,0 +1,87 @@
+{
+  "name": "grace",
+  "description": "Inside the grace window the previous token returns the identical successor; after grace, once the successor was used, it is reuse.",
+  "config": {},
+  "steps": [
+    {
+      "op": "user",
+      "name": "alice"
+    },
+    {
+      "op": "signin",
+      "user": "alice",
+      "method": "password",
+      "remember": true,
+      "save": "a0",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "save": "a1",
+      "expect": {
+        "ok": true,
+        "generation": 1
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 20
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "save": "a1b",
+      "expect": {
+        "ok": true,
+        "generation": 1,
+        "sameAs": "a1"
+      }
+    },
+    {
+      "op": "authenticate",
+      "session": "a1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 15
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "expect": {
+        "ok": false,
+        "code": "remember_reused"
+      }
+    },
+    {
+      "op": "expect_family",
+      "of": "a1",
+      "revoked": true
+    },
+    {
+      "op": "authenticate",
+      "session": "a1",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "op": "refresh",
+      "remember": "a1",
+      "expect": {
+        "ok": false,
+        "code": "remember_invalid"
+      }
+    }
+  ]
+}

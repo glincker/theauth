@@ -15,6 +15,7 @@ import { schemaV120 } from "../helpers-schema-db.js";
 import { closeDatabase, createCoreBooter } from "./core-boot.js";
 import { defineCoreInstanceTests } from "./core-instance.js";
 import { defineMcpRevocationTests } from "./core-mcp-revocation.js";
+import { dropAll } from "./reset.js";
 import { defineSchemaParityTests } from "./schema-parity.js";
 
 type Provider = "postgres" | "mysql";
@@ -37,30 +38,6 @@ async function openHandle(provider: Provider, url: string): Promise<Handle> {
 	});
 	const exec = createExecutor(db, provider);
 	return { db, exec, close: () => closeDatabase(db) };
-}
-
-/** Drops every theauth_ table. Foreign keys make order matter, so retry in passes. */
-async function dropAll(exec: SqlExecutor): Promise<void> {
-	const list =
-		exec.dialect === "postgres"
-			? "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name LIKE 'theauth\\_%'"
-			: "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name LIKE 'theauth\\_%'";
-	for (let pass = 0; pass < 12; pass++) {
-		const names = (await exec.all(list)).map((r) => String(r.name));
-		if (names.length === 0) return;
-		for (const name of names) {
-			try {
-				await exec.run(
-					exec.dialect === "postgres"
-						? `DROP TABLE IF EXISTS ${name} CASCADE`
-						: `DROP TABLE IF EXISTS ${name}`,
-				);
-			} catch {
-				// A table another one still references: the next pass gets it.
-			}
-		}
-	}
-	throw new Error("dialect suite: could not drop all theauth_ tables");
 }
 
 async function indexNames(exec: SqlExecutor, table: string): Promise<string[]> {

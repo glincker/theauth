@@ -11,6 +11,7 @@ Install the SDK with `pnpm add @glinr/theauth`. The full text of every page is i
 - [Quickstart](https://docs.theauth.dev/quickstart): Two five-minute tracks. Add agent auth (identity, permissions, audit) or human auth (email and password), or both. Scaffold a Next.js SaaS with one command.
 - [Dev mode: local agent auth server in one command](https://docs.theauth.dev/dev-mode): Start a local theAuth server with npx theauth dev. It seeds a demo user, two agents, a delegation and a policy check in under a minute.
 - [Works with](https://docs.theauth.dev/works-with): The frameworks, runtimes, identity providers, databases and client platforms theAuth works with.
+- [Packages and status](https://docs.theauth.dev/packages): Every theAuth package with its version and maturity, the supported databases, framework adapters and the known limits you should read before relying on it.
 - [What's new](https://docs.theauth.dev/whats-new): What changed in the TypeScript SDK across the agent accountability, tool guard and revocation work, and what the pending release contains.
 - [Add to an existing app](https://docs.theauth.dev/add-to-existing-app): Drop theAuth into an app that already has human auth. Clerk, Auth.js, better-auth, or your own.
 - [Configuration](https://docs.theauth.dev/configuration): Reference for the `createTheAuth()` options in `TheAuthConfig`. Covers database providers, agent settings, session config, password reset, and which options createTheAuth actually reads.
@@ -26,6 +27,12 @@ Install the SDK with `pnpm add @glinr/theauth`. The full text of every page is i
 - [Session model](https://docs.theauth.dev/sessions): Cookie sessions, JWT tokens, ephemeral agent sessions, CSRF protection, session freshness, and lifecycle management.
 - [JWT sessions](https://docs.theauth.dev/jwt-sessions): Issue short-lived JWT access tokens and rotate refresh tokens with createJwtSessionModule. Stateless access token verification, refresh tokens tracked in the database.
 - [Session hardening](https://docs.theauth.dev/session-hardening): Opt-in (experimental) cookie cache, idle timeout, refresh token reuse grace, per-request base URLs, stateless sessions and federated logout.
+- [Persistent sessions](https://docs.theauth.dev/persistent-sessions): Opt-in "keep me signed in" with a rotating remember cookie, reuse detection, device management and an explicit refresh endpoint.
+- [Persistent sessions API](https://docs.theauth.dev/persistent-sessions-api): Configuration types, the theauth.persistentSessions methods, HTTP routes, status codes and cookies of persistent sessions.
+- [Persistent sessions in the client and React](https://docs.theauth.dev/persistent-sessions-client): Send the remember choice, refresh and retry once on session_expired, keep tabs in step and use usePersistentSession in React.
+- [Persistent sessions in frameworks and Prisma](https://docs.theauth.dev/persistent-sessions-adapters): Server rendered page gates for each framework adapter, the theAuth backend mode of the Next.js auth adapter, and the Prisma models.
+- [Upgrading to persistent sessions](https://docs.theauth.dev/persistent-sessions-upgrade): Add "keep me signed in" to a running app, what changes once it is on, rolling it out, turning it off and downgrading.
+- [Persistent sessions threat model](https://docs.theauth.dev/persistent-sessions-threat-model): Assets, threats, mitigations and residual risks of the opt-in "keep me signed in" feature.
 - [Cookie options](https://docs.theauth.dev/cookies): How theAuth sets session cookies, how to customize them, and the defaults for cross-subdomain and cross-origin setups.
 - [One-time tokens](https://docs.theauth.dev/one-time-tokens): Single-use tokens for email verification, password resets, invitations, and custom flows.
 - [Secondary storage](https://docs.theauth.dev/secondary-storage): Choose where TheAuth keeps rate limit counters, device codes and other short-lived state. Memory, your database, Cloudflare KV, Redis, or your own store.
@@ -189,7 +196,7 @@ Install the SDK with `pnpm add @glinr/theauth`. The full text of every page is i
 - [Solid](https://docs.theauth.dev/solid): Session accessors for Solid from `@glinr/theauth-client`, built on a framework-neutral session store with no solid-js dependency.
 - [Expo / React Native](https://docs.theauth.dev/expo): Wire theAuth auth into React Native and Expo apps with @glinr/theauth-expo. Stores tokens in AsyncStorage or SecureStore and authenticates via Authorization header.
 - [Lynx](https://docs.theauth.dev/lynx): Use theAuth from a Lynx app (ReactLynx). What Lynx provides, what the client session store needs from the runtime, and a storage recipe. Checked against the docs and a stripped runtime, not on a device.
-- [Go SDK](https://docs.theauth.dev/sdk-go): Call a theAuth TypeScript server from Go with theauth-go. Agents, delegation, audit, MCP servers, DPoP proofs and typed plugin endpoint calls with no third party dependencies.
+- [Go SDK](https://docs.theauth.dev/sdk-go): Call a theAuth TypeScript server from Go with the REST client in sdks/go. Agents, delegation, audit, MCP servers, DPoP proofs and typed plugin endpoint calls with no third party dependencies.
 - [Python SDK](https://docs.theauth.dev/sdk-python): Use theAuth from Python with the theauth package. Sync and async httpx clients, MCP server registry, DPoP proofs and plugin route calls.
 - [Electron](https://docs.theauth.dev/electron): Add auth to Electron apps via `ElectronTheAuthProvider`. Covers OS keychain token storage, OAuth popup windows, IPC bridge, and session persistence.
 - [Browser extensions](https://docs.theauth.dev/browser-extension): Sign users into a Manifest V3 extension with OAuth 2.1 and PKCE, keep tokens out of content scripts, and optionally bind them with DPoP.
@@ -249,8 +256,9 @@ Install the SDK with `pnpm add @glinr/theauth`. The full text of every page is i
 - [Test utilities](https://docs.theauth.dev/test-utils): Test auth-dependent code without a database using @glinr/theauth-test-utils. Provides entity factories, in-memory mock auth server, and per-request user overrides.
 - [A2A protocol](https://docs.theauth.dev/a2a): Authenticate Google A2A protocol traffic between agents with theAuth bearer tokens, scoped permissions, and a shared audit trail.
 - [Compare theAuth](https://docs.theauth.dev/compare/index): Side-by-side breakdowns of theAuth against better-auth, Keycloak, Hanko, Casdoor, and paid platforms. Covers agent identity, MCP OAuth, RBAC, and deployment model.
-- [theAuth vs better-auth](https://docs.theauth.dev/compare/vs-ba): A sourced comparison of theAuth and better-auth for TypeScript applications, last checked 2026-10-18.
+- [theAuth vs better-auth](https://docs.theauth.dev/compare/vs-ba): A sourced comparison of theAuth and better-auth for TypeScript applications, last checked 2026-10-31.
 - [theAuth vs Keycloak](https://docs.theauth.dev/compare/vs-keycloak): A sourced comparison of theAuth and Keycloak on devices, delegation and agent approvals, last checked 2026-10-18.
 - [theAuth vs Hanko](https://docs.theauth.dev/compare/vs-hanko): theAuth versus Hanko across passkey support, OAuth providers, agent identity, MCP OAuth, RBAC, and licensing. Includes a clear decision framework for each tool.
 - [theAuth vs Casdoor](https://docs.theauth.dev/compare/vs-casdoor): theAuth as an in-process TypeScript library versus Casdoor as a standalone Go IAM service. Compares MCP OAuth 2.1, agent identity, LDAP, RBAC, and deployment model.
 - [theAuth vs paid auth platforms](https://docs.theauth.dev/compare/vs-paid): theAuth versus Clerk and Auth0: open-source self-hosted against managed platforms. Covers cost, data residency, agent identity gaps, and when each fits.
+- [When not to use theAuth](https://docs.theauth.dev/when-not-to-use): Cases where another auth tool fits better than theAuth, with links to Better Auth, Auth.js, Clerk, Auth0, Keycloak and lower-level Go libraries.

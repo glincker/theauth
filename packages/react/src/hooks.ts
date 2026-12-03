@@ -1,3 +1,4 @@
+import type { SignInOptions } from "@glinr/theauth-client";
 import { useCallback, useContext, useState } from "react";
 import { TheAuthContext } from "./context.js";
 import type { ActionResult, CreateAgentInput, SignUpData, TheAuthAgent } from "./types.js";
@@ -26,10 +27,10 @@ export function useSignIn() {
 	const [error, setError] = useState<string | null>(null);
 
 	const execute = useCallback(
-		async (email: string, password: string): Promise<ActionResult> => {
+		async (email: string, password: string, options?: SignInOptions): Promise<ActionResult> => {
 			setIsLoading(true);
 			setError(null);
-			const result = await signIn(email, password);
+			const result = await signIn(email, password, options);
 			if (!result.success) {
 				setError(result.error);
 			}
@@ -97,6 +98,8 @@ export function useRotateSession() {
 	return { rotate: rotateSession, status: rotationStatus, isOnline };
 }
 
+const plainFetch: typeof fetch = (...args) => fetch(...args);
+
 interface AgentApiResponse {
 	data: TheAuthAgent[];
 }
@@ -129,7 +132,9 @@ function extractError(body: unknown, fallback: string): string {
 
 /** Agent identity records for a user. Mutations refresh the list automatically. */
 export function useAgents(basePath = "/api/theauth") {
-	const { user } = useRequiredContext("useAgents");
+	const { user, authFetch } = useRequiredContext("useAgents");
+	// Stable for the life of the store, so the callbacks below do not churn.
+	const send = authFetch ?? plainFetch;
 	const base = basePath.replace(/\/$/, "");
 
 	const [agents, setAgents] = useState<TheAuthAgent[]>([]);
@@ -144,7 +149,7 @@ export function useAgents(basePath = "/api/theauth") {
 		setIsLoading(true);
 		setError(null);
 		try {
-			const res = await fetch(`${base}/agents?userId=${encodeURIComponent(user.id)}`, {
+			const res = await send(`${base}/agents?userId=${encodeURIComponent(user.id)}`, {
 				credentials: "include",
 			});
 			const json: unknown = await res.json();
@@ -158,7 +163,7 @@ export function useAgents(basePath = "/api/theauth") {
 		} finally {
 			setIsLoading(false);
 		}
-	}, [base, user]);
+	}, [base, user, send]);
 
 	const [loaded, setLoaded] = useState(false);
 	if (user && !loaded) {
@@ -174,7 +179,7 @@ export function useAgents(basePath = "/api/theauth") {
 	const create = useCallback(
 		async (input: CreateAgentInput): Promise<ActionResult<TheAuthAgent>> => {
 			try {
-				const res = await fetch(`${base}/agents`, {
+				const res = await send(`${base}/agents`, {
 					method: "POST",
 					credentials: "include",
 					headers: { "Content-Type": "application/json" },
@@ -197,13 +202,13 @@ export function useAgents(basePath = "/api/theauth") {
 				};
 			}
 		},
-		[base, load],
+		[base, load, send],
 	);
 
 	const revoke = useCallback(
 		async (agentId: string): Promise<ActionResult> => {
 			try {
-				const res = await fetch(`${base}/agents/${encodeURIComponent(agentId)}`, {
+				const res = await send(`${base}/agents/${encodeURIComponent(agentId)}`, {
 					method: "DELETE",
 					credentials: "include",
 				});
@@ -223,13 +228,13 @@ export function useAgents(basePath = "/api/theauth") {
 				};
 			}
 		},
-		[base, load],
+		[base, load, send],
 	);
 
 	const rotate = useCallback(
 		async (agentId: string): Promise<ActionResult<TheAuthAgent>> => {
 			try {
-				const res = await fetch(`${base}/agents/${encodeURIComponent(agentId)}/rotate`, {
+				const res = await send(`${base}/agents/${encodeURIComponent(agentId)}/rotate`, {
 					method: "POST",
 					credentials: "include",
 				});
@@ -250,7 +255,7 @@ export function useAgents(basePath = "/api/theauth") {
 				};
 			}
 		},
-		[base, load],
+		[base, load, send],
 	);
 
 	return { agents, isLoading, error, load, create, revoke, rotate };
