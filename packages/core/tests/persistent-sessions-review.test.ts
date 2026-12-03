@@ -91,6 +91,27 @@ describe("revocation paths when the families table fails", () => {
 		expect(refused.status).not.toBe(200);
 	});
 
+	it("finishes a forced password change and keeps refresh closed", async () => {
+		const actions: string[] = [];
+		const { world, alice, reply } = await signedIn({
+			config: { admin: { onAdminAction: (entry) => void actions.push(entry.action) } },
+		});
+		await world.db.run(sql`ALTER TABLE theauth_session_families RENAME TO families_gone`);
+		await world.instance().auth.admin?.forcePasswordReset(alice.id);
+		expect(actions).toContain("force_password_reset");
+		await world.db.run(sql`ALTER TABLE families_gone RENAME TO theauth_session_families`);
+		const refused = await refresh(world, { [REMEMBER_COOKIE]: reply.cookies[REMEMBER_COOKIE] });
+		expect(refused.status).not.toBe(200);
+	});
+
+	it("keeps the live session when a forced password change ends the devices", async () => {
+		const { world, alice, reply } = await signedIn();
+		await world.instance().auth.admin?.forcePasswordReset(alice.id);
+		expect((await familyOf(world, reply.cookies[REMEMBER_COOKIE]))?.revokedAt).toBeTruthy();
+		const token = reply.cookies[SESSION_COOKIE] ?? "";
+		expect(await world.instance().auth.auth.session?.validate(token)).not.toBeNull();
+	});
+
 	it("keeps a user banned when their devices cannot be ended on unban", async () => {
 		const { world, alice } = await signedIn();
 		const admin = world.instance().auth.admin;
