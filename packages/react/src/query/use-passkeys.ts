@@ -24,8 +24,9 @@ export function usePasskeys() {
 		mutationFn: async ({ id, name }) => unwrap(await client.passkeys.rename(id, name)),
 		onSuccess: refresh,
 	});
-	const login = useMutation<{ ok: true }, Error, void>({
-		mutationFn: async () => unwrap(await client.passkeys.login()),
+	// biome-ignore lint/suspicious/noConfusingVoidType: `void` keeps `login.mutate()` with no argument valid
+	const login = useMutation<{ ok: true }, Error, { remember?: boolean } | void>({
+		mutationFn: async (options) => unwrap(await client.passkeys.login(options || undefined)),
 		onSuccess: () => qc.invalidateQueries({ queryKey: authKeys.session() }),
 	});
 

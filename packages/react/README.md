@@ -70,7 +70,11 @@ if (status === "loading") return <Spinner />;
 await signIn(email, password, { remember: keepMeSignedIn });
 ```
 
-Use it with `<TheAuthProvider managed={{ emailPassword: true }}>`. `authFetch` refreshes and retries once when the session has expired. With external auth, `remember` is ignored and rotation stays with `useRotateSession()`.
+Use it with `<TheAuthProvider managed={{ emailPassword: true }}>`. `authFetch` refreshes and retries once when the session has expired.
+
+With external auth, `signIn(..., { remember })` adds `remember=1` or `remember=0` to the login redirect. Set `refreshPath: "/auth/session/refresh"` (under your `apiUrl` mount) for a theAuth or theauth-go backend: when `mePath` answers `session_expired` the provider refreshes once and reads it again, and a network error or 5xx keeps the user as it was. `refreshSession` and `authFetch` are available whenever `refreshPath` is set. Tabs refresh independently here, which the server's grace window covers.
+
+The TanStack Query hooks below get the same retry from `createTheAuthGoClient`, and `useLogin()` and `usePasskeys().login` take `remember`.
 
 ## TanStack Query hooks (theauth-go)
 
