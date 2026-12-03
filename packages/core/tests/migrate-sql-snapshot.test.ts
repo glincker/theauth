@@ -68,6 +68,19 @@ describe("generated SQL", () => {
 		expect(sql.indexOf("VALUES ('0001'")).toBeLessThan(sql.indexOf("/* Migration 0002"));
 	});
 
+	// MySQL has no `CREATE INDEX IF NOT EXISTS`, so a repeated index stops a hand applied script.
+	it("creates each MySQL index once, whatever `from` starts at", () => {
+		for (const { id } of MIGRATIONS) {
+			const names = [...migrationSql("mysql", { from: id }).matchAll(/^CREATE INDEX (\w+)/gm)].map(
+				(m) => m[1],
+			);
+			expect(new Set(names).size).toBe(names.length);
+		}
+		expect(
+			migrationSql("mysql").match(/^CREATE INDEX theauth_delegation_chains_to /gm),
+		).toHaveLength(1);
+	});
+
 	it("contains no em or en dashes", () => {
 		for (const dialect of SQL_DIALECTS) {
 			expect(migrationSql(dialect)).not.toMatch(DASHES);
