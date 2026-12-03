@@ -3,7 +3,6 @@
 import { SignJWT } from "jose";
 import {
 	constantTimeEqual,
-	fromHex,
 	hmacSha256Raw,
 	randomBytes,
 	sha256,
@@ -38,8 +37,10 @@ export function hashVerifier(verifier: string): Promise<string> {
 	return sha256(verifier);
 }
 
-export function equalHex(a: string, b: string): boolean {
-	return a.length === b.length && constantTimeEqual(fromHex(a), fromHex(b));
+/** Constant time comparison of two strings, for hashes and signatures. */
+export function sameText(a: string, b: string): boolean {
+	const encoder = new TextEncoder();
+	return constantTimeEqual(encoder.encode(a), encoder.encode(b));
 }
 
 export function randomVerifier(): string {

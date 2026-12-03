@@ -45,16 +45,22 @@ async function ensureSignInAuditAgent(db: Database, userId: string): Promise<str
 	return id;
 }
 
-async function auditBannedSignIn(db: Database, userId: string): Promise<void> {
+/** Writes a denied audit row about a user. Needs the agent tables; without them nothing is written. */
+export async function recordUserDenial(
+	db: Database,
+	userId: string,
+	action: string,
+	reason: string,
+): Promise<void> {
 	try {
 		const agentId = await ensureSignInAuditAgent(db, userId);
 		await recordAuditEvent(db, {
 			agentId,
 			userId,
-			action: "sign_in",
+			action,
 			resource: `user:${userId}`,
 			result: "denied",
-			reason: "user_banned",
+			reason,
 			durationMs: 0,
 		});
 	} catch {
@@ -72,7 +78,7 @@ export async function refuseBannedUser(db: Database, userId: string): Promise<bo
 	const row = rows[0];
 	if (!row || Number(row.banned) !== 1) return false;
 	if (row.banExpiresAt && row.banExpiresAt.getTime() <= Date.now()) return false;
-	await auditBannedSignIn(db, userId);
+	await recordUserDenial(db, userId, "sign_in", "user_banned");
 	return true;
 }
 

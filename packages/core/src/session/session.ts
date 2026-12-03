@@ -61,6 +61,8 @@ export interface SessionConfig extends SessionActivityConfig {
 /** @internal What persistent sessions need to see from the manager. Only passed when the feature is on. */
 export interface SessionObserver {
 	validated(sessionId: string, refreshed: boolean): Promise<void>;
+	/** Receives the `maxConcurrent` check, for sessions minted outside `create`. */
+	capacity(admit: (userId: string, replacing: string) => Promise<void>): void;
 	/** Sessions dropped by `maxConcurrent`. Idle and expiry deletes are not reported: remember exists for those. */
 	evicted(sessionIds: string[]): Promise<void>;
 }
@@ -272,6 +274,8 @@ export function createSessionManager(
 		if (dropped.some((r) => r.id === newId))
 			throw new MultiSessionLimitError(userId, maxConcurrent);
 	}
+
+	observer?.capacity((userId, replacing) => enforceLimit(userId, undefined, replacing));
 
 	async function create(
 		userId: string,
