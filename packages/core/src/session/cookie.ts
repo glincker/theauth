@@ -5,6 +5,8 @@
  * raw header strings. No framework dependencies.
  */
 
+import type { TrustedProxyConfig } from "../auth/client-ip.js";
+
 // Types
 
 export type SameSite = "strict" | "lax" | "none";
@@ -43,6 +45,40 @@ const DEFAULT_OPTIONS: Required<
 	sameSite: "lax",
 	path: "/",
 };
+
+// Secure attribute
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+function isLoopbackHost(hostname: string): boolean {
+	const host = hostname.toLowerCase();
+	return LOOPBACK_HOSTS.has(host) || host.endsWith(".localhost");
+}
+
+/**
+ * `Secure` for the built-in handlers: a configured `baseUrl` decides, otherwise the request does.
+ * Without `baseUrl` only plain http on a loopback host drops the attribute.
+ */
+export function secureCookieFor(
+	baseUrl: string | undefined,
+	request: Request,
+	trustProxy?: TrustedProxyConfig,
+): boolean {
+	if (baseUrl) return baseUrl.startsWith("https://");
+	let url: URL;
+	try {
+		url = new URL(request.url);
+	} catch {
+		return true;
+	}
+	let proto = url.protocol.replace(":", "");
+	if (trustProxy?.trustedHeader || (trustProxy?.trustedProxyCount ?? 0) > 0) {
+		const fwd = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+		if (fwd === "https" || fwd === "http") proto = fwd;
+	}
+	if (proto === "https") return true;
+	return !(proto === "http" && isLoopbackHost(url.hostname));
+}
 
 // Serialization
 
