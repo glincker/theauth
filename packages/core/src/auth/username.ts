@@ -31,6 +31,7 @@ import { defaultIdSource } from "../db/id-generation.js";
 import { usernameAccounts, users } from "../db/schema.js";
 import type { DatabaseHookRunner } from "../hooks/database-hooks.js";
 import { createDatabaseHookRunner } from "../hooks/database-hooks.js";
+import { rehashKeepingDevices } from "../session/persistent/cascade.js";
 import type { SessionManager } from "../session/session.js";
 import type { SecondaryStorage } from "../storage/types.js";
 import type { TrustedProxyConfig } from "./client-ip.js";
@@ -292,13 +293,13 @@ export function createUsernameAuthModule(
 
 		if (pbkdf2NeedsRehash(account.passwordHash, iterationTarget)) {
 			try {
-				await db
-					.update(usernameAccounts)
-					.set({
-						passwordHash: await hashPassword(input.password, iterationTarget),
-						updatedAt: new Date(),
-					})
-					.where(eq(usernameAccounts.userId, account.userId));
+				const passwordHash = await hashPassword(input.password, iterationTarget);
+				await rehashKeepingDevices(db, account.userId, passwordHash, () =>
+					db
+						.update(usernameAccounts)
+						.set({ passwordHash, updatedAt: new Date() })
+						.where(eq(usernameAccounts.userId, account.userId)),
+				);
 			} catch {
 				// A failed upgrade must never turn a correct password into a failed sign-in.
 			}

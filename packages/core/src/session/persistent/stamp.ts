@@ -5,14 +5,18 @@ import { totpRecords, usernameAccounts } from "../../db/schema.js";
 import type { PersistContext } from "./context.js";
 import { mac, sameText } from "./token.js";
 
-async function stampInput(ctx: PersistContext, userId: string): Promise<string> {
+async function stampInput(
+	ctx: PersistContext,
+	userId: string,
+	passwordHash?: string,
+): Promise<string> {
 	let password = "";
 	if (ctx.features.username) {
 		const rows = await ctx.db
 			.select({ hash: usernameAccounts.passwordHash })
 			.from(usernameAccounts)
 			.where(eq(usernameAccounts.userId, userId));
-		password = rows[0]?.hash ?? "";
+		password = rows[0] ? (passwordHash ?? rows[0].hash) : "";
 	}
 	let totp = "off";
 	if (ctx.features.totp) {
@@ -40,4 +44,21 @@ export async function matchStamp(
 		if (sameText(await mac(secret, input), stored)) return current;
 	}
 	return null;
+}
+
+/** Runs a rehash write and moves the devices that matched the old stamp over to the new one. */
+export async function carryStamps(
+	ctx: PersistContext,
+	userId: string,
+	passwordHash: string,
+	write: () => Promise<unknown>,
+): Promise<void> {
+	const before = await stampInput(ctx, userId);
+	// The new input comes from the hash being written, so a concurrent real change is not adopted.
+	const after = await stampInput(ctx, userId, passwordHash);
+	const secrets = [ctx.config.secret, ...ctx.config.previousSecrets];
+	const old = await Promise.all(secrets.map((secret) => mac(secret, before)));
+	const next = await mac(ctx.config.secret, after);
+	await write();
+	await ctx.store.restamp(userId, old, next);
 }

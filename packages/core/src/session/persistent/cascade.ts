@@ -55,3 +55,27 @@ export async function tryEndRememberedDevices(
 		return { error };
 	}
 }
+
+type RehashCarrier = (
+	userId: string,
+	passwordHash: string,
+	write: () => Promise<unknown>,
+) => Promise<void>;
+
+const carriers = new WeakMap<object, RehashCarrier>();
+
+export function registerRehashCarrier(db: Database, carrier: RehashCarrier): void {
+	carriers.set(db, carrier);
+}
+
+/** A rehash stores the same password anew, so it must not look like a password change to devices. */
+export async function rehashKeepingDevices(
+	db: Database,
+	userId: string,
+	passwordHash: string,
+	write: () => Promise<unknown>,
+): Promise<void> {
+	const carrier = carriers.get(db);
+	if (carrier) await carrier(userId, passwordHash, write);
+	else await write();
+}

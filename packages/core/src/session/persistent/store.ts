@@ -41,6 +41,8 @@ export interface FamilyStore {
 	revoke(id: string, reason: string, at: number): Promise<number>;
 	forget(id: string, at: number): Promise<number>;
 	rename(id: string, label: string): Promise<void>;
+	/** Replaces the security stamp of a user's families that hold one of `from`. */
+	restamp(userId: string, from: string[], to: string): Promise<void>;
 	/** Unrevoked families of a user, forgotten ones included, newest first. */
 	listUnrevoked(userId: string, exceptSessionId?: string): Promise<FamilyRow[]>;
 	/** Deletes every family and token row of a user, for erasure of personal data. */
@@ -161,6 +163,12 @@ export function createFamilyStore(db: Database): FamilyStore {
 		},
 		async rename(id, label) {
 			await db.update(f).set({ label }).where(eq(f.id, id));
+		},
+		async restamp(userId, from, to) {
+			await db
+				.update(f)
+				.set({ securityStamp: to })
+				.where(and(eq(f.userId, userId), inArray(f.securityStamp, from), isNull(f.revokedAt)));
 		},
 		listUnrevoked(userId, exceptSessionId) {
 			return db

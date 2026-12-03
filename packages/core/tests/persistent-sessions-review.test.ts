@@ -2,12 +2,13 @@
 
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { agents, sessionFamilies } from "../src/db/schema.js";
+import { agents, sessionFamilies, usernameAccounts } from "../src/db/schema.js";
 import type { World } from "./persistent/world.js";
 import {
 	call,
 	createUser,
 	createWorld,
+	ORIGIN,
 	passwordSignIn,
 	REMEMBER_COOKIE,
 	SCIM_TOKEN,
@@ -96,5 +97,25 @@ describe("revocation paths when the families table fails", () => {
 		await world.db.run(sql`ALTER TABLE theauth_session_families RENAME TO families_gone`);
 		await expect(admin?.unbanUser(alice.id)).rejects.toThrow();
 		expect((await passwordSignIn(world, alice)).status).not.toBe(200);
+	});
+});
+
+describe("password rehash on sign-in", () => {
+	it("leaves the user's other devices able to refresh", async () => {
+		const emailPassword = {
+			requireVerification: false,
+			pbkdf2Iterations: 1000,
+			lockout: false,
+		} as const;
+		const config = { emailPassword: { ...emailPassword, pbkdf2Iterations: 1000 }, baseUrl: ORIGIN };
+		const { world, alice, reply } = await signedIn({ config });
+		const hash = async () => (await world.db.select().from(usernameAccounts))[0]?.passwordHash;
+		const before = await hash();
+		config.emailPassword.pbkdf2Iterations = 2000;
+		await world.start("default");
+		expect((await passwordSignIn(world, alice)).status).toBe(200);
+		expect(await hash()).not.toBe(before);
+		const result = await refresh(world, { [REMEMBER_COOKIE]: reply.cookies[REMEMBER_COOKIE] });
+		expect([result.status, result.code]).toEqual([200, ""]);
 	});
 });

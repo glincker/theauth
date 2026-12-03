@@ -16,12 +16,13 @@ import type { SessionManager, SessionObserver } from "../session.js";
 import { DEFAULT_MAX_AGE_SECONDS } from "../session.js";
 import { createPersistentApi } from "./api.js";
 import { captureRemember } from "./capture.js";
-import { registerDeviceCascade } from "./cascade.js";
+import { registerDeviceCascade, registerRehashCarrier } from "./cascade.js";
 import { resolvePersistentConfig } from "./config.js";
 import type { PersistContext } from "./context.js";
 import { revokeUserFamilies } from "./manage.js";
 import { cascadeRevocations, createSessionObserver } from "./manager.js";
 import { persistentEndpoints } from "./routes.js";
+import { carryStamps } from "./stamp.js";
 import { createFamilyStore } from "./store.js";
 import type { PersistentSessions } from "./types.js";
 import type { PersistWeb } from "./web.js";
@@ -104,6 +105,9 @@ export function createPersistence(
 					if (options?.erase === true) await ctx.store.eraseUser(userId);
 				},
 				deps.logger,
+			);
+			registerRehashCarrier(deps.db, (userId, passwordHash, write) =>
+				carryStamps(ctx, userId, passwordHash, write),
 			);
 			return cascadeRevocations(ctx, manager);
 		},
