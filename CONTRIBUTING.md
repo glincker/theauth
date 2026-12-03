@@ -10,7 +10,7 @@ By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Development setup
 
-Prerequisites: Node.js 20+, pnpm 9+.
+Prerequisites: Node.js 20+ and pnpm 10 (the version is pinned in `package.json`).
 
 ```bash
 git clone https://github.com/glincker/theauth.git
@@ -133,7 +133,7 @@ Bump type guide:
 
 ### Peer range policy
 
-Adapters and plugins declare `@glinr/theauth` as a peer dependency with an explicit range (currently `>=0.6.0 <1.0.0`), never `workspace:*`. pnpm rewrites `workspace:*` to the exact core version on publish, so changesets treats every core bump as out of range and cascades a major bump onto every dependent package. Keep the `@glinr/theauth` devDependency as `workspace:*` so local installs still link the workspace copy. Widen the peer range by hand when core ships a release the adapters support (for example, change the upper bound when core reaches 1.0), and give a package a `major` only when its own API breaks.
+Adapters and plugins declare `@glinr/theauth` as a peer dependency with an explicit range (see each `package.json`), never `workspace:*`. pnpm rewrites `workspace:*` to the exact core version on publish, so changesets treats every core bump as out of range and cascades a major bump onto every dependent package. Keep the `@glinr/theauth` devDependency as `workspace:*` so local installs still link the workspace copy. Widen the peer range by hand when core ships a release the adapters support, and give a package a `major` only when its own API breaks.
 
 For changes that touch multiple packages at once, open a Discussion before bumping so the release graph stays consistent.
 
@@ -141,11 +141,11 @@ For changes that touch multiple packages at once, open a Discussion before bumpi
 
 ## Testing
 
-All new features must include tests. Use Vitest. Test files live next to their source:
+All new features must include tests. Use Vitest. Core tests live in the package's `tests` directory:
 
 ```
-packages/core/src/agent.ts
-packages/core/src/agent.test.ts
+packages/core/src/agent/
+packages/core/tests/agent.test.ts
 ```
 
 Run tests for one package:

@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-labelledby="t">
+<title id="t">theAuth for TypeScript: auth library for people and AI agents, with scoped permissions, delegation, audit, MCP OAuth 2.1 and passkeys</title>
+<defs>
+<radialGradient id="g1" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(1000 560) scale(520 360)"><stop stop-color="#0d9488" stop-opacity=".22"/><stop offset="1" stop-color="#0d9488" stop-opacity="0"/></radialGradient>
+<radialGradient id="g2" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(1180 40) scale(420 300)"><stop stop-color="#6d5ce7" stop-opacity=".24"/><stop offset="1" stop-color="#6d5ce7" stop-opacity="0"/></radialGradient>
+<linearGradient id="tf" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#e8eef0"/></linearGradient>
+<linearGradient id="lf" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#d5dfe2"/><stop offset="1" stop-color="#c3d0d4"/></linearGradient>
+<linearGradient id="rf" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#e4ebed"/><stop offset="1" stop-color="#d0dadd"/></linearGradient>
+<linearGradient id="pf" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#eef2f4"/><stop offset="1" stop-color="#e4ebed"/></linearGradient>
+<filter id="bl" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="9"/></filter>
+</defs>
+<clipPath id="card"><rect width="1280" height="400" rx="20"/></clipPath>
+<g clip-path="url(#card)">
+<rect width="1280" height="400" fill="#f6f8f9"/>
+<g transform="translate(14 -150)"><rect y="150" width="1266" height="400" fill="url(#g1)"/><rect y="150" width="1266" height="400" fill="url(#g2)"/>
+<polygon points="756.8,350 1016.6,500 1016.6,482.5 756.8,332.5" fill="url(#lf)" stroke="#a9bbc1" stroke-width="1" stroke-linejoin="round"/>
+<polygon points="1189.8,400 1016.6,500 1016.6,482.5 1189.8,382.5" fill="url(#rf)" stroke="#a9bbc1" stroke-width="1" stroke-linejoin="round"/>
+<polygon points="930,232.5 1189.8,382.5 1016.6,482.5 756.8,332.5" fill="url(#pf)" stroke="#a9bbc1" stroke-width="1" stroke-linejoin="round"/>
+<circle cx="930" cy="282.5" r="1.2" fill="#8aa0a7" opacity=".6"/>
+<circle cx="886.7" cy="307.5" r="1.2" fill="#8aa0a7" opacity=".6"/>
+<circle cx="843.4" cy="332.5" r="1.2" fill="#8aa0a7" opacity=".6"/>
+<circle cx="973.3" cy="307.5" r="1.2" fill="#8aa0a7" opacity=".6"/>
+<circle cx="930" cy="332.5" r="1.2" fill="#8aa0a7" opacity=".6"/>
+<circle cx="886.7" cy="357.5" r="1.2" fill="#8aa0a7" opacity=".6"/>
+<circle cx="1016.6" cy="332.5" r="1.2" fill="#8aa0a7" opacity=".6"/>
+<circle cx="973.3" cy="357.5" r="1.2" fill="#8aa0a7" opacity=".6"/>
+<circle cx="930" cy="382.5" r="1.2" fill="#8aa0a7" opacity=".6"/>
+<circle cx="1059.9" cy="357.5" r="1.2" fill="#8aa0a7" opacity=".6"/>
+<circle cx="1016.6" cy="382.5" r="1.2" fill="#8aa0a7" opacity=".6"/>
+<circle cx="973.3" cy="407.5" r="1.2" fill="#8aa0a7" opacity=".6"/>
+<circle cx="1103.2" cy="382.5" r="1.2" fill="#8aa0a7" opacity=".6"/>
+<circle cx="1059.9" cy="407.5" r="1.2" fill="#8aa0a7" opacity=".6"/>
+<circle cx="1016.6" cy="432.5" r="1.2" fill="#8aa0a7" opacity=".6"/>
+<polygon points="934.3,255 995,290 943,320 882.4,285" fill="#0d9488" opacity=".18" filter="url(#bl)"/>
+<polygon points="891,285 943,315 943,255 891,225" fill="url(#lf)" stroke="#a9bbc1" stroke-width="1" stroke-linejoin="round"/>
+<polygon points="986.3,290 943,315 943,255 986.3,230" fill="url(#rf)" stroke="#a9bbc1" stroke-width="1" stroke-linejoin="round"/>
+<polygon points="934.3,200 986.3,230 943,255 891,225" fill="url(#tf)" stroke="#93a8af" stroke-width="1" stroke-linejoin="round"/>
+<polyline points="891,280 943,310 986.3,285" fill="none" stroke="#0d9488" stroke-width="2" opacity=".95"/>
+<polygon points="1038.3,305 1098.9,340 1042.6,372.5 982,337.5" fill="#6d5ce7" opacity=".18" filter="url(#bl)"/>
+<polygon points="990.6,337.5 1042.6,367.5 1042.6,327.5 990.6,297.5" fill="url(#lf)" stroke="#a9bbc1" stroke-width="1" stroke-linejoin="round"/>
+<polygon points="1090.2,340 1042.6,367.5 1042.6,327.5 1090.2,300" fill="url(#rf)" stroke="#a9bbc1" stroke-width="1" stroke-linejoin="round"/>
+<polygon points="1038.3,270 1090.2,300 1042.6,327.5 990.6,297.5" fill="url(#tf)" stroke="#93a8af" stroke-width="1" stroke-linejoin="round"/>
+<polyline points="990.6,332.5 1042.6,362.5 1090.2,335" fill="none" stroke="#6d5ce7" stroke-width="2" opacity=".95"/>
+<polygon points="856.4,310 917,345 865.1,375 804.4,340" fill="#0d9488" opacity=".18" filter="url(#bl)"/>
+<polygon points="813.1,340 865.1,370 865.1,340 813.1,310" fill="url(#lf)" stroke="#a9bbc1" stroke-width="1" stroke-linejoin="round"/>
+<polygon points="908.4,345 865.1,370 865.1,340 908.4,315" fill="url(#rf)" stroke="#a9bbc1" stroke-width="1" stroke-linejoin="round"/>
+<polygon points="856.4,285 908.4,315 865.1,340 813.1,310" fill="url(#tf)" stroke="#93a8af" stroke-width="1" stroke-linejoin="round"/>
+<polyline points="813.1,335 865.1,365 908.4,340" fill="none" stroke="#0d9488" stroke-width="2" opacity=".95"/>
+<polygon points="1007.9,412.5 1059.9,442.5 1012.3,470 960.3,440" fill="#ca8a04" opacity=".18" filter="url(#bl)"/>
+<polygon points="969,440 1012.3,465 1012.3,400 969,375" fill="url(#lf)" stroke="#a9bbc1" stroke-width="1" stroke-linejoin="round"/>
+<polygon points="1051.2,442.5 1012.3,465 1012.3,400 1051.2,377.5" fill="url(#rf)" stroke="#a9bbc1" stroke-width="1" stroke-linejoin="round"/>
+<polygon points="1007.9,352.5 1051.2,377.5 1012.3,400 969,375" fill="url(#tf)" stroke="#93a8af" stroke-width="1" stroke-linejoin="round"/>
+<polyline points="969,435 1012.3,460 1051.2,437.5" fill="none" stroke="#ca8a04" stroke-width="2" opacity=".95"/>
+<polyline points="964.6,272.5 1016.6,302.5" fill="none" stroke="#f6f8f9" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="964.6,272.5 1016.6,302.5" fill="none" stroke="#0d9488" stroke-opacity=".85" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="964.6,270.9 1016.6,300.9" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.6" stroke-linecap="round"/>
+<circle cx="964.6" cy="272.5" r="6" fill="#0d9488" stroke="#f6f8f9" stroke-width="2"/>
+<polyline points="1064.2,325 1111.9,352.5 1029.6,400" fill="none" stroke="#f6f8f9" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="1064.2,325 1111.9,352.5 1029.6,400" fill="none" stroke="#6d5ce7" stroke-opacity=".85" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="1064.2,323.4 1111.9,350.9 1029.6,398.4" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.6" stroke-linecap="round"/>
+<circle cx="1064.2" cy="325" r="6" fill="#6d5ce7" stroke="#f6f8f9" stroke-width="2"/>
+<polyline points="917,270 873.7,295" fill="none" stroke="#f6f8f9" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="917,270 873.7,295" fill="none" stroke="#0d9488" stroke-opacity=".85" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="917,268.4 873.7,293.4" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.6" stroke-linecap="round"/>
+<circle cx="917" cy="270" r="6" fill="#0d9488" stroke="#f6f8f9" stroke-width="2"/>
+</g>
+</g>
+<rect x=".5" y=".5" width="1279" height="399" rx="20" fill="none" stroke="#d5dfe2"/>
+<g transform="translate(56 34) scale(1.05)" fill="none" stroke-width="2.6"><rect x="11.5" y="11.5" width="41" height="41" rx="11" stroke="#6d5ce7"/><rect x="20.5" y="20.5" width="23" height="23" rx="6.5" stroke="#0b1316"/><rect x="28" y="28" width="8" height="8" rx="2.5" fill="#ca8a04" stroke="none"/></g>
+<text x="134" y="84" font-family="Inter,Helvetica,Arial,sans-serif" font-size="40" font-weight="700" fill="#0b1316">theAuth</text>
+<text x="64" y="186" font-family="Inter,Helvetica,Arial,sans-serif" font-size="72" font-weight="800" fill="#0b1316">Auth library</text>
+<text x="64" y="262" font-family="Inter,Helvetica,Arial,sans-serif" font-size="72" font-weight="800" fill="#0f766e">for TypeScript</text>
+<text x="66" y="322" font-family="Inter,Helvetica,Arial,sans-serif" font-size="32" font-weight="500" fill="#3f5057">Agent identity &#183; Delegation &#183; Audit</text>
+<text x="66" y="366" font-family="Inter,Helvetica,Arial,sans-serif" font-size="32" font-weight="500" fill="#3f5057">MCP OAuth 2.1 &#183; Passkeys &#183; SSO</text>
+</svg>

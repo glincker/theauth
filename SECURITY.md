@@ -2,18 +2,18 @@
 
 ## Supported Versions
 
-Packages in this repo are versioned independently and are mostly pre-1.0. Security fixes go to the latest release line of each package:
+Packages are versioned independently. Security fixes go to the latest release line of each package. [STABILITY.md](STABILITY.md) covers what happens across major versions. The lines below are what npm served on 2026-12-03:
 
-| Package | Supported line |
-| ------- | -------------- |
-| `@glinr/theauth` (core) | 0.7.x |
-| `@glinr/theauth-react` | 0.6.x |
-| `@glinr/theauth-client`, `-vue`, `-svelte`, `-expo`, `-electron` | 0.2.x |
+| Package | Supported line on npm |
+| ------- | --------------------- |
+| `@glinr/theauth` (core) | 1.2.x |
+| `@glinr/theauth-client`, `-mcp` | 1.1.x |
+| `@glinr/theauth-cli` | 1.2.x |
 | `@glinr/theauth-gateway` | 4.0.x |
-| `@glinr/theauth-cli` | 0.3.x |
-| `@glinr/theauth-dashboard` | 0.1.x |
-| `@glinr/theauth-ui`, `-ui-headless`, `-test-utils` | 0.1.x |
-| Older lines | No |
+| `@glinr/theauth-react` | 0.7.x |
+| `@glinr/theauth-expo` | 0.4.x |
+| `@glinr/theauth-vue`, `-svelte`, `-electron`, `-dashboard`, `-ui` | 0.3.x |
+| `@glinr/theauth-ui-headless`, `-test-utils` | 0.2.x |
 
 ## Reporting a Vulnerability
 

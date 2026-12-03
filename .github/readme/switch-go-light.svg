@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="112" height="44" viewBox="0 0 112 44" role="img" aria-label="theAuth Go library">
+<title>theAuth Go library</title>
+<rect x="1" y="1" width="110" height="42" rx="11" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+<g transform="translate(29 11) scale(.6875)" fill="none" opacity=".65"><rect x="1.5" y="1.5" width="29" height="29" rx="8" stroke="#1f2328" stroke-width="1.8"/><rect x="8" y="8" width="16" height="16" rx="4.5" stroke="#6d5ce7" stroke-width="1.8"/><rect x="13" y="13" width="6" height="6" rx="2" fill="#ca8a04"/></g>
+<text x="61" y="27.5" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="500" fill="#59636e">Go</text>
+</svg>
