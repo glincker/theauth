@@ -2,7 +2,7 @@ import type { TheAuthPlugin } from "../plugin/types.js";
 import type { OtpService } from "./otp.js";
 import type { OtpChannel } from "./otp-senders.js";
 import type { TotpConfig } from "./totp.js";
-import { createTotpModule } from "./totp.js";
+import { createTotpModule, enrolWithProof, TOTP_ALREADY_ENABLED } from "./totp.js";
 
 // Config
 
@@ -109,7 +109,8 @@ export function twoFactor(config?: TwoFactorConfig): TheAuthPlugin {
 
 			// POST /auth/2fa/enroll
 			// Generates a TOTP secret and QR code URI for the authenticated user.
-			// The user must call /auth/2fa/verify to activate 2FA after scanning.
+			// The user must call /auth/2fa/verify to activate 2FA after scanning. Replacing an
+			// enabled factor needs `code` in the body.
 			ctx.addEndpoint({
 				method: "POST",
 				path: "/auth/2fa/enroll",
@@ -123,8 +124,11 @@ export function twoFactor(config?: TwoFactorConfig): TheAuthPlugin {
 						return jsonResponse({ error: "Authentication required" }, 401);
 					}
 
+					const body = await parseBody(request);
+
 					try {
-						const setup = await module.setup(user.id);
+						const setup = await enrolWithProof(module, user.id, body.code);
+						if (!setup) return jsonResponse(TOTP_ALREADY_ENABLED, 403);
 						return jsonResponse(setup);
 					} catch (err) {
 						return jsonResponse(

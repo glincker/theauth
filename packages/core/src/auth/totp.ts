@@ -220,6 +220,28 @@ async function parseBody(request: Request): Promise<Record<string, unknown>> {
 	}
 }
 
+/** Answer when HTTP enrolment would replace an enabled second factor without proof. */
+export const TOTP_ALREADY_ENABLED = {
+	error: "Two-factor authentication is already enabled. Send a current code to replace it.",
+	code: "TOTP_ALREADY_ENABLED",
+} as const;
+
+/**
+ * Enrolment for HTTP callers. A session alone may not replace an enabled second factor, so that
+ * needs a current TOTP or unused backup code. Returns null when refused.
+ */
+export async function enrolWithProof(
+	totp: Pick<TotpModule, "isEnabled" | "verify" | "setup">,
+	userId: string,
+	code: unknown,
+): Promise<TotpSetup | null> {
+	if (await totp.isEnabled(userId)) {
+		if (typeof code !== "string" || !code) return null;
+		if (!(await totp.verify(userId, code)).valid) return null;
+	}
+	return totp.setup(userId);
+}
+
 // Module factory
 
 export function createTotpModule(
@@ -414,8 +436,11 @@ export function createTotpModule(
 		if (path === "/auth/2fa/setup") {
 			const userId = sessionUser;
 
+			const body = await parseBody(request);
+
 			try {
-				const result = await setup(userId);
+				const result = await enrolWithProof({ isEnabled, verify, setup }, userId, body.code);
+				if (!result) return jsonResponse(TOTP_ALREADY_ENABLED, 403);
 				return jsonResponse(result);
 			} catch (err) {
 				return jsonResponse({ error: err instanceof Error ? err.message : "Setup failed" }, 500);
