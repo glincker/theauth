@@ -10,6 +10,7 @@ import { decodeCbor } from "../src/auth/cbor.js";
 import { createPasskeyModule, PASSKEY_ERROR, PasskeyError } from "../src/auth/passkey.js";
 import { createTables } from "../src/db/migrations.js";
 import * as schema from "../src/db/schema.js";
+import { createSessionManager } from "../src/session/session.js";
 
 // Helpers
 
@@ -1127,6 +1128,16 @@ describe("error codes", () => {
 
 // handleRequest route dispatch tests
 
+async function signedIn(db: Awaited<ReturnType<typeof makeDb>>, userId: string) {
+	const sessions = createSessionManager(
+		{ secret: "test-session-secret-that-is-at-least-32-chars!!" },
+		db,
+	);
+	const mod = createPasskeyModule(makeConfig(), db, sessions);
+	const { token } = await sessions.create(userId);
+	return { mod, authorization: `Bearer ${token}` };
+}
+
 describe("handleRequest", () => {
 	it("returns null for unrelated routes", async () => {
 		const db = await makeDb();
@@ -1137,14 +1148,15 @@ describe("handleRequest", () => {
 		expect(result).toBeNull();
 	});
 
-	it("POST /auth/passkey/register/options returns 400 when userId missing", async () => {
+	it("POST /auth/passkey/register/options returns 400 when userName missing", async () => {
 		const db = await makeDb();
-		const mod = createPasskeyModule(makeConfig(), db);
+		await seedUser(db, "user-9");
+		const { mod, authorization } = await signedIn(db, "user-9");
 
 		const req = new Request("https://example.com/auth/passkey/register/options", {
 			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ userName: "Alice" }),
+			headers: { "Content-Type": "application/json", authorization },
+			body: JSON.stringify({}),
 		});
 
 		const res = await mod.handleRequest(req);
@@ -1154,12 +1166,13 @@ describe("handleRequest", () => {
 
 	it("POST /auth/passkey/register/options returns options for valid request", async () => {
 		const db = await makeDb();
-		const mod = createPasskeyModule(makeConfig(), db);
+		await seedUser(db, "user-9");
+		const { mod, authorization } = await signedIn(db, "user-9");
 
 		const req = new Request("https://example.com/auth/passkey/register/options", {
 			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ userId: "user-9", userName: "Alice" }),
+			headers: { "Content-Type": "application/json", authorization },
+			body: JSON.stringify({ userName: "Alice" }),
 		});
 
 		const res = await mod.handleRequest(req);
@@ -1190,7 +1203,7 @@ describe("handleRequest", () => {
 		expect(body.challenge).toBeTruthy();
 	});
 
-	it("GET /auth/passkey/credentials returns 400 when userId missing", async () => {
+	it("GET /auth/passkey/credentials returns 401 without a session", async () => {
 		const db = await makeDb();
 		const mod = createPasskeyModule(makeConfig(), db);
 
@@ -1200,14 +1213,13 @@ describe("handleRequest", () => {
 
 		const res = await mod.handleRequest(req);
 		expect(res).not.toBeNull();
-		expect(res?.status).toBe(400);
+		expect(res?.status).toBe(401);
 	});
 
 	it("GET /auth/passkey/credentials returns credential list", async () => {
 		const db = await makeDb();
-		const mod = createPasskeyModule(makeConfig(), db);
-
 		await seedUser(db, "user-10");
+		const { mod, authorization } = await signedIn(db, "user-10");
 		const now = new Date();
 		await db.insert(schema.passkeyCredentials).values({
 			id: "lc1",
@@ -1219,8 +1231,9 @@ describe("handleRequest", () => {
 			lastUsedAt: now,
 		});
 
-		const req = new Request("https://example.com/auth/passkey/credentials?userId=user-10", {
+		const req = new Request("https://example.com/auth/passkey/credentials", {
 			method: "GET",
+			headers: { authorization },
 		});
 
 		const res = await mod.handleRequest(req);
@@ -1234,9 +1247,8 @@ describe("handleRequest", () => {
 
 	it("DELETE /auth/passkey/credentials/:id removes a credential", async () => {
 		const db = await makeDb();
-		const mod = createPasskeyModule(makeConfig(), db);
-
 		await seedUser(db, "user-11");
+		const { mod, authorization } = await signedIn(db, "user-11");
 		const now = new Date();
 		await db.insert(schema.passkeyCredentials).values({
 			id: "del1",
@@ -1250,8 +1262,7 @@ describe("handleRequest", () => {
 
 		const req = new Request("https://example.com/auth/passkey/credentials/del-cred", {
 			method: "DELETE",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ userId: "user-11" }),
+			headers: { authorization },
 		});
 
 		const res = await mod.handleRequest(req);

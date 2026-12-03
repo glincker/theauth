@@ -227,7 +227,7 @@ export async function createTheAuth(config: TheAuthConfig) {
 
 	// Passkey — only created when the caller provides config.passkey.
 	const passkeyModule: PasskeyModule | null = config.passkey
-		? createPasskeyModule(config.passkey, db)
+		? createPasskeyModule(config.passkey, db, sessionManager ?? undefined)
 		: null;
 
 	// Org — only created when the caller provides config.org.

@@ -4,20 +4,27 @@
  */
 
 import { extractToken } from "../plugin/helpers.js";
-import type { SessionManager } from "../session/session.js";
+import type { Session, SessionManager } from "../session/session.js";
 
-/** The user id of the validated session, or null when there is no session manager, no token or an invalid one. */
-export async function sessionUserId(
+/** The validated session, or null when there is no session manager, no token or an invalid one. */
+export async function requestSession(
 	request: Request,
 	sessionManager: SessionManager | null | undefined,
-): Promise<string | null> {
+): Promise<Session | null> {
 	if (!sessionManager) return null;
 	const token = extractToken(request, sessionManager.cookieName);
 	if (!token) return null;
 	try {
-		const session = await sessionManager.validate(token);
-		return session?.userId ?? null;
+		return await sessionManager.validate(token);
 	} catch {
 		return null;
 	}
+}
+
+/** The user id of the validated session, or null. */
+export async function sessionUserId(
+	request: Request,
+	sessionManager: SessionManager | null | undefined,
+): Promise<string | null> {
+	return (await requestSession(request, sessionManager))?.userId ?? null;
 }

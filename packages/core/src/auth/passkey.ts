@@ -28,7 +28,9 @@ import {
 import { claimCount } from "../db/claim.js";
 import type { Database } from "../db/database.js";
 import { passkeyChallenges, passkeyCredentials } from "../db/schema.js";
+import type { SessionManager } from "../session/session.js";
 import { decodeCbor } from "./cbor.js";
+import { sessionUserId } from "./request-session.js";
 
 // Error codes
 
@@ -530,7 +532,11 @@ function isOriginAllowed(origin: string, allowed: string | string[]): boolean {
 
 // Module factory
 
-export function createPasskeyModule(config: PasskeyConfig, db: Database): PasskeyModule {
+export function createPasskeyModule(
+	config: PasskeyConfig,
+	db: Database,
+	sessionManager?: SessionManager,
+): PasskeyModule {
 	const timeout = Math.min(
 		config.challengeTimeout ?? DEFAULT_CHALLENGE_TIMEOUT,
 		MAX_CHALLENGE_TIMEOUT,
@@ -1034,6 +1040,9 @@ export function createPasskeyModule(config: PasskeyConfig, db: Database): Passke
 
 	// handleRequest
 
+	// Register, list and delete act on the signed-in user only. A caller supplied userId is ignored.
+	const authRequired = () => jsonResponse({ error: "Authentication required" }, 401);
+
 	async function handleRequest(request: Request): Promise<Response | null> {
 		const url = new URL(request.url);
 		const method = request.method.toUpperCase();
@@ -1047,12 +1056,11 @@ export function createPasskeyModule(config: PasskeyConfig, db: Database): Passke
 			segments[2] === "register" &&
 			segments[3] === "options"
 		) {
+			const userId = await sessionUserId(request, sessionManager);
+			if (!userId) return authRequired();
 			const body = await parseBody(request);
-			const userId = typeof body.userId === "string" ? body.userId : null;
 			const userName = typeof body.userName === "string" ? body.userName : null;
-			if (!userId || !userName) {
-				return jsonResponse({ error: "userId and userName required" }, 400);
-			}
+			if (!userName) return jsonResponse({ error: "userName required" }, 400);
 			try {
 				const options = await getRegistrationOptions(userId, userName);
 				return jsonResponse(options);
@@ -1071,9 +1079,9 @@ export function createPasskeyModule(config: PasskeyConfig, db: Database): Passke
 			segments[2] === "register" &&
 			segments[3] === "verify"
 		) {
+			const userId = await sessionUserId(request, sessionManager);
+			if (!userId) return authRequired();
 			const body = await parseBody(request);
-			const userId = typeof body.userId === "string" ? body.userId : null;
-			if (!userId) return jsonResponse({ error: "userId required" }, 400);
 
 			const resp = body.response as Parameters<PasskeyModule["verifyRegistration"]>[1] | undefined;
 			if (!resp) return jsonResponse({ error: "response required" }, 400);
@@ -1139,8 +1147,8 @@ export function createPasskeyModule(config: PasskeyConfig, db: Database): Passke
 			segments[1] === "passkey" &&
 			segments[2] === "credentials"
 		) {
-			const userId = url.searchParams.get("userId");
-			if (!userId) return jsonResponse({ error: "userId query param required" }, 400);
+			const userId = await sessionUserId(request, sessionManager);
+			if (!userId) return authRequired();
 
 			try {
 				const creds = await listCredentials(userId);
@@ -1161,9 +1169,8 @@ export function createPasskeyModule(config: PasskeyConfig, db: Database): Passke
 			const credentialId = segments[3];
 			if (!credentialId) return jsonResponse({ error: "Credential ID required" }, 400);
 
-			const body = await parseBody(request);
-			const userId = typeof body.userId === "string" ? body.userId : null;
-			if (!userId) return jsonResponse({ error: "userId required" }, 400);
+			const userId = await sessionUserId(request, sessionManager);
+			if (!userId) return authRequired();
 
 			try {
 				await removeCredential(credentialId, userId);
