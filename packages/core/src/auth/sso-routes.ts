@@ -1,9 +1,49 @@
-/** HTTP route dispatcher for the SSO endpoints. */
+/** HTTP route dispatchers for the SSO endpoints. */
 
-import type { SsoModule } from "./sso-types.js";
+import type { TheAuthLogger } from "../observability/types.js";
+import type { SsoConfig, SsoModule } from "./sso-types.js";
 import { SSO_ERROR, SsoError } from "./sso-types.js";
 
-export function createSsoRouteHandler(
+function json(data: unknown, status = 200): Response {
+	return new Response(JSON.stringify(data), {
+		status,
+		headers: { "Content-Type": "application/json" },
+	});
+}
+
+export interface SsoRouteOptions {
+	authorizeConnectionRoutes?: SsoConfig["authorizeConnectionRoutes"];
+	logger?: Pick<TheAuthLogger, "warn">;
+}
+
+/** Returns a check that resolves to a 403 response when the caller may not manage connections. */
+function createConnectionGuard(options: SsoRouteOptions) {
+	const { authorizeConnectionRoutes: authorize, logger } = options;
+	let warnedOpen = false;
+
+	return async function refusal(request: Request): Promise<Response | null> {
+		if (!authorize) {
+			if (!warnedOpen) {
+				warnedOpen = true;
+				logger?.warn(
+					"SSO connection routes are open to any caller. Set sso.authorizeConnectionRoutes, or mount sso.handleLoginRequest.",
+				);
+			}
+			return null;
+		}
+		try {
+			// Cloned so an authorizer that reads the body leaves it readable for the route.
+			if ((await authorize(request.clone())) === true) return null;
+		} catch (err) {
+			logger?.warn("sso.authorizeConnectionRoutes threw, refusing the request", {
+				error: err instanceof Error ? err.message : String(err),
+			});
+		}
+		return json({ error: "Forbidden", code: SSO_ERROR.CONNECTION_ROUTE_FORBIDDEN }, 403);
+	};
+}
+
+export function createSsoRouteHandlers(
 	ctx: Pick<
 		SsoModule,
 		| "createConnection"
@@ -14,7 +54,8 @@ export function createSsoRouteHandler(
 		| "getOidcAuthUrl"
 		| "handleOidcCallback"
 	>,
-): SsoModule["handleRequest"] {
+	options: SsoRouteOptions = {},
+): Pick<SsoModule, "handleRequest" | "handleLoginRequest"> {
 	const {
 		createConnection,
 		listConnections,
@@ -25,18 +66,15 @@ export function createSsoRouteHandler(
 		handleOidcCallback,
 	} = ctx;
 
-	async function handleRequest(request: Request): Promise<Response | null> {
-		const url = new URL(request.url);
-		const { pathname } = url;
+	const refusal = createConnectionGuard(options);
+
+	async function handleConnectionRequest(request: Request): Promise<Response | null> {
+		const { pathname } = new URL(request.url);
 		const { method } = request;
 
-		const json = (data: unknown, status = 200) =>
-			new Response(JSON.stringify(data), {
-				status,
-				headers: { "Content-Type": "application/json" },
-			});
-
 		if (method === "POST" && pathname === "/auth/sso/connections") {
+			const denied = await refusal(request);
+			if (denied) return denied;
 			let body: unknown;
 			try {
 				body = await request.json();
@@ -66,6 +104,8 @@ export function createSsoRouteHandler(
 
 		const listMatch = /^\/auth\/sso\/connections\/([^/]+)$/.exec(pathname);
 		if (method === "GET" && listMatch) {
+			const denied = await refusal(request);
+			if (denied) return denied;
 			const orgId = decodeURIComponent(listMatch[1] ?? "");
 			const conns = await listConnections(orgId);
 			return json(conns);
@@ -73,10 +113,20 @@ export function createSsoRouteHandler(
 
 		const deleteMatch = /^\/auth\/sso\/connections\/([^/]+)$/.exec(pathname);
 		if (method === "DELETE" && deleteMatch) {
+			const denied = await refusal(request);
+			if (denied) return denied;
 			const connId = decodeURIComponent(deleteMatch[1] ?? "");
 			await removeConnection(connId);
 			return json({ success: true });
 		}
+
+		return null;
+	}
+
+	async function handleLoginRequest(request: Request): Promise<Response | null> {
+		const url = new URL(request.url);
+		const { pathname } = url;
+		const { method } = request;
 
 		const samlInitMatch = /^\/auth\/sso\/saml\/([^/]+)$/.exec(pathname);
 		if (method === "GET" && samlInitMatch) {
@@ -157,5 +207,9 @@ export function createSsoRouteHandler(
 		return null;
 	}
 
-	return handleRequest;
+	async function handleRequest(request: Request): Promise<Response | null> {
+		return (await handleConnectionRequest(request)) ?? handleLoginRequest(request);
+	}
+
+	return { handleRequest, handleLoginRequest };
 }

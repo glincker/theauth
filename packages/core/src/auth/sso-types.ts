@@ -36,6 +36,7 @@ export const SSO_ERROR = {
 	OIDC_MISSING_EMAIL: "OIDC_MISSING_EMAIL",
 	STATE_EXPIRED: "SSO_STATE_EXPIRED",
 	RATE_LIMITED: "SSO_RATE_LIMITED",
+	CONNECTION_ROUTE_FORBIDDEN: "SSO_CONNECTION_ROUTE_FORBIDDEN",
 } as const;
 
 export interface SsoConfig {
@@ -55,6 +56,11 @@ export interface SsoConfig {
 	/** Rate limit window in seconds (default: 60) */
 	rateLimitWindowSeconds?: number;
 	onAuditEvent?: (event: SsoAuditEvent) => void;
+	/**
+	 * Gate for the connection create, list and delete routes of `handleRequest`. They answer 403 when it resolves false or throws.
+	 * Unset leaves them open to any caller. It receives a clone of the request, so reading the body is safe.
+	 */
+	authorizeConnectionRoutes?: (request: Request) => Promise<boolean>;
 }
 
 export interface SamlProvider {
@@ -157,7 +163,10 @@ export interface SsoModule {
 		code: string,
 		expectedNonce?: string,
 	) => Promise<{ user: { id: string; email: string; name?: string }; orgId: string }>;
+	/** Every SSO route, including connection management. See `SsoConfig.authorizeConnectionRoutes`. */
 	handleRequest: (request: Request) => Promise<Response | null>;
+	/** Only the SAML and OIDC login and callback routes. Returns null for connection routes. */
+	handleLoginRequest: (request: Request) => Promise<Response | null>;
 	generateState: () => Promise<string>;
 	validateState: (state: string) => Promise<boolean>;
 }

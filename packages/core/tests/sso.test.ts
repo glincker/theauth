@@ -1,6 +1,6 @@
 /** Tests for SSO module (SAML 2.0 + OIDC). */
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SsoAuditEvent, SsoModule, XmlNode } from "../src/auth/sso.js";
 import {
 	checkXxe,
@@ -20,6 +20,7 @@ import {
 import type { Database } from "../src/db/database.js";
 import { createDatabase } from "../src/db/database.js";
 import { createTables } from "../src/db/migrations.js";
+import { createTheAuth } from "../src/theauth.js";
 import { buildResponse, generateTestKeys, signResponse } from "./fixtures/saml/test-signer.js";
 
 async function createTestDb(): Promise<Database> {
@@ -1064,5 +1065,175 @@ describe("SsoModule.handleRequest", () => {
 		expect(res?.status).toBe(401);
 		const body = (await res?.json()) as Record<string, string>;
 		expect(body.code).toBe(SSO_ERROR.SAML_SIGNATURE_MISSING);
+	});
+});
+
+const CONNECTION_INPUT = {
+	orgId: "org_1",
+	providerId: "okta",
+	type: "saml",
+	domain: "acme.com",
+} as const;
+
+function connectionRequests(connectionId: string): Array<[string, () => Request]> {
+	const base = "http://localhost/auth/sso/connections";
+	return [
+		[
+			"create",
+			() =>
+				new Request(base, {
+					method: "POST",
+					body: JSON.stringify({ ...CONNECTION_INPUT, domain: "new.example.com" }),
+				}),
+		],
+		["list", () => new Request(`${base}/org_1`)],
+		["delete", () => new Request(`${base}/${connectionId}`, { method: "DELETE" })],
+	];
+}
+
+describe("SsoConfig.authorizeConnectionRoutes", () => {
+	let db: Database;
+	let connectionId: string;
+
+	beforeEach(async () => {
+		db = await createTestDb();
+		const seed = createSsoModule({ saml: [SAML_PROVIDER] }, db);
+		connectionId = (await seed.createConnection(CONNECTION_INPUT)).id;
+	});
+
+	const refusals: Array<[string, () => Promise<boolean>]> = [
+		["returns false", async () => false],
+		[
+			"throws",
+			async () => {
+				throw new Error("authz backend down");
+			},
+		],
+	];
+
+	for (const [label, authorizeConnectionRoutes] of refusals) {
+		it(`refuses create, list and delete when it ${label}`, async () => {
+			const mod = createSsoModule({ saml: [SAML_PROVIDER], authorizeConnectionRoutes }, db);
+			for (const [name, build] of connectionRequests(connectionId)) {
+				const res = await mod.handleRequest(build());
+				expect(res?.status, name).toBe(403);
+				const body = (await res?.json()) as Record<string, string>;
+				expect(body.code, name).toBe(SSO_ERROR.CONNECTION_ROUTE_FORBIDDEN);
+				expect(JSON.stringify(body), name).not.toContain("authz backend down");
+			}
+			const remaining = await mod.listConnections("org_1");
+			expect(remaining.map((c) => c.id)).toEqual([connectionId]);
+		});
+	}
+
+	it("serves all three routes when it returns true", async () => {
+		const authorize = vi.fn(async (_request: Request) => true);
+		const mod = createSsoModule(
+			{ saml: [SAML_PROVIDER], authorizeConnectionRoutes: authorize },
+			db,
+		);
+		const statuses: Array<number | undefined> = [];
+		for (const [, build] of connectionRequests(connectionId)) {
+			statuses.push((await mod.handleRequest(build()))?.status);
+		}
+		expect(statuses).toEqual([201, 200, 200]);
+		expect(authorize).toHaveBeenCalledTimes(3);
+	});
+
+	it("lets the authorizer read the body without consuming it", async () => {
+		const mod = createSsoModule(
+			{
+				saml: [SAML_PROVIDER],
+				authorizeConnectionRoutes: async (request) => {
+					const body = (await request.json()) as { orgId?: string };
+					return body.orgId === "org_1";
+				},
+			},
+			db,
+		);
+		const res = await mod.handleRequest(
+			new Request("http://localhost/auth/sso/connections", {
+				method: "POST",
+				body: JSON.stringify({ ...CONNECTION_INPUT, domain: "new.example.com" }),
+			}),
+		);
+		expect(res?.status).toBe(201);
+	});
+
+	it("is not consulted for login routes or unmatched paths", async () => {
+		const authorize = vi.fn(async (_request: Request) => false);
+		const mod = createSsoModule(
+			{ saml: [SAML_PROVIDER], authorizeConnectionRoutes: authorize },
+			db,
+		);
+		const login = await mod.handleRequest(
+			new Request(`http://localhost/auth/sso/saml/${connectionId}`),
+		);
+		expect(login?.status).toBe(302);
+		expect(await mod.handleRequest(new Request("http://localhost/other"))).toBeNull();
+		expect(authorize).not.toHaveBeenCalled();
+	});
+
+	it("keeps the routes open without it and warns once", async () => {
+		const warn = vi.fn();
+		const mod = createSsoModule({ saml: [SAML_PROVIDER] }, db, { logger: { warn } });
+		await mod.handleRequest(new Request(`http://localhost/auth/sso/saml/${connectionId}`));
+		expect(warn).not.toHaveBeenCalled();
+		const statuses: Array<number | undefined> = [];
+		for (const [, build] of connectionRequests(connectionId)) {
+			statuses.push((await mod.handleRequest(build()))?.status);
+		}
+		expect(statuses).toEqual([201, 200, 200]);
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(warn.mock.calls[0]?.[0]).toContain("authorizeConnectionRoutes");
+	});
+
+	it("warns through the logger passed to createTheAuth", async () => {
+		const warn = vi.fn();
+		const theauth = await createTheAuth({
+			database: { provider: "sqlite", url: ":memory:" },
+			logger: { debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() },
+			sso: { saml: [SAML_PROVIDER] },
+		});
+		await theauth.sso?.handleRequest(new Request("http://localhost/auth/sso/connections/org_1"));
+		const messages = warn.mock.calls.map((call) => String(call[0]));
+		expect(messages.filter((m) => m.includes("authorizeConnectionRoutes"))).toHaveLength(1);
+	});
+});
+
+describe("SsoModule.handleLoginRequest", () => {
+	let db: Database;
+	let mod: SsoModule;
+	let connectionId: string;
+
+	beforeEach(async () => {
+		db = await createTestDb();
+		mod = createSsoModule({ saml: [SAML_PROVIDER], oidc: [OIDC_PROVIDER] }, db);
+		connectionId = (await mod.createConnection(CONNECTION_INPUT)).id;
+	});
+
+	it("returns null for create, list and delete and changes nothing", async () => {
+		for (const [name, build] of connectionRequests(connectionId)) {
+			expect(await mod.handleLoginRequest(build()), name).toBeNull();
+		}
+		expect(await mod.listConnections("org_1")).toHaveLength(1);
+	});
+
+	it("serves the SAML login and ACS routes", async () => {
+		const base = `http://localhost/auth/sso/saml/${connectionId}`;
+		const login = await mod.handleLoginRequest(new Request(base));
+		expect(login?.status).toBe(302);
+		const acs = await mod.handleLoginRequest(
+			new Request(`${base}/acs`, { method: "POST", body: new FormData() }),
+		);
+		expect(acs?.status).toBe(400);
+	});
+
+	it("serves the OIDC login and callback routes", async () => {
+		const base = "http://localhost/auth/sso/oidc/sso_missing";
+		const login = await mod.handleLoginRequest(new Request(base));
+		expect(login?.status).toBe(400);
+		const callback = await mod.handleLoginRequest(new Request(`${base}/callback`));
+		expect(callback?.status).toBe(400);
 	});
 });

@@ -22,11 +22,12 @@ import { and, eq } from "drizzle-orm";
 import { generateId, sha256Raw, toHex } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
 import { ssoConnections } from "../db/schema.js";
+import type { TheAuthLogger } from "../observability/types.js";
 import { memoryStorage } from "../storage/memory.js";
 import { createSamlStateStore } from "./saml-request-store.js";
 import { createOidcFlow } from "./sso-oidc.js";
 import { RateLimiter } from "./sso-rate-limit.js";
-import { createSsoRouteHandler } from "./sso-routes.js";
+import { createSsoRouteHandlers } from "./sso-routes.js";
 import { assertSamlProviderConfig, buildSamlAuthnRequest, parseSamlResponse } from "./sso-saml.js";
 import { encodeState, validateStateToken } from "./sso-state.js";
 import type {
@@ -41,7 +42,11 @@ import type {
 } from "./sso-types.js";
 import { rowToConnection, SSO_ERROR, SsoError } from "./sso-types.js";
 
-export function createSsoModule(config: SsoConfig, db: Database): SsoModule {
+export function createSsoModule(
+	config: SsoConfig,
+	db: Database,
+	deps?: { logger?: Pick<TheAuthLogger, "warn"> },
+): SsoModule {
 	const samlProviders = new Map<string, SamlProvider>((config.saml ?? []).map((p) => [p.id, p]));
 	const oidcProviders = new Map<string, OidcProvider>((config.oidc ?? []).map((p) => [p.id, p]));
 	const stateTtlSeconds = config.stateTtlSeconds ?? 300;
@@ -262,15 +267,18 @@ export function createSsoModule(config: SsoConfig, db: Database): SsoModule {
 		rateLimiter,
 		emitAudit,
 	});
-	const handleRequest = createSsoRouteHandler({
-		createConnection,
-		listConnections,
-		removeConnection,
-		getSamlAuthUrl,
-		handleSamlResponse,
-		getOidcAuthUrl,
-		handleOidcCallback,
-	});
+	const { handleRequest, handleLoginRequest } = createSsoRouteHandlers(
+		{
+			createConnection,
+			listConnections,
+			removeConnection,
+			getSamlAuthUrl,
+			handleSamlResponse,
+			getOidcAuthUrl,
+			handleOidcCallback,
+		},
+		{ authorizeConnectionRoutes: config.authorizeConnectionRoutes, logger: deps?.logger },
+	);
 
 	return {
 		createConnection,
@@ -282,6 +290,7 @@ export function createSsoModule(config: SsoConfig, db: Database): SsoModule {
 		getOidcAuthUrl,
 		handleOidcCallback,
 		handleRequest,
+		handleLoginRequest,
 		generateState,
 		validateState,
 	};
