@@ -388,7 +388,7 @@ func TestDecisionCodesMatchOpenAPI(t *testing.T) {
 		theauth.DecisionConfirmationRequired, theauth.DecisionConfirmationFailed, theauth.DecisionDeviceNotFound,
 		theauth.DecisionDeviceSuspended, theauth.DecisionDeviceRevoked, theauth.DecisionDeviceExpired, theauth.DecisionOwnerMismatch,
 		theauth.DecisionHookDenied, theauth.DecisionHookTimeout, theauth.DecisionHookError, theauth.DecisionTaintViolation,
-		theauth.DecisionRiskEscalation, theauth.DecisionPolicyIndeterminate,
+		theauth.DecisionRiskEscalation, theauth.DecisionPolicyIndeterminate, theauth.DecisionAttestationRequired,
 	} {
 		have[string(c)] = true
 	}
