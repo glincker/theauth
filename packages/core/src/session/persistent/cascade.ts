@@ -4,6 +4,7 @@
  */
 
 import type { Database } from "../../db/database.js";
+import type { TheAuthLogger } from "../../observability/types.js";
 
 export interface EndDevicesOptions {
 	/** End only the remember families and leave the live sessions alone. */
@@ -18,10 +19,10 @@ type DeviceEnder = (
 	options?: EndDevicesOptions,
 ) => Promise<unknown>;
 
-const enders = new WeakMap<object, DeviceEnder>();
+const enders = new WeakMap<object, { end: DeviceEnder; logger: TheAuthLogger }>();
 
-export function registerDeviceCascade(db: Database, ender: DeviceEnder): void {
-	enders.set(db, ender);
+export function registerDeviceCascade(db: Database, end: DeviceEnder, logger: TheAuthLogger): void {
+	enders.set(db, { end, logger });
 }
 
 export async function endRememberedDevices(
@@ -30,5 +31,27 @@ export async function endRememberedDevices(
 	reason: string,
 	options?: EndDevicesOptions,
 ): Promise<void> {
-	await enders.get(db)?.(userId, reason, options);
+	await enders.get(db)?.end(userId, reason, options);
+}
+
+/**
+ * For paths with more revocations to run: a failure is logged and returned instead of thrown.
+ * Refresh stays closed, since it cannot read the broken table and re-checks the ban afterwards.
+ */
+export async function tryEndRememberedDevices(
+	db: Database,
+	userId: string,
+	reason: string,
+): Promise<{ error: unknown } | null> {
+	try {
+		await endRememberedDevices(db, userId, reason);
+		return null;
+	} catch (error) {
+		enders.get(db)?.logger.warn("theauth: could not end remembered devices", {
+			userId,
+			reason,
+			error: error instanceof Error ? error.message : String(error),
+		});
+		return { error };
+	}
 }

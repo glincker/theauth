@@ -1,8 +1,8 @@
 /** Regression tests for persistent session edge cases. */
 
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { sessionFamilies } from "../src/db/schema.js";
+import { agents, sessionFamilies } from "../src/db/schema.js";
 import type { World } from "./persistent/world.js";
 import {
 	call,
@@ -10,6 +10,7 @@ import {
 	createWorld,
 	passwordSignIn,
 	REMEMBER_COOKIE,
+	SCIM_TOKEN,
 	SESSION_COOKIE,
 } from "./persistent/world.js";
 
@@ -49,5 +50,51 @@ describe("refresh beside another live session", () => {
 		expect([result.status, result.code]).toEqual([401, "remember_invalid"]);
 		expect(result.cleared).toContain(REMEMBER_COOKIE);
 		expect(result.cleared).not.toContain(SESSION_COOKIE);
+	});
+});
+
+describe("revocation paths when the families table fails", () => {
+	const patch = {
+		schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+		Operations: [{ op: "replace", path: "active", value: false }],
+	};
+	const put = {
+		schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
+		userName: "alice@ps.example.com",
+		active: false,
+	};
+	const scim = (method: string, body?: unknown) => async (world: World, id: string) => {
+		const reply = await call(world, method, `/scim/v2/Users/${id}`, {
+			body,
+			headers: { authorization: `Bearer ${SCIM_TOKEN}` },
+		});
+		expect(reply.status).toBeLessThan(300);
+	};
+
+	it.each([
+		["ban", async (w: World, id: string) => await w.instance().auth.admin?.banUser(id)],
+		["scim put", scim("PUT", put)],
+		["scim patch", scim("PATCH", patch)],
+		["scim delete", scim("DELETE")],
+	])("still revokes owned agents on %s", async (_name, run) => {
+		const { world, alice, reply } = await signedIn();
+		await world
+			.instance()
+			.auth.agent.create({ ownerId: alice.id, name: "bot", type: "autonomous", permissions: [] });
+		await world.db.run(sql`ALTER TABLE theauth_session_families RENAME TO families_gone`);
+		await run(world, alice.id);
+		const owned = await world.db.select().from(agents);
+		expect(owned.filter((a) => a.status !== "revoked")).toHaveLength(0);
+		const refused = await refresh(world, { [REMEMBER_COOKIE]: reply.cookies[REMEMBER_COOKIE] });
+		expect(refused.status).not.toBe(200);
+	});
+
+	it("keeps a user banned when their devices cannot be ended on unban", async () => {
+		const { world, alice } = await signedIn();
+		const admin = world.instance().auth.admin;
+		await admin?.banUser(alice.id);
+		await world.db.run(sql`ALTER TABLE theauth_session_families RENAME TO families_gone`);
+		await expect(admin?.unbanUser(alice.id)).rejects.toThrow();
+		expect((await passwordSignIn(world, alice)).status).not.toBe(200);
 	});
 });

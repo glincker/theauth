@@ -2,7 +2,7 @@ import { eq, or } from "drizzle-orm";
 import { sessions, users } from "../db/schema.js";
 import { createDatabaseHookRunner } from "../hooks/database-hooks.js";
 import { withUserUpdate } from "../hooks/user-update-hooks.js";
-import { endRememberedDevices } from "../session/persistent/cascade.js";
+import { endRememberedDevices, tryEndRememberedDevices } from "../session/persistent/cascade.js";
 import {
 	generateId,
 	getBaseUrl,
@@ -207,6 +207,11 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 			metadata["scim:enterprise"] = enterpriseExt;
 		}
 
+		// Reactivation must not revive a device the deactivation failed to end.
+		if (existing.banned === 1 && active) {
+			await endRememberedDevices(db, userId, "scim_deprovision", { keepSessions: true });
+		}
+
 		const now = new Date();
 		await withUserUpdate(
 			databaseHooks,
@@ -229,7 +234,7 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 		// A deactivated user must not keep a live session.
 		if (!active) {
 			await db.delete(sessions).where(eq(sessions.userId, userId));
-			await endRememberedDevices(db, userId, "scim_deprovision");
+			await tryEndRememberedDevices(db, userId, "scim_deprovision");
 			await revokeUserMcpAccess(db, revocations, userId, "scim.deactivate");
 		}
 
@@ -337,6 +342,10 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 			updatedMeta["scim:enterprise"] = enterpriseExt;
 		}
 
+		if (current.banned === 1 && banned === 0) {
+			await endRememberedDevices(db, userId, "scim_deprovision", { keepSessions: true });
+		}
+
 		const now = new Date();
 		await withUserUpdate(
 			databaseHooks,
@@ -353,8 +362,10 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 		// SCIM active=false ends sessions even when autoDeactivateUsers leaves the ban flag off.
 		if (scimActive === false || banned === 1) {
 			await db.delete(sessions).where(eq(sessions.userId, userId));
-			await endRememberedDevices(db, userId, "scim_deprovision");
+			const devices = await tryEndRememberedDevices(db, userId, "scim_deprovision");
 			await revokeUserMcpAccess(db, revocations, userId, "scim.deactivate");
+			// No ban flag would hold the refresh back later, so the IdP has to retry.
+			if (devices && banned !== 1) throw devices.error;
 		}
 
 		const updatedRows = (await db
@@ -378,7 +389,7 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 		if (!row) return scimError("User not found", 404, "noTarget");
 
 		await db.delete(sessions).where(eq(sessions.userId, userId));
-		await endRememberedDevices(db, userId, "scim_deprovision");
+		await tryEndRememberedDevices(db, userId, "scim_deprovision");
 		await revokeUserMcpAccess(db, revocations, userId, "scim.deprovision");
 		if (autoDeactivateUsers) {
 			const now = new Date();
