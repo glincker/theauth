@@ -99,7 +99,7 @@ const theauth = await createTheAuth({
 | DELETE | `/auth/api-keys/:id` | Revoke one of the user's keys, returns `{ revoked: true }` |
 | POST | `/auth/api-keys/:id/rotate` | Rotate one of the user's keys |
 
-The module's own `theauth.apiKeys.handleRequest` serves similar paths but takes `userId` from the request body or path and does no authentication. Do not expose it directly to clients.
+The module's own `theauth.apiKeys.handleRequest` serves similar paths for the signed-in user. It answers 401 without a session, and creates, lists, rotates and revokes only that user's keys.
 
 ## Related
 

@@ -43,7 +43,7 @@ const theauth = await createTheAuth({
 
 All plugin endpoints require an authenticated request, resolved from either a configured `auth.adapter` or an `auth.session` token (`Authorization: Bearer` header or the `theauth_session` cookie). `twoFactor()` works with any primary auth method.
 
-Instead of the plugin you can pass the same options as a top-level `totp` key to `createTheAuth`. That exposes `theauth.totp` (`setup`, `enable`, `verify`, `disable`, `isEnabled`, `regenerateBackupCodes`, `handleRequest`), which is `null` when the key is absent. The module's own `handleRequest` serves `POST /auth/2fa/setup`, `/enable`, `/verify`, `/disable` and `/backup-codes` with a `userId` in the body and no session check, so call the methods from server code rather than exposing that handler to browsers.
+Instead of the plugin you can pass the same options as a top-level `totp` key to `createTheAuth`. That exposes `theauth.totp` (`setup`, `enable`, `verify`, `disable`, `isEnabled`, `regenerateBackupCodes`, `handleRequest`), which is `null` when the key is absent. The module's own `handleRequest` serves `POST /auth/2fa/setup`, `/enable`, `/verify`, `/disable` and `/backup-codes` for the signed-in user and answers 401 without a session. Replacing an enabled factor through `/setup` needs a current `code`.
 
 </Step>
 
@@ -70,7 +70,7 @@ const res = await fetch('/api/theauth/auth/2fa/enroll', {
 const { secret, uri, backupCodes } = await res.json(); // [!code highlight]
 ```
 
-Render `uri` (an `otpauth://` URL) as a QR code in your UI with a QR library of your choice. The user scans it with their authenticator app, or enters `secret` manually. Show `backupCodes` once at this point. Only hashes are stored, so they cannot be retrieved again. Calling enroll again replaces the secret and backup codes and turns 2FA off until the new secret is confirmed.
+Render `uri` (an `otpauth://` URL) as a QR code in your UI with a QR library of your choice. The user scans it with their authenticator app, or enters `secret` manually. Show `backupCodes` once at this point. Only hashes are stored, so they cannot be retrieved again. Calling enroll again replaces the secret and backup codes and turns 2FA off until the new secret is confirmed. When 2FA is already on, send a current TOTP code or an unused backup code as `code`, or the answer is 403 `TOTP_ALREADY_ENABLED`.
 
 </Step>
 

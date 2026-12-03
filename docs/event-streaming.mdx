@@ -209,7 +209,7 @@ When the token is missing or `validateToken` returns `null`, the stream sends a 
 ```
 
 <Warning>
-  If you set `requireAuth: true` but do not provide `validateToken`, any non-empty token is accepted. Always supply `validateToken` in production.
+  With `requireAuth` on (the default) and no `validateToken`, every connection is refused.
 </Warning>
 
 To disable auth for local development or internal-only deployments:
@@ -244,7 +244,7 @@ interface EventStreamConfig {
   requireAuth?: boolean;
 
   // Validate the token and return a subscriber ID (userId or agentId), or null.
-  // If omitted while requireAuth is true, any non-empty token is accepted.
+  // If omitted while requireAuth is true, every connection is refused.
   validateToken?: (token: string) => Promise<string | null>;
 }
 ```

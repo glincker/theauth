@@ -122,7 +122,7 @@ OIDC discovery is fetched automatically from `issuer/.well-known/openid-configur
 
 ## Endpoints
 
-Served by `theauth.sso.handleRequest(request)`. The handler does no authentication of its own, so put your own admin check in front of the connection routes.
+Served by `theauth.sso.handleRequest(request)`. The login and callback routes are public. The `/auth/sso/connections` routes need the session of an `adminUserIds` member, or approval from `sso.authorizeManagement({ userId, orgId })`. A connection claims an email domain, so check domain ownership before letting organization admins create one.
 
 | Method | Path | Description |
 |--------|------|-------------|
