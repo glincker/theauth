@@ -13,6 +13,7 @@
 
 import { buildSetCookie, json, parseBody } from "../plugin/helpers.js";
 import type { PluginContext, TheAuthPlugin } from "../plugin/types.js";
+import { secureCookieFor } from "../session/cookie.js";
 import type { Session } from "../session/session.js";
 import type { SignInGate, SignInGateDecision, TrustedDeviceCookie } from "./sign-in-gate.js";
 import { SignInGateError, signInGateResponse } from "./sign-in-gate.js";
@@ -32,10 +33,10 @@ export function signInGatePlugin(): TheAuthPlugin {
 			const sessionManager = ctx.sessionManager;
 			if (!gate || !sessionManager) return undefined;
 
-			const secure = (ctx.config.baseUrl ?? "").startsWith("https://");
 			const sessionCookie = ctx.config.auth?.session?.cookieName ?? DEFAULT_SESSION_COOKIE;
 
 			async function issueSession(
+				request: Request,
 				userId: string,
 				extra: { twoFactor: boolean },
 				deviceCookie?: TrustedDeviceCookie,
@@ -53,6 +54,7 @@ export function signInGatePlugin(): TheAuthPlugin {
 					0,
 					Math.floor((created.session.expiresAt.getTime() - Date.now()) / 1000),
 				);
+				const secure = secureCookieFor(ctx.config.baseUrl, request, ctx.config.trustedProxy);
 				const headers = new Headers({ "Content-Type": "application/json" });
 				headers.append(
 					"Set-Cookie",
@@ -104,7 +106,12 @@ export function signInGatePlugin(): TheAuthPlugin {
 						const status = result.reason === "too_many_attempts" ? 429 : 401;
 						return json({ error: { code: result.reason.toUpperCase() } }, status);
 					}
-					return issueSession(result.userId, { twoFactor: true }, result.trustedDeviceCookie);
+					return issueSession(
+						request,
+						result.userId,
+						{ twoFactor: true },
+						result.trustedDeviceCookie,
+					);
 				},
 			});
 
@@ -132,7 +139,7 @@ export function signInGatePlugin(): TheAuthPlugin {
 						);
 					}
 					if (result.next.action === "allow") {
-						return issueSession(result.userId, { twoFactor: false });
+						return issueSession(request, result.userId, { twoFactor: false });
 					}
 					return decisionResponse(result.next);
 				},

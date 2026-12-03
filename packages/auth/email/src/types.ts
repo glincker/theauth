@@ -31,21 +31,50 @@ export interface EmailSessionLimit {
 	onLimit?: "evict-oldest" | "reject";
 }
 
+export interface EmailReplacementSession {
+	token: string;
+	expiresAt: Date;
+}
+
+/** Structural view of the core session manager (`ctx.sessionManager`). */
+export interface EmailSessionManager {
+	readonly cookieName?: string;
+	validate(token: string): Promise<{
+		userId: string;
+		expiresAt: Date;
+		metadata?: Record<string, unknown>;
+	} | null>;
+	create(
+		userId: string,
+		metadata?: Record<string, unknown>,
+		options?: { notAfter?: Date },
+	): Promise<{ token: string; session: { id: string; expiresAt: Date } }>;
+	revoke(sessionId: string): Promise<void>;
+	revokeAll(userId: string): Promise<void>;
+}
+
 export interface EmailAuthConfig {
+	/**
+	 * Revoke all of the user's sessions on a password change, including a forced one. A caller who
+	 * presented a session gets a replacement. Default: true.
+	 */
+	revokeSessionsOnPasswordChange?: boolean;
+	/**
+	 * The core session manager, so core sessions can be recognised, replaced and revoked with
+	 * their fan-out. The plugin fills this from `ctx.sessionManager`.
+	 */
+	sessionManager?: EmailSessionManager;
 	/**
 	 * Sign-in gate (forced password change, 2FA policy). The plugin fills this
 	 * from `ctx.signInGate`; pass it explicitly when using `createEmailAuth`.
 	 */
 	signInGate?: EmailSignInGate;
-	/** Concurrent session limit applied to sessions this module creates. */
 	sessionLimit?: EmailSessionLimit;
 	/** Send verification email. You provide the transport. */
 	sendVerificationEmail: (email: string, token: string, url: string) => Promise<void>;
-	/** Send password reset email. */
 	sendResetEmail: (email: string, token: string, url: string) => Promise<void>;
 	/** Base URL for verification/reset links (e.g., "https://app.example.com") */
 	appUrl: string;
-	/** Password requirements */
 	password?: {
 		minLength?: number; // default: 8
 		maxLength?: number; // default: 128
@@ -90,34 +119,25 @@ export interface SignInInput {
 }
 
 export interface EmailAuthModule {
-	/** Register a new user */
 	signUp: (input: SignUpInput) => Promise<{ user: EmailUser; token: string }>;
-	/** Sign in with email and password */
 	signIn: (
 		input: SignInInput,
 		context?: { request?: Request },
 	) => Promise<{ user: EmailUser; session: { token: string; expiresAt: Date } }>;
-	/** Verify email with token */
 	verifyEmail: (token: string) => Promise<{ verified: boolean }>;
-	/** Request password reset */
 	requestReset: (email: string) => Promise<void>;
-	/** Reset password with token */
 	resetPassword: (token: string, newPassword: string) => Promise<{ success: boolean }>;
-	/** Change password (authenticated) */
 	changePassword: (
 		userId: string,
 		currentPassword: string,
 		newPassword: string,
-	) => Promise<{ success: boolean }>;
-	/** Get user by ID */
+		context?: { request?: Request },
+	) => Promise<{ success: boolean; session?: EmailReplacementSession | null }>;
 	getUser: (userId: string) => Promise<EmailUser | null>;
-	/** Get user by email */
 	getUserByEmail: (email: string) => Promise<EmailUser | null>;
-	/** Handle HTTP request (route to appropriate handler) */
 	handleRequest: (request: Request) => Promise<Response | null>;
 }
 
-/** Internal row type for theauth_email_accounts */
 export interface EmailAccountRow {
 	id: string;
 	userId: string;

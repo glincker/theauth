@@ -72,6 +72,8 @@ For a method other than `password`, the flag only blocks users who actually have
 
 The flag clears on a completed password change or reset. Any password change also revokes every trusted device of that user.
 
+A completed forced change also ends the user's earlier sessions (`username.revokeSessionsOnPasswordChange`, default `true`), and `POST /auth/sign-in/password-change` issues a new one. If sessions cannot be revoked, the change fails. If you register your own password changer, revoke sessions inside it.
+
 ## Where it applies
 
 | Path | Gated | How a challenge comes back |

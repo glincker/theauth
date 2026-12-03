@@ -1,5 +1,6 @@
 import { buildSetCookie } from "../plugin/helpers.js";
 import type { TheAuthPlugin } from "../plugin/types.js";
+import { secureCookieFor } from "../session/cookie.js";
 import type { PasskeyConfig } from "./passkey.js";
 import { createPasskeyModule } from "./passkey.js";
 import { SignInGateError, signInGateResponse } from "./sign-in-gate.js";
@@ -190,7 +191,7 @@ export function passkey(config: PasskeyConfig): TheAuthPlugin {
 											token,
 											maxAge,
 											"/",
-											(ctx.config.baseUrl ?? "").startsWith("https://"),
+											secureCookieFor(ctx.config.baseUrl, request, ctx.config.trustedProxy),
 										),
 									},
 								},

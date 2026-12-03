@@ -249,7 +249,10 @@ export async function createTheAuth(config: TheAuthConfig) {
 	// Username auth — only created when the caller provides config.username.
 	const usernameModule: UsernameAuthModule | null =
 		config.username && sessionManager
-			? createUsernameAuthModule(config.username, db, sessionManager, signInGate)
+			? createUsernameAuthModule(config.username, db, sessionManager, signInGate, {
+					baseUrl: config.baseUrl,
+					trustedProxy: config.trustedProxy,
+				})
 			: null;
 
 	// Password reset — only created when caller provides config.passwordReset + username + session.

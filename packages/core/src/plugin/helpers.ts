@@ -69,8 +69,9 @@ export function buildSetCookie(
 /**
  * Build a Set-Cookie header that clears a cookie.
  */
-export function buildClearCookie(name: string, path = "/"): string {
-	return `${name}=; HttpOnly; Secure; SameSite=Lax; Path=${path}; Max-Age=0`;
+export function buildClearCookie(name: string, path = "/", secure = true): string {
+	const flags = secure ? "HttpOnly; Secure" : "HttpOnly";
+	return `${name}=; ${flags}; SameSite=Lax; Path=${path}; Max-Age=0`;
 }
 
 /**

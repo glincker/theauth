@@ -319,6 +319,11 @@ export { createPasskeyModule } from "./passkey.js";
 export { passkey } from "./passkey-plugin.js";
 export type { PasskeyTwoFactorFactor, PasskeyTwoFactorOptions } from "./passkey-second-factor.js";
 export { createPasskeyTwoFactorFactor } from "./passkey-second-factor.js";
+export type {
+	PasswordChangeResult,
+	PasswordChangeSessionOptions,
+	ReplacementSession,
+} from "./password-change-sessions.js";
 // Password reset (forgot password + reset password flow)
 export type { PasswordResetConfig, PasswordResetModule } from "./password-reset.js";
 export { createPasswordResetModule } from "./password-reset.js";
@@ -426,7 +431,7 @@ export {
 } from "./trusted-device.js";
 export type { AuthAdapter, ResolvedUser } from "./types.js";
 // Username + password authentication
-export type { UsernameAuthConfig, UsernameAuthModule } from "./username.js";
+export type { UsernameAuthConfig, UsernameAuthDeps, UsernameAuthModule } from "./username.js";
 export { createUsernameAuthModule } from "./username.js";
 // Webhook system
 export type { WebhookConfig, WebhookEvent, WebhookModule } from "./webhooks.js";

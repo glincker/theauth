@@ -3,6 +3,7 @@ import { users } from "../../db/schema.js";
 import { buildClearCookie, buildSetCookie, getCookie } from "../../plugin/helpers.js";
 import type { PluginInitResult, TheAuthPlugin } from "../../plugin/types.js";
 import { createBaseUrlResolver } from "../../session/base-url.js";
+import { secureCookieFor } from "../../session/cookie.js";
 import { normalizeEmail } from "../normalize-email.js";
 import { createOneTimeTokenModule } from "../one-time-token.js";
 import { withRateLimit } from "../rate-limit-middleware.js";
@@ -95,6 +96,9 @@ export function oauth(config: OAuthPluginConfig): TheAuthPlugin {
 				? createMobileOAuth(config.mobile, createOneTimeTokenModule({}, ctx.db))
 				: null;
 
+			const secureFor = (request: Request): boolean =>
+				secureCookieFor(ctx.config.baseUrl, request, ctx.config.trustedProxy);
+
 			function getRedirectUri(provider: string, request: Request): string {
 				let base = baseUrl;
 				if (baseUrls) {
@@ -137,12 +141,17 @@ export function oauth(config: OAuthPluginConfig): TheAuthPlugin {
 						const { url: authUrl } = await module.getAuthorizationUrl(provider, redirectUri);
 						if (mobile && mobileFlow) {
 							const pending = await mobile.begin(mobileFlow);
-							const secure = baseUrl.startsWith("https://");
 							return new Response(null, {
 								status: 302,
 								headers: {
 									Location: authUrl,
-									"Set-Cookie": buildSetCookie(MOBILE_COOKIE, pending, 600, "/", secure),
+									"Set-Cookie": buildSetCookie(
+										MOBILE_COOKIE,
+										pending,
+										600,
+										"/",
+										secureFor(request),
+									),
 								},
 							});
 						}
@@ -267,8 +276,13 @@ export function oauth(config: OAuthPluginConfig): TheAuthPlugin {
 
 							const { session, token } = await sessionManager.create(userId);
 							const maxAge = Math.floor((session.expiresAt.getTime() - Date.now()) / 1000);
-							const isSecure = baseUrl.startsWith("https://");
-							const cookie = buildSetCookie("theauth_session", token, maxAge, "/", isSecure);
+							const cookie = buildSetCookie(
+								"theauth_session",
+								token,
+								maxAge,
+								"/",
+								secureFor(request),
+							);
 
 							// Pass user info (not the token) as a URL param for the frontend
 							const userInfo = encodeURIComponent(JSON.stringify({ id: userId, email }));
