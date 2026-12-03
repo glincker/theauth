@@ -39,7 +39,7 @@ export interface RuleConfig {
 	passwordReset?: { pbkdf2Iterations?: number; sendResetEmail?: unknown };
 	totp?: unknown;
 	passkey?: { rpId?: string };
-	sso?: { saml?: unknown[]; storage?: unknown };
+	sso?: { saml?: unknown[]; storage?: unknown; authorizeConnectionRoutes?: unknown };
 	mcp?: {
 		enabled?: boolean;
 		signingSecret?: string;
@@ -239,6 +239,18 @@ function samlRules(c: RuleConfig): DoctorRule[] {
 	];
 }
 
+function ssoRouteRules(c: RuleConfig): DoctorRule[] {
+	if (!c.sso || c.sso.authorizeConnectionRoutes) return [];
+	return [
+		rule(
+			"sso.connection_routes_open",
+			"warn",
+			"sso.authorizeConnectionRoutes is not set, so sso.handleRequest lets any caller create, list and delete SSO connections",
+			"Set sso.authorizeConnectionRoutes to an admin check, or mount sso.handleLoginRequest, which serves only login and callback routes.",
+		),
+	];
+}
+
 function mcpRules(c: RuleConfig, env: RuleEnv): DoctorRule[] {
 	const mcp = c.mcp;
 	if (!mcp?.enabled) return [];
@@ -344,6 +356,7 @@ const RULES: RuleFn[] = [
 	pbkdf2Rules,
 	(c) => passkeyRules(c),
 	(c) => samlRules(c),
+	(c) => ssoRouteRules(c),
 	mcpRules,
 	hookRules,
 	(c) => auditRules(c),
