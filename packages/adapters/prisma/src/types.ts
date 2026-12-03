@@ -1,3 +1,12 @@
+import type { PrismaSessionFamilyAdapter } from "./family-types.js";
+
+export type {
+	AdvanceSessionFamilyInput,
+	PrismaSessionFamily,
+	PrismaSessionFamilyAdapter,
+	PrismaSessionFamilyToken,
+} from "./family-types.js";
+
 // Plain object shapes returned by the adapter, mirroring the models in schema.prisma.
 
 export interface PrismaUser {
@@ -341,7 +350,7 @@ export interface CreateSessionInput {
 	createdAt: Date;
 }
 
-export interface TheAuthPrismaAdapter {
+export interface TheAuthPrismaAdapter extends PrismaSessionFamilyAdapter {
 	findUserById(id: string): Promise<PrismaUser | null>;
 	findUserByEmail(email: string): Promise<PrismaUser | null>;
 	createUser(input: CreateUserInput): Promise<PrismaUser>;

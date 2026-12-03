@@ -1,6 +1,8 @@
 /** Refreshing from a request's cookies, for the refresh route and server side page gates. */
 
 import type { Result } from "../../mcp/types.js";
+import type { Session } from "../session.js";
+import { cookieHeaderAfter, parseSetCookie } from "./page-cookies.js";
 import { refreshSession, refused } from "./refresh.js";
 import type { PersistentRefreshOutcome, RequestRefresh } from "./types.js";
 import type { PersistWeb } from "./web.js";
@@ -49,11 +51,23 @@ export async function refreshFromCookies(
 	return { result, setCookies };
 }
 
+type GateOutcome = Result<{ session: Session; rotated: boolean }> & { setCookies: string[] };
+
 export async function refreshFromRequest(
 	web: PersistWeb,
 	request: Request,
 	options: { trustedOrigins?: string[] } = {},
 ): Promise<RequestRefresh> {
+	const outcome = await gateRequest(web, request, options);
+	const cookies = outcome.setCookies.map(parseSetCookie);
+	return { ...outcome, cookies, cookieHeader: cookieHeaderAfter(request, cookies) };
+}
+
+async function gateRequest(
+	web: PersistWeb,
+	request: Request,
+	options: { trustedOrigins?: string[] },
+): Promise<GateOutcome> {
 	const token = readCookie(request, web.sessionCookieName);
 	if (token) {
 		const session = await web.ctx

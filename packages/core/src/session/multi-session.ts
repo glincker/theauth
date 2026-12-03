@@ -23,6 +23,7 @@ import type { TrustedProxyConfig } from "../auth/client-ip.js";
 import { resolveClientIp } from "../auth/client-ip.js";
 import type { Database } from "../db/database.js";
 import { sessions } from "../db/schema.js";
+import { endRememberedDevices } from "./persistent/cascade.js";
 import type { SessionManager } from "./session.js";
 
 export interface MultiSessionConfig {
@@ -48,7 +49,7 @@ export interface MultiSessionModule {
 	listSessions(userId: string): Promise<SessionInfo[]>;
 	/** Revoke a single session by ID. */
 	revokeSession(sessionId: string): Promise<void>;
-	/** Revoke every session except the given one. Returns the count revoked. */
+	/** Revoke every session except the given one, and every other remembered device. Returns the count of live sessions revoked. */
 	revokeOtherSessions(userId: string, currentSessionId: string): Promise<number>;
 	/** Return the count of active (non-expired) sessions for a user. */
 	getSessionCount(userId: string): Promise<number>;
@@ -172,6 +173,9 @@ export function createMultiSessionModule(
 			.where(and(eq(sessions.userId, userId), ne(sessions.id, currentSessionId)));
 
 		const activeIds = activeRows.filter((r) => r.expiresAt > now).map((r) => r.id);
+
+		// Remembered devices with a lapsed session are not in the rows above, yet could come back.
+		await endRememberedDevices(db, userId, "revoked", { exceptSessionId: currentSessionId });
 
 		for (const id of activeIds) {
 			await sessionManager.revoke(id);

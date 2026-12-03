@@ -108,6 +108,8 @@ const { data: user } = await auth.session.get();
 
 Requests send `credentials: "include"` so the session cookie works cross-origin. Pass `fetch`, `headers` or `credentials` to override. Routes the server does not expose yet are listed in `MISSING.md`.
 
+With persistent sessions on the server, pass `remember: true` to `login`, `signup` or `passkeys.login`. A cookie request that answers `session_expired` refreshes once and retries once; `autoRefresh: false` turns that off, and bearer requests never refresh. To refresh by hand, use `createSessionRefresher({ basePath: "/auth", refreshPath: "/session/refresh" })`.
+
 Further namespaces: `session.list/revoke/revokeOthers`, `changePassword`, `stepUp.verify/passkey`, `apiTokens.list/mint/revoke/current/revokeCurrent`, `agents.list/register/revoke`, `delegations.list/grant/revoke`, `device.code/token/poll/info/approve/deny`, `bootstrap.status`, `totp.status/regenerateRecoveryCodes`, `passkeys.rename`, and `signup({ setupToken })` (sent as `X-Setup-Token`).
 
 ```ts

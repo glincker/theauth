@@ -222,6 +222,8 @@ export interface TotpStatus {
 export interface SignupInput {
 	email: string;
 	password: string;
+	/** "Keep me signed in", on a server with persistent sessions. */
+	remember?: boolean;
 	/** Sent as X-Setup-Token while the first-run bootstrap gate is open. */
 	setupToken?: string;
 }
@@ -243,10 +245,23 @@ export interface TheAuthGoClientOptions {
 	 */
 	getToken?: () => string | null | undefined | Promise<string | null | undefined>;
 	fetch?: typeof fetch;
+	/**
+	 * Refresh once and retry once when a cookie request answers `session_expired`, which only a
+	 * server with persistent sessions sends. Default true. Never applies to bearer requests.
+	 */
+	autoRefresh?: boolean;
+	/** How tabs share one refresh. */
+	tabs?: import("./session-refresh.js").TabOptions;
+	/** Used for the refresh lease where `navigator.locks` is missing. Default `localStorage`. */
+	storage?: import("./session-store.js").SessionStorageLike;
 }
 
 export interface TheAuthGoClient {
-	login: (input: { email: string; password: string }) => Promise<GoAuthResult<LoginResult>>;
+	login: (input: {
+		email: string;
+		password: string;
+		remember?: boolean;
+	}) => Promise<GoAuthResult<LoginResult>>;
 	signup: (input: SignupInput) => Promise<GoAuthResult<{ ok: true }>>;
 	changePassword: (input: {
 		currentPassword: string;
@@ -301,7 +316,7 @@ export interface TheAuthGoClient {
 	passkeys: {
 		isSupported: () => boolean;
 		register: (name?: string) => Promise<GoAuthResult<PasskeyCredential>>;
-		login: () => Promise<GoAuthResult<{ ok: true }>>;
+		login: (options?: { remember?: boolean }) => Promise<GoAuthResult<{ ok: true }>>;
 		list: () => Promise<GoAuthResult<PasskeyCredential[]>>;
 		remove: (id: string) => Promise<GoAuthResult<null>>;
 		rename: (id: string, name: string) => Promise<GoAuthResult<null>>;

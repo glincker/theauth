@@ -9,7 +9,7 @@ import { passkey } from "../../src/auth/passkey-plugin.js";
 import { scim } from "../../src/auth/scim-plugin.js";
 import { twoFactor } from "../../src/auth/totp-plugin.js";
 import { pbkdf2Hash } from "../../src/crypto/web-crypto.js";
-import type { Database } from "../../src/db/database.js";
+import type { Database, ProviderDatabaseConfig } from "../../src/db/database.js";
 import { createDatabase } from "../../src/db/database.js";
 import { usernameAccounts, users } from "../../src/db/schema.js";
 import { createTheAuthHandler } from "../../src/http/router.js";
@@ -47,6 +47,7 @@ export interface Instance {
 
 export interface World {
 	db: Database;
+	dialect: "sqlite" | "postgres" | "mysql";
 	clock: { ms: number };
 	/** What the harness hooks answer, changed by steps. */
 	policy: { decision: string; limits: Map<string, { idle: number; absolute: number }> };
@@ -57,7 +58,14 @@ export interface World {
 	instance(name?: string): Instance;
 }
 
+/** A real server instead of the shared in-memory SQLite. Every instance opens its own connection. */
+export interface Backend {
+	database: ProviderDatabaseConfig;
+	open(): Promise<Database>;
+}
+
 export interface WorldOptions {
+	backend?: Backend;
 	scenario?: ScenarioConfig;
 	persistent?: Partial<PersistentSessionsConfig> | false;
 	config?: Partial<TheAuthConfig>;
@@ -65,7 +73,13 @@ export interface WorldOptions {
 
 export async function createWorld(options: WorldOptions = {}): Promise<World> {
 	const scenario = options.scenario ?? {};
-	const db = await createDatabase({ provider: "sqlite", url: ":memory:" });
+	const memory = options.backend
+		? null
+		: await createDatabase({ provider: "sqlite", url: ":memory:" });
+	const backend: Backend = options.backend ?? {
+		database: { provider: "sqlite", url: ":memory:" },
+		open: async () => memory as Database,
+	};
 	const clock = { ms: Math.floor(Date.now() / 1000) * 1000 };
 	const policy: World["policy"] = { decision: "allow", limits: new Map() };
 	const mail = new Map<string, string>();
@@ -109,7 +123,7 @@ export async function createWorld(options: WorldOptions = {}): Promise<World> {
 	};
 
 	const config = (): TheAuthConfig => ({
-		database: { provider: "sqlite", url: ":memory:" },
+		database: backend.database,
 		baseUrl: ORIGIN,
 		trustedProxy: { trustedHeader: "x-real-ip" },
 		agents: { enabled: true },
@@ -159,14 +173,17 @@ export async function createWorld(options: WorldOptions = {}): Promise<World> {
 
 	const instances = new Map<string, Instance>();
 	const world: World = {
-		db,
+		db: undefined as unknown as Database,
+		dialect: backend.database.provider as World["dialect"],
 		clock,
 		policy,
 		mail,
 		oauthEmail,
 		instances,
 		async start(name) {
+			const db = await backend.open();
 			const auth = await createTheAuthWith(config(), async () => db);
+			world.db ??= db;
 			const handle = createTheAuthHandler(auth, {
 				rateLimit: false,
 				routes: { management: false, explain: false, devices: false, mcp: false },

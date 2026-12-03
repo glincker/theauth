@@ -78,7 +78,8 @@ export type RotateErrorCode =
 	| "unknown";
 
 export type RotateResult =
-	| { success: true; accessTokenExpiresAt: Date }
+	/** `rotated: false` means the session was still live and nothing changed. */
+	| { success: true; accessTokenExpiresAt: Date; rotated?: boolean }
 	| { success: false; code: RotateErrorCode; message: string };
 
 /** Defaults match glinr-frontend's token-refresh-service.ts: 3 attempts, 1s/2s/4s backoff, 10s cap, 15s timeout. */
@@ -183,7 +184,7 @@ export interface TheAuthContextValue {
 	user: TheAuthUser | null;
 	isLoading: boolean;
 	isAuthenticated: boolean;
-	/** `options.remember` asks for "keep me signed in". Ignored with external auth. */
+	/** `options.remember` asks for "keep me signed in". External auth adds it to the login redirect. */
 	signIn: (email: string, password: string, options?: SignInOptions) => Promise<ActionResult>;
 	signUp: (email: string, password: string, name?: string) => Promise<ActionResult<SignUpData>>;
 	/** Email and password only. Confirms an address with the token from the verification email. */
@@ -199,9 +200,9 @@ export interface TheAuthContextValue {
 
 	/** False until the session is known. Absent means `!isLoading`. */
 	isResolved?: boolean;
-	/** Persistent sessions. Absent with external auth. */
+	/** Persistent sessions. With external auth, present only when `refreshPath` is set. */
 	refreshSession?: () => Promise<RefreshSessionResult>;
-	/** `fetch` that refreshes and retries once on `session_expired`. Absent with external auth. */
+	/** `fetch` that refreshes and retries once on `session_expired`. Present as above. */
 	authFetch?: typeof fetch;
 
 	/** Single-flight. In managed mode (no `external.refreshPath`) resolves to `network_error`. */

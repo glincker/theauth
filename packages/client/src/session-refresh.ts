@@ -42,6 +42,8 @@ export interface TabOptions extends SyncOptions {
 export interface SessionRefresherOptions {
 	/** Route prefix of the theAuth handler. Default `/api/theauth`. */
 	basePath?: string;
+	/** The refresh route under `basePath`. Default `/auth/session/refresh`. */
+	refreshPath?: string;
 	fetch?: typeof fetch;
 	/** Used for the lease when `navigator.locks` is unavailable. */
 	storage?: SessionStorageLike;
@@ -99,6 +101,8 @@ async function parse(res: Response): Promise<RefreshSessionResult> {
 		sessionExpiresAt?: unknown;
 		rememberExpiresAt?: unknown;
 		error?: WireError;
+		code?: unknown;
+		message?: unknown;
 	} | null;
 	if (res.ok && body?.ok === true) {
 		return {
@@ -108,10 +112,11 @@ async function parse(res: Response): Promise<RefreshSessionResult> {
 			rememberExpiresAt: optional(body.rememberExpiresAt),
 		};
 	}
-	const code = optional(body?.error?.code);
+	// theauth-go answers `{ code, message }`, the TypeScript handler nests them under `error`.
+	const code = optional(body?.error?.code ?? body?.code);
 	return {
 		success: false,
-		error: optional(body?.error?.message) ?? `Refresh failed (${res.status})`,
+		error: optional(body?.error?.message ?? body?.message) ?? `Refresh failed (${res.status})`,
 		...(code && { code }),
 		status: res.status,
 		sessionEnded: (res.status === 401 || res.status === 403) && ENDED_CODES.has(code ?? ""),
@@ -126,6 +131,7 @@ export function createSessionRefresher(
 ): SessionRefresher {
 	const base = (options.basePath ?? "/api/theauth").replace(/\/+$/, "");
 	const doFetch = options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
+	const route = `${base}${options.refreshPath ?? "/auth/session/refresh"}`;
 	const tabs = options.tabs ?? {};
 	const timeoutMs = tabs.refreshTimeoutMs ?? DEFAULT_TIMEOUT_MS;
 	let inFlight: Promise<RefreshSessionResult> | null = null;
@@ -134,7 +140,7 @@ export function createSessionRefresher(
 		const ctl = typeof AbortController === "undefined" ? null : new AbortController();
 		const timer = ctl && setTimeout(() => ctl.abort(), timeoutMs);
 		try {
-			const res = await doFetch(`${base}/auth/session/refresh`, {
+			const res = await doFetch(route, {
 				method: "POST",
 				credentials: "include",
 				...(ctl && { signal: ctl.signal }),

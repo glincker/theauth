@@ -9,6 +9,8 @@ import type { TheAuthLogger } from "../../observability/types.js";
 export interface EndDevicesOptions {
 	/** End only the remember families and leave the live sessions alone. */
 	keepSessions?: boolean;
+	/** Keep the device whose current session is this one. */
+	exceptSessionId?: string;
 	/** Also delete the family rows, which hold the user agent and IP address. */
 	erase?: boolean;
 }

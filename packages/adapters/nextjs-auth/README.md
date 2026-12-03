@@ -113,6 +113,27 @@ import { signOut } from "@/app/auth/actions";
 
 The adapter is imported by both server and client module graphs (e.g. a client component that imports a shared config file). Next.js forbids inline `"use server"` directives in any module reachable from a client component. The compiler errors out. By keeping the directive out of the adapter, the compiled output is a plain async function that is safe to import anywhere. The `"use server"` annotation belongs in **consumer code** (a dedicated `actions.ts` file), where Next.js can statically verify it belongs to a server-action boundary.
 
+## Keep me signed in (theAuth backend with persistent sessions)
+
+When the backend is a theAuth server with `auth.session.persistent`, set `persistent`:
+
+```typescript
+export const authConfig = createAuthConfig({
+  secret: process.env.THEAUTH_SESSION_SECRET!,
+  backendUrl: "https://api.example.com",
+  appUrl: "https://app.example.com",
+  persistent: {},
+});
+```
+
+The endpoints then default to the theAuth routes under `/api/theauth`, and the backend must list `appUrl` in its trusted origins.
+
+- Sign in on the server with `remember: true` in the body, then pass the backend response to `adoptBackendSession(authConfig, response)` in a server action, or `setSessionCookiesFromBackend(nextResponse, response, authConfig)` in a route handler. The refresh cookie holds the backend's remember token. A sign-in without `remember` removes an earlier one.
+- `withAuth` is the page gate. It refreshes for page navigations from your own app, never for `/api` routes, subresources or cross-site navigations. If the backend is unreachable, a protected page without a live session answers 503 and nothing is cleared.
+- `export const POST = createRefreshRouteHandler(authConfig)` gives client code a refresh route. It answers 401 when the sign-in is over and 503 on an outage.
+- `refreshSession` does nothing in a Server Component, because the rotated cookies could not be saved there.
+- Sign out sends the remember token to the backend, so the device ends even after the session lapsed.
+
 ## API Reference
 
 ### `createAuthConfig(input)` → `ResolvedAuthConfig<TUser>`

@@ -5,6 +5,8 @@
  * `packages/core`. Against the TypeScript handler use `createSessionStore` and the
  * routes in `docs/api.mdx` instead.
  */
+
+import { createGoFetch } from "./go-session.js";
 import type {
 	BootstrapStatus,
 	DeviceCode,
@@ -70,6 +72,11 @@ function toError(wire: Wire): GoAuthError {
 			retryAfter,
 		};
 	}
+	// The refresh helper reports an outage in the nested shape.
+	if (isRecord(body) && isRecord(body.error) && typeof body.error.code === "string") {
+		const { code, message } = body.error;
+		return { code, message: typeof message === "string" ? message : "", status, retryAfter };
+	}
 	if (isRecord(body) && typeof body.error === "string") {
 		return {
 			code: body.error,
@@ -97,17 +104,18 @@ function ok<T>(data: T): GoAuthResult<T> {
 export function createTheAuthGoClient(options: TheAuthGoClientOptions = {}): TheAuthGoClient {
 	const prefix = `${(options.baseUrl ?? "").replace(/\/$/, "")}${options.basePath ?? "/auth"}`;
 
+	const fetchFor = createGoFetch(options, prefix);
+
 	async function send(
 		path: string,
 		method: string,
 		body?: unknown,
 		extraHeaders?: Record<string, string>,
 	): Promise<GoAuthResult<Wire>> {
-		const doFetch = options.fetch ?? globalThis.fetch;
 		let res: Response;
 		try {
 			const token = await options.getToken?.();
-			res = await doFetch(`${prefix}${path}`, {
+			res = await fetchFor(Boolean(token))(`${prefix}${path}`, {
 				method,
 				credentials: token ? "omit" : (options.credentials ?? "include"),
 				headers: {
@@ -407,9 +415,10 @@ export function createTheAuthGoClient(options: TheAuthGoClientOptions = {}): The
 						attestationToJSON(cred),
 					);
 				}),
-			login: () =>
+			login: ({ remember } = {}) =>
 				ceremony(async () => {
-					const begin = await call<RequestOptionsJSON>("/webauthn/login/begin", "POST");
+					const query = remember === undefined ? "" : `?remember=${remember ? 1 : 0}`;
+					const begin = await call<RequestOptionsJSON>(`/webauthn/login/begin${query}`, "POST");
 					if (!begin.success) return fail(begin.error);
 					const cred = await navigator.credentials.get({
 						publicKey: requestOptionsFromJSON(begin.data),
@@ -417,7 +426,7 @@ export function createTheAuthGoClient(options: TheAuthGoClientOptions = {}): The
 					if (!(cred instanceof PublicKeyCredential)) {
 						return fail({ code: GO_ERROR_PASSKEY_CANCELLED, message: "", status: 0 });
 					}
-					return call("/webauthn/login/finish", "POST", assertionToJSON(cred), () =>
+					return call(`/webauthn/login/finish${query}`, "POST", assertionToJSON(cred), () =>
 						ok({ ok: true as const }),
 					);
 				}),
