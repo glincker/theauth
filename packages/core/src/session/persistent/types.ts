@@ -76,7 +76,7 @@ export interface PersistentSessionsConfig {
 	secret: string;
 	/** Still accepted for tokens rotated before a secret change. */
 	previousSecrets?: string[];
-	/** Ends a device unused for this long. Default 30 days. */
+	/** Ends a device unused for this long. Default 30 days. Must be longer than the session `maxAge`. */
 	idleTimeoutMs?: number;
 	/** Ends a device this long after its original sign-in. Default 90 days. */
 	absoluteLifetimeMs?: number;

@@ -43,6 +43,7 @@ function seconds(value: number, label: string): number {
 export function resolvePersistentConfig(
 	options: PersistentSessionsConfig,
 	sessionCookieName: string,
+	sessionSeconds: number,
 ): ResolvedPersistentConfig {
 	assertSecret(options.secret, "secret");
 	const previousSecrets = options.previousSecrets ?? [];
@@ -59,10 +60,15 @@ export function resolvePersistentConfig(
 	if (!Number.isInteger(perMinute) || perMinute < 1) {
 		fail("refreshRateLimitPerMinute must be a positive integer");
 	}
+	const idleSeconds = seconds(options.idleTimeoutMs ?? DEFAULT_IDLE_MS, "idleTimeoutMs");
+	// A device is only seen when it refreshes, so a longer session would idle out an active user.
+	if (idleSeconds <= sessionSeconds) {
+		fail(`idleTimeoutMs must be longer than the session maxAge (${sessionSeconds} seconds)`);
+	}
 	return {
 		secret: options.secret,
 		previousSecrets,
-		idleSeconds: seconds(options.idleTimeoutMs ?? DEFAULT_IDLE_MS, "idleTimeoutMs"),
+		idleSeconds,
 		absoluteSeconds: seconds(
 			options.absoluteLifetimeMs ?? DEFAULT_ABSOLUTE_MS,
 			"absoluteLifetimeMs",

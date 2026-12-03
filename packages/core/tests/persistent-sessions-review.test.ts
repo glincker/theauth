@@ -119,3 +119,14 @@ describe("password rehash on sign-in", () => {
 		expect([result.status, result.code]).toEqual([200, ""]);
 	});
 });
+
+describe("session lifetime against the idle timeout", () => {
+	it.each([
+		7_200_000, 3_600_000,
+	])("refuses to boot with idleTimeoutMs %i", async (idleTimeoutMs) => {
+		const scenario = { sessionTtl: 7200 };
+		await expect(createWorld({ scenario, persistent: { idleTimeoutMs } })).rejects.toThrow(
+			/idleTimeoutMs/,
+		);
+	});
+});

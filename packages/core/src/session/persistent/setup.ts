@@ -61,9 +61,11 @@ export function createPersistence(
 ): Persistence | null {
 	const session = config.auth?.session;
 	if (!session?.persistent) return null;
+	const sessionSeconds = session.maxAge ?? DEFAULT_MAX_AGE_SECONDS;
 	const resolved = resolvePersistentConfig(
 		session.persistent,
 		session.cookieName ?? "theauth_session",
+		sessionSeconds,
 	);
 	const activity = resolveSessionActivity(session);
 	let base: SessionManager | null = null;
@@ -77,7 +79,7 @@ export function createPersistence(
 		databaseHooks: deps.databaseHooks,
 		logger: deps.logger,
 		sessionSecret: session.secret,
-		sessionSeconds: session.maxAge ?? DEFAULT_MAX_AGE_SECONDS,
+		sessionSeconds,
 		sessionIdleMs: activity.idleTimeoutMs,
 		clock: () => Math.floor(activity.now() / 1000),
 		sessions() {
