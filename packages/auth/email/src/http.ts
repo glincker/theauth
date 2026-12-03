@@ -1,4 +1,5 @@
 import { EmailAuthError, ErrorCodes, gateErrorResponse } from "./errors.js";
+import { passwordChangeResponse } from "./password-change-sessions.js";
 import type { EmailAuthModule } from "./types.js";
 
 type EmailAuthOps = Pick<
@@ -7,7 +8,10 @@ type EmailAuthOps = Pick<
 >;
 
 /** Routes `POST /auth/*` requests to the module. */
-export function createRequestHandler(ops: EmailAuthOps): EmailAuthModule["handleRequest"] {
+export function createRequestHandler(
+	cookie: { cookieName?: string },
+	ops: EmailAuthOps,
+): EmailAuthModule["handleRequest"] {
 	const { signUp, signIn, verifyEmail, requestReset, resetPassword, changePassword } = ops;
 
 	async function handleRequest(request: Request): Promise<Response | null> {
@@ -91,8 +95,9 @@ export function createRequestHandler(ops: EmailAuthOps): EmailAuthModule["handle
 					userId,
 					String(body.currentPassword ?? ""),
 					String(body.newPassword ?? ""),
+					{ request },
 				);
-				return jsonOk(result);
+				return passwordChangeResponse(result, request, cookie);
 			}
 		} catch (err) {
 			if (err instanceof EmailAuthError) {

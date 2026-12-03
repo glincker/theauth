@@ -5,6 +5,7 @@ import { initTables, queryRaw, runRaw } from "./db-raw.js";
 import { EmailAuthError, ErrorCodes } from "./errors.js";
 import { createRequestHandler } from "./http.js";
 import { hashPassword, validatePasswordStrength, verifyPassword } from "./password.js";
+import { createPasswordChangeSessions } from "./password-change-sessions.js";
 import { createSessionRecords } from "./session-records.js";
 import type {
 	EmailAuthConfig,
@@ -75,7 +76,9 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 
 	initTables(db);
 	const { findUserByEmail, findUserById } = createAccountLookups(db);
-	const { createSessionRecord, revokeAllSessions } = createSessionRecords(db, config);
+	const records = createSessionRecords(db, config);
+	const { createSessionRecord, revokeAllSessions } = records;
+	const passwordSessions = createPasswordChangeSessions(config, records);
 
 	async function signUp(input: SignUpInput): Promise<{ user: EmailUser; token: string }> {
 		if (!isValidEmail(input.email)) {
@@ -306,7 +309,8 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 		userId: string,
 		currentPassword: string,
 		newPassword: string,
-	): Promise<{ success: boolean }> {
+		context?: { request?: Request },
+	): ReturnType<EmailAuthModule["changePassword"]> {
 		const result = findUserById(userId);
 		if (!result) {
 			throw new EmailAuthError(ErrorCodes.USER_NOT_FOUND, "User not found.");
@@ -328,18 +332,19 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 		}
 
 		const passwordHash = await hashPassword(newPassword);
-		const now = Date.now();
 
+		return passwordSessions.change(userId, context?.request, async () => {
+			storeHash(userId, passwordHash);
+			if (config.signInGate) await config.signInGate.onPasswordChanged(userId);
+		});
+	}
+
+	function storeHash(userId: string, passwordHash: string): void {
 		runRaw(
 			db,
-			`UPDATE theauth_email_accounts
-			 SET password_hash = ?, updated_at = ?
-			 WHERE user_id = ?`,
-			[passwordHash, now, userId],
+			`UPDATE theauth_email_accounts SET password_hash = ?, updated_at = ? WHERE user_id = ?`,
+			[passwordHash, Date.now(), userId],
 		);
-		if (config.signInGate) await config.signInGate.onPasswordChanged(userId);
-
-		return { success: true };
 	}
 
 	// Let the gate finish an admin-forced password change for email accounts.
@@ -352,10 +357,9 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 			const strength = validatePasswordStrength(newPassword, passwordConfig);
 			if (!strength.valid)
 				return { error: strength.reason ?? "Password does not meet requirements." };
-			runRaw(
-				db,
-				`UPDATE theauth_email_accounts SET password_hash = ?, updated_at = ? WHERE user_id = ?`,
-				[await hashPassword(newPassword), Date.now(), userId],
+			const passwordHash = await hashPassword(newPassword);
+			await passwordSessions.writeEndingSessions(userId, async () =>
+				storeHash(userId, passwordHash),
 			);
 			return "changed";
 		});
@@ -373,7 +377,8 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 		return rowToEmailUser(result.user, result.account);
 	}
 
-	const handleRequest = createRequestHandler({
+	const cookie = { cookieName: config.sessionManager?.cookieName };
+	const handleRequest = createRequestHandler(cookie, {
 		signUp,
 		signIn,
 		verifyEmail,

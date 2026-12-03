@@ -32,10 +32,14 @@ export function createSessionRecords(db: Database, config: EmailAuthConfig) {
 		}
 	}
 
-	function createSessionRecord(userId: string): { token: string; expiresAt: Date } {
+	function createSessionRecord(
+		userId: string,
+		notAfter?: Date,
+	): { token: string; expiresAt: Date } {
 		enforceSessionLimit(userId);
 		const sessionId = randomUUID();
-		const expiresAt = new Date(Date.now() + 60 * 60 * 24 * 7 * 1000); // 7 days
+		let expiresAt = new Date(Date.now() + 60 * 60 * 24 * 7 * 1000); // 7 days
+		if (notAfter && expiresAt > notAfter) expiresAt = notAfter;
 		const now = new Date();
 
 		runRaw(
@@ -52,5 +56,21 @@ export function createSessionRecords(db: Database, config: EmailAuthConfig) {
 		runRaw(db, `DELETE FROM theauth_sessions WHERE user_id = ?`, [userId]);
 	}
 
-	return { createSessionRecord, revokeAllSessions };
+	/**
+	 * Expiry of a live session this module issued to the user, or null. Its rows carry no metadata
+	 * and millisecond expiry, so the id of a core session is not accepted as a token.
+	 */
+	function findSessionExpiry(userId: string, token: string): Date | null {
+		const rows = queryRaw(
+			db,
+			`SELECT expires_at, metadata FROM theauth_sessions WHERE id = ? AND user_id = ?`,
+			[token, userId],
+		) as Array<Record<string, unknown>>;
+		const row = rows[0];
+		if (!row || row.metadata !== null) return null;
+		const expiresAt = Number(row.expires_at);
+		return expiresAt >= 1e11 && expiresAt > Date.now() ? new Date(expiresAt) : null;
+	}
+
+	return { createSessionRecord, revokeAllSessions, findSessionExpiry };
 }

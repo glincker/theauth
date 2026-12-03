@@ -2,6 +2,7 @@ import type { PluginContext, TheAuthPlugin } from "@glinr/theauth";
 import { createRateLimiter, withRateLimit } from "@glinr/theauth/auth";
 import { createEmailAuth } from "./email-auth.js";
 import { EmailAuthError, ErrorCodes, gateErrorResponse } from "./errors.js";
+import { passwordChangeResponse } from "./password-change-sessions.js";
 import type { EmailAuthConfig, EmailSignInGate } from "./types.js";
 
 function jsonOk(data: unknown, status = 200): Response {
@@ -63,10 +64,12 @@ export function emailPassword(config: EmailAuthConfig): TheAuthPlugin {
 			const sessionCfg = ctx.config.auth?.session as
 				| { maxConcurrent?: number; onLimit?: "evict-oldest" | "reject" }
 				| undefined;
+			const sessionManager = config.sessionManager ?? ctx.sessionManager ?? undefined;
 			const emailAuth = createEmailAuth(
 				{
 					...config,
 					signInGate: config.signInGate ?? coreGate,
+					sessionManager,
 					sessionLimit: config.sessionLimit ?? {
 						...(sessionCfg?.maxConcurrent !== undefined && {
 							maxConcurrent: sessionCfg.maxConcurrent,
@@ -202,8 +205,12 @@ export function emailPassword(config: EmailAuthConfig): TheAuthPlugin {
 							user.id,
 							String(body.currentPassword ?? ""),
 							String(body.newPassword ?? ""),
+							{ request },
 						);
-						return jsonOk(result);
+						return passwordChangeResponse(result, request, {
+							cookieName: sessionManager?.cookieName,
+							baseUrl: ctx.config.baseUrl,
+						});
 					} catch (err) {
 						return errorToResponse(err);
 					}

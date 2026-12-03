@@ -31,7 +31,39 @@ export interface EmailSessionLimit {
 	onLimit?: "evict-oldest" | "reject";
 }
 
+export interface EmailReplacementSession {
+	token: string;
+	expiresAt: Date;
+}
+
+/** Structural view of the core session manager (`ctx.sessionManager`). */
+export interface EmailSessionManager {
+	readonly cookieName?: string;
+	validate(token: string): Promise<{
+		userId: string;
+		expiresAt: Date;
+		metadata?: Record<string, unknown>;
+	} | null>;
+	create(
+		userId: string,
+		metadata?: Record<string, unknown>,
+		options?: { notAfter?: Date },
+	): Promise<{ token: string; session: { id: string; expiresAt: Date } }>;
+	revoke(sessionId: string): Promise<void>;
+	revokeAll(userId: string): Promise<void>;
+}
+
 export interface EmailAuthConfig {
+	/**
+	 * Revoke all of the user's sessions on a password change, including a forced one. A caller who
+	 * presented a session gets a replacement. Default: true.
+	 */
+	revokeSessionsOnPasswordChange?: boolean;
+	/**
+	 * The core session manager, so core sessions can be recognised, replaced and revoked with
+	 * their fan-out. The plugin fills this from `ctx.sessionManager`.
+	 */
+	sessionManager?: EmailSessionManager;
 	/**
 	 * Sign-in gate (forced password change, 2FA policy). The plugin fills this
 	 * from `ctx.signInGate`; pass it explicitly when using `createEmailAuth`.
@@ -99,7 +131,8 @@ export interface EmailAuthModule {
 		userId: string,
 		currentPassword: string,
 		newPassword: string,
-	) => Promise<{ success: boolean }>;
+		context?: { request?: Request },
+	) => Promise<{ success: boolean; session?: EmailReplacementSession | null }>;
 	getUser: (userId: string) => Promise<EmailUser | null>;
 	getUserByEmail: (email: string) => Promise<EmailUser | null>;
 	handleRequest: (request: Request) => Promise<Response | null>;
