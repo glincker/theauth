@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 /**
  * Tests for the Organizations + RBAC module.
  */
@@ -370,6 +371,7 @@ describe("OrgModule", () => {
 			role: "member",
 			invitedBy: ownerId,
 		});
+		await db.update(users).set({ emailVerified: 1 }).where(eq(users.id, memberId));
 
 		const req = new Request(`http://localhost/auth/org/invite/${inv.id}/accept`, {
 			method: "POST",

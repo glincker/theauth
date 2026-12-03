@@ -2,6 +2,7 @@ import type { TheAuthPlugin } from "../plugin/types.js";
 import { normalizeEmail } from "./normalize-email.js";
 import type { OrgConfig } from "./organization.js";
 import { createOrgModule } from "./organization.js";
+import { mayGrantRole, mayManageMember } from "./organization-grant.js";
 
 export type { OrgConfig };
 
@@ -25,11 +26,8 @@ async function parseBody(request: Request): Promise<Record<string, unknown>> {
 // Admin roles that can perform privileged member management actions.
 const ADMIN_ROLES = new Set(["owner", "admin"]);
 
-/** Only an owner may grant `owner` or change someone who holds it. */
-function ownerOnly(callerRole: string, ...roles: (string | undefined)[]): Response | null {
-	if (callerRole === "owner" || !roles.includes("owner")) return null;
-	return jsonResponse({ error: "Owner role required" }, 403);
-}
+const outranked = (): Response =>
+	jsonResponse({ error: "That role or member holds permissions you do not" }, 403);
 
 // Plugin factory
 
@@ -140,8 +138,7 @@ export function organization(config?: OrgConfig): TheAuthPlugin {
 						return jsonResponse({ error: "Missing required field: email" }, 400);
 					}
 
-					const refused = ownerOnly(member.role, role);
-					if (refused) return refused;
+					if (!(await mayGrantRole(module, orgId, user.id, role))) return outranked();
 
 					try {
 						const invitation = await module.invite({
@@ -232,9 +229,10 @@ export function organization(config?: OrgConfig): TheAuthPlugin {
 						return jsonResponse({ error: "Missing required field: role" }, 400);
 					}
 
-					const target = await module.getMember(orgId, targetUserId);
-					const refused = ownerOnly(callerMember.role, role, target?.role);
-					if (refused) return refused;
+					const allowed =
+						(await mayManageMember(module, orgId, user.id, targetUserId)) &&
+						(await mayGrantRole(module, orgId, user.id, role));
+					if (!allowed) return outranked();
 
 					try {
 						const member = await module.updateMemberRole(orgId, targetUserId, role);
@@ -278,9 +276,7 @@ export function organization(config?: OrgConfig): TheAuthPlugin {
 						return jsonResponse({ error: "Admin or owner role required" }, 403);
 					}
 
-					const target = await module.getMember(orgId, targetUserId);
-					const refused = ownerOnly(callerMember.role, target?.role);
-					if (refused) return refused;
+					if (!(await mayManageMember(module, orgId, user.id, targetUserId))) return outranked();
 
 					try {
 						await module.removeMember(orgId, targetUserId);

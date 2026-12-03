@@ -11,12 +11,19 @@ import { generateId } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
 import { organizations, orgInvitations, orgMembers, orgRoles, users } from "../db/schema.js";
 import type { SessionManager } from "../session/session.js";
+import { isMailboxProven } from "./email-claim.js";
 import { normalizeEmail } from "./normalize-email.js";
+import { mayGrantRole, mayManageMember } from "./organization-grant.js";
 import { sessionUserId } from "./request-session.js";
 
 // Public types
 
 export interface OrgConfig {
+	/**
+	 * Let a signed-in account accept an invitation over HTTP before it has verified its address.
+	 * Default false: anyone can register an address they do not control.
+	 */
+	allowUnverifiedInvitationAccept?: boolean;
 	/** Default roles for new organizations */
 	defaultRoles?: OrgRole[];
 	/** Max members per org (default: 100) */
@@ -799,28 +806,11 @@ export function createOrgModule(
 		});
 	}
 
-	/** Nobody hands out more than they hold, and only an owner hands out `owner`. */
-	async function mayGrant(
-		orgId: string,
-		actorId: string,
-		roleName: string,
-		permissions?: string[],
-	): Promise<boolean> {
-		if ((await getMember(orgId, actorId))?.role === "owner") return true;
-		if (roleName === "owner") return false;
-		const granted =
-			permissions ?? (await getRoles(orgId)).find((r) => r.name === roleName)?.permissions ?? [];
-		for (const permission of granted) {
-			if (!(await hasPermission(orgId, actorId, permission))) return false;
-		}
-		return true;
-	}
-
-	/** A member may be changed only by someone who could have granted their current role. */
-	async function mayManage(orgId: string, actorId: string, targetId: string): Promise<boolean> {
-		const target = await getMember(orgId, targetId);
-		return !target || mayGrant(orgId, actorId, target.role);
-	}
+	const ranks = { getMember, getRoles, hasPermission };
+	const mayGrant = (orgId: string, actorId: string, roleName: string, permissions?: string[]) =>
+		mayGrantRole(ranks, orgId, actorId, roleName, permissions);
+	const mayManage = (orgId: string, actorId: string, targetId: string) =>
+		mayManageMember(ranks, orgId, actorId, targetId);
 
 	async function handleRequest(request: Request): Promise<Response | null> {
 		const url = new URL(request.url);
@@ -1053,6 +1043,10 @@ export function createOrgModule(
 				if (!invited || normalizeEmail(invited) !== normalizeEmail(actor[0]?.email ?? "")) {
 					return forbidden();
 				}
+				// Anyone can register an address they do not control, so the mailbox must be proven.
+				if (!config.allowUnverifiedInvitationAccept && !(await isMailboxProven(db, actorId))) {
+					return errorResponse("Verify your email address before accepting", 403);
+				}
 				try {
 					return jsonResponse(await acceptInvitation(invitationId, actorId), 201);
 				} catch (err) {
@@ -1068,11 +1062,15 @@ export function createOrgModule(
 			if (!invitationId) return errorResponse("Missing invitationId", 400);
 			return withActor(request, async (actorId) => {
 				const found = await db
-					.select({ orgId: orgInvitations.orgId })
+					.select({ orgId: orgInvitations.orgId, role: orgInvitations.role })
 					.from(orgInvitations)
 					.where(eq(orgInvitations.id, invitationId));
-				const orgId = found[0]?.orgId;
-				if (!orgId || !(await hasPermission(orgId, actorId, "members:invite"))) return forbidden();
+				const invitation = found[0];
+				const allowed =
+					invitation !== undefined &&
+					(await hasPermission(invitation.orgId, actorId, "members:invite")) &&
+					(await mayGrant(invitation.orgId, actorId, invitation.role));
+				if (!allowed) return forbidden();
 				await revokeInvitation(invitationId);
 				return jsonResponse({ success: true });
 			});

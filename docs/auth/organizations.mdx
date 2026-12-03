@@ -147,7 +147,7 @@ All plugin routes require an authenticated user.
 
 ### `theauth.org.handleRequest` (module)
 
-The module's own handler serves a larger set of paths for the signed-in user and answers 401 without a session. The session user is the owner, inviter or accepting member. Reads need membership, and changes need the matching role permission. Only an owner can grant or change the `owner` role. An invitation can be accepted only by the account with the invited email.
+The module's own handler serves a larger set of paths for the signed-in user and answers 401 without a session. The session user is the owner, inviter or accepting member. Reads need membership, and changes need the matching role permission. Only an owner can grant or change the `owner` role, and nobody can hand out, change or revoke a role holding permissions they do not hold (the same rule applies to the `organization()` plugin). An invitation can be accepted only by the account with the invited email, once that address is verified. Set `allowUnverifiedInvitationAccept: true` to skip the verification requirement.
 
 | Method | Path | Description |
 |--------|------|-------------|
