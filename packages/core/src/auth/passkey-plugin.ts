@@ -187,7 +187,7 @@ export function passkey(config: PasskeyConfig): TheAuthPlugin {
 									headers: {
 										"Content-Type": "application/json",
 										"Set-Cookie": buildSetCookie(
-											"theauth_session",
+											ctx.sessionManager.cookieName ?? "theauth_session",
 											token,
 											maxAge,
 											"/",

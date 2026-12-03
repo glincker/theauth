@@ -126,7 +126,7 @@ function sessionResolver(theauth: TheAuth): AdapterAuthResolver | null {
 	return async (request) => {
 		const viaAdapter = await theauth.auth.resolveUser(request);
 		if (viaAdapter) return { id: viaAdapter.id };
-		const token = extractToken(request);
+		const token = extractToken(request, sessions.cookieName);
 		if (!token) return null;
 		const session = await sessions.validate(token);
 		return session ? { id: session.userId } : null;

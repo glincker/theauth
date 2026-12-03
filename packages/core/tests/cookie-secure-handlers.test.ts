@@ -116,7 +116,7 @@ async function cookies(d: Deployment): Promise<Record<string, string[]>> {
 			method: "POST",
 			headers: {
 				"content-type": "application/json",
-				authorization: `Bearer ${carol?.session.token}`,
+				cookie: `theauth_session=${carol?.session.token}`,
 				...(d.forwardedProto && { "x-forwarded-proto": d.forwardedProto }),
 			},
 			body: JSON.stringify({

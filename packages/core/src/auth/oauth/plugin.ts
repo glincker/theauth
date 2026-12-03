@@ -277,7 +277,7 @@ export function oauth(config: OAuthPluginConfig): TheAuthPlugin {
 							const { session, token } = await sessionManager.create(userId);
 							const maxAge = Math.floor((session.expiresAt.getTime() - Date.now()) / 1000);
 							const cookie = buildSetCookie(
-								"theauth_session",
+								ctx.sessionManager?.cookieName ?? "theauth_session",
 								token,
 								maxAge,
 								"/",

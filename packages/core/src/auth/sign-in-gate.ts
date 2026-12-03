@@ -36,7 +36,6 @@ import type { Database } from "../db/database.js";
 import { usernameAccounts, users } from "../db/schema.js";
 import type {
 	PasswordChangeCompletion,
-	PasswordChangeOutcome,
 	PasswordChanger,
 	SignInGate,
 	SignInGateConfig,
@@ -419,15 +418,16 @@ export function createSignInGate(options: CreateSignInGateOptions): SignInGate {
 		const payload = await verifyChallenge(input.challenge, "password_change");
 		if (!payload) return { ok: false, reason: "invalid_challenge" };
 
-		let outcome: PasswordChangeOutcome = "no_account";
+		// Every store with an account is rewritten, or the old password would still work there.
+		let changed = false;
+		let refusal: string | null = null;
 		for (const changer of passwordChangers) {
-			outcome = await changer(payload.u, input.newPassword);
-			if (outcome !== "no_account") break;
+			const outcome = await changer(payload.u, input.newPassword);
+			if (outcome === "changed") changed = true;
+			else if (outcome !== "no_account") refusal ??= outcome.error;
 		}
-		if (outcome === "no_account") return { ok: false, reason: "no_password_account" };
-		if (outcome !== "changed") {
-			return { ok: false, reason: "rejected", message: outcome.error };
-		}
+		if (refusal !== null) return { ok: false, reason: "rejected", message: refusal };
+		if (!changed) return { ok: false, reason: "no_password_account" };
 
 		consumed.set(payload.j, payload.e);
 		await clearMustChangePassword(payload.u);

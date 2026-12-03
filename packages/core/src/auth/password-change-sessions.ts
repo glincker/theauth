@@ -67,7 +67,8 @@ export async function replaceSessionsAfterPasswordChange(
 	// verification. An impersonation replacement would drop the marker and the short lifetime.
 	if (!current || current.metadata?.sessionType === "impersonation") return null;
 	try {
-		const { token, session } = await sessionManager.create(userId, undefined, {
+		// Metadata such as the IdP `sid` has to follow, or back-channel logout misses the session.
+		const { token, session } = await sessionManager.create(userId, current.metadata, {
 			notAfter: current.expiresAt,
 		});
 		return { token, expiresAt: session.expiresAt };
@@ -116,13 +117,15 @@ export function passwordChangeResponse(
 ): Response {
 	const { success, session } = result;
 	const headers = new Headers({ "Content-Type": "application/json" });
-	if (session) {
+	const bearer = request.headers.get("authorization")?.startsWith("Bearer ") === true;
+	if (bearer) {
+		// A bearer caller reads the token from the body and has no cookie to replace.
+	} else if (session) {
 		const maxAge = Math.max(0, Math.floor((session.expiresAt.getTime() - Date.now()) / 1000));
 		headers.append("Set-Cookie", buildSetCookie(cookieName, session.token, maxAge, "/", secure));
 	} else if (session === null) {
 		headers.append("Set-Cookie", buildClearCookie(cookieName, "/", secure));
 	}
-	const bearer = request.headers.get("authorization")?.startsWith("Bearer ") === true;
 	const body = session && {
 		...(bearer && { token: session.token }),
 		expiresAt: session.expiresAt,

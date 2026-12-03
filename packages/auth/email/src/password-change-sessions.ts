@@ -8,6 +8,7 @@ const DEFAULT_COOKIE = "theauth_session";
 interface PresentedSession {
 	kind: "email" | "core";
 	expiresAt: Date;
+	metadata?: Record<string, unknown>;
 }
 
 function cookieToken(request: Request, name: string): string | null {
@@ -69,7 +70,7 @@ export function createPasswordChangeSessions(
 		if (session?.userId !== userId) return null;
 		// An impersonation replacement would drop the marker and the short lifetime.
 		if (session.metadata?.sessionType === "impersonation") return null;
-		return { kind: "core", expiresAt: session.expiresAt };
+		return { kind: "core", expiresAt: session.expiresAt, metadata: session.metadata };
 	}
 
 	async function replacement(
@@ -78,7 +79,7 @@ export function createPasswordChangeSessions(
 	): Promise<EmailReplacementSession | null> {
 		if (old.kind === "email") return records.createSessionRecord(userId, old.expiresAt);
 		if (!manager) return null;
-		const { token, session } = await manager.create(userId, undefined, {
+		const { token, session } = await manager.create(userId, old.metadata, {
 			notAfter: old.expiresAt,
 		});
 		// A core release without `notAfter` ignores it.
@@ -124,7 +125,7 @@ export function createPasswordChangeSessions(
 		}
 	}
 
-	return { change, sessionUser, writeEndingSessions };
+	return { change, revokeAll, sessionUser, writeEndingSessions };
 }
 
 function isSecure(request: Request, baseUrl: string | undefined): boolean {

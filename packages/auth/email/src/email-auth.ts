@@ -77,7 +77,7 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 	initTables(db);
 	const { findUserByEmail, findUserById } = createAccountLookups(db);
 	const records = createSessionRecords(db, config);
-	const { createSessionRecord, revokeAllSessions } = records;
+	const { createSessionRecord } = records;
 	const passwordSessions = createPasswordChangeSessions(config, records);
 
 	async function signUp(input: SignUpInput): Promise<{ user: EmailUser; token: string }> {
@@ -300,7 +300,7 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 		}
 		if (config.signInGate) await config.signInGate.onPasswordChanged(userId);
 
-		revokeAllSessions(userId);
+		await passwordSessions.revokeAll(userId);
 
 		return { success: true };
 	}
