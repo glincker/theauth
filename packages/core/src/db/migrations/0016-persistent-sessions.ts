@@ -18,6 +18,7 @@ function statements(dialect: Dialect): string[] {
   id                   ${t.vc} NOT NULL PRIMARY KEY,
   user_id              ${t.vc} NOT NULL,
   session_id           ${t.vc} NOT NULL,
+  previous_session_id  ${t.vc},
   generation           ${t.big} NOT NULL,
   parent_generation    ${t.big} NOT NULL,
   rerotated_from       ${t.big} NOT NULL,
@@ -42,6 +43,7 @@ function statements(dialect: Dialect): string[] {
 )${opts}`,
 		idx("theauth_session_families_user", "user_id"),
 		idx("theauth_session_families_session", "session_id"),
+		idx("theauth_session_families_previous", "previous_session_id"),
 		idx("theauth_session_families_expires", "expires_at"),
 		`CREATE TABLE IF NOT EXISTS theauth_session_family_tokens (
   family_id     ${t.vc} NOT NULL,

@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS theauth_session_families (
   id                   TEXT NOT NULL PRIMARY KEY,
   user_id              TEXT NOT NULL,
   session_id           TEXT NOT NULL,
+  previous_session_id  TEXT,
   generation           INTEGER NOT NULL,
   parent_generation    INTEGER NOT NULL,
   rerotated_from       INTEGER NOT NULL,
@@ -31,6 +32,8 @@ CREATE INDEX IF NOT EXISTS theauth_session_families_user ON theauth_session_fami
 
 CREATE INDEX IF NOT EXISTS theauth_session_families_session ON theauth_session_families (session_id);
 
+CREATE INDEX IF NOT EXISTS theauth_session_families_previous ON theauth_session_families (previous_session_id);
+
 CREATE INDEX IF NOT EXISTS theauth_session_families_expires ON theauth_session_families (expires_at);
 
 CREATE TABLE IF NOT EXISTS theauth_session_family_tokens (
@@ -42,4 +45,4 @@ CREATE TABLE IF NOT EXISTS theauth_session_family_tokens (
   FOREIGN KEY (family_id) REFERENCES theauth_session_families (id) ON DELETE CASCADE
 );
 
-INSERT INTO theauth_schema_migrations (id, name, checksum, applied_at) VALUES ('0016', 'persistent-sessions', '0346c5b4e21be9f5b0ee4a1cc40555c85b63afa04826d27708483deec833bac0', CAST(strftime('%s', 'now') AS INTEGER));
+INSERT INTO theauth_schema_migrations (id, name, checksum, applied_at) VALUES ('0016', 'persistent-sessions', 'ceb7ce0f3b8b855e4a34f9c17feda114739dbc5d59e0841963b2c6b53f1698d5', CAST(strftime('%s', 'now') AS INTEGER));

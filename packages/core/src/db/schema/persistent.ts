@@ -12,6 +12,8 @@ export const sessionFamilies = sqliteTable(
 			.notNull()
 			.references(() => users.id, { onDelete: "cascade" }),
 		sessionId: text("session_id").notNull(),
+		/** The session held before the last rotation or rebind, so revoking it still ends the device. */
+		previousSessionId: text("previous_session_id"),
 		generation: bigintNumber("generation").notNull(),
 		parentGeneration: bigintNumber("parent_generation").notNull(),
 		rerotatedFrom: bigintNumber("rerotated_from").notNull(),
@@ -36,6 +38,7 @@ export const sessionFamilies = sqliteTable(
 	(t) => [
 		index("theauth_session_families_user").on(t.userId),
 		index("theauth_session_families_session").on(t.sessionId),
+		index("theauth_session_families_previous").on(t.previousSessionId),
 		index("theauth_session_families_expires").on(t.expiresAt),
 	],
 );

@@ -69,7 +69,8 @@ export function resolvePersistentConfig(
 		),
 		graceSeconds: Math.floor(graceMs / 1000),
 		cookieName,
-		intentCookieName: `${cookieName}_intent`,
+		// Scoped to the auth path, so it cannot carry a __Host- prefix.
+		intentCookieName: `${cookieName.replace(/^__Host-/, "__Secure-")}_intent`,
 		refreshPerMinute: perMinute,
 		options,
 	};
