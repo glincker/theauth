@@ -178,6 +178,53 @@ model TheAuthSession {
   @@map("theauth_sessions")
 }
 
+// ─── Persistent sessions (migration 0016) ─────────────────────────────────────
+// Only needed with `auth.session.persistent`. Times are whole epoch seconds.
+// On MySQL add @db.Text to userAgent and label: the default VARCHAR(191) is too short for them.
+
+model TheAuthSessionFamily {
+  id                 String  @id
+  userId             String  @map("user_id")
+  sessionId          String  @map("session_id")
+  previousSessionId  String? @map("previous_session_id")
+  generation         BigInt
+  parentGeneration   BigInt  @map("parent_generation")
+  rerotatedFrom      BigInt  @map("rerotated_from")
+  verifierHash       String  @map("verifier_hash")
+  securityStamp      String  @map("security_stamp")
+  method             String
+  authMethods        Json    @map("auth_methods")
+  authTime           BigInt  @map("auth_time")
+  userAgent          String  @map("user_agent")
+  ip                 String
+  label              String
+  createdAt          BigInt  @map("created_at")
+  rotatedAt          BigInt  @map("rotated_at")
+  lastUsedAt         BigInt  @map("last_used_at")
+  usedAt             BigInt? @map("used_at")
+  idleTimeoutSeconds BigInt  @map("idle_timeout_seconds")
+  expiresAt          BigInt  @map("expires_at")
+  forgottenAt        BigInt? @map("forgotten_at")
+  revokedAt          BigInt? @map("revoked_at")
+  revokeReason       String  @map("revoke_reason")
+
+  @@index([userId], map: "theauth_session_families_user")
+  @@index([sessionId], map: "theauth_session_families_session")
+  @@index([previousSessionId], map: "theauth_session_families_previous")
+  @@index([expiresAt], map: "theauth_session_families_expires")
+  @@map("theauth_session_families")
+}
+
+model TheAuthSessionFamilyToken {
+  familyId     String @map("family_id")
+  verifierHash String @map("verifier_hash")
+  generation   BigInt
+  createdAt    BigInt @map("created_at")
+
+  @@id([familyId, verifierHash])
+  @@map("theauth_session_family_tokens")
+}
+
 // ─── OAuth Clients ────────────────────────────────────────────────────────────
 
 model TheAuthOAuthClient {
