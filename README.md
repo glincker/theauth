@@ -120,7 +120,7 @@ A blank cell means we did not verify it. Sources, retrieval dates and when each 
 |---|---|
 | Private vulnerability reporting, or support@glinr.com | [Security policy](SECURITY.md) |
 | Tests, CodeQL, OSV scan, dependency review, Scorecard | [Workflows](.github/workflows) |
-| 581 test files under `packages/` (counted 2026-12-03) | [packages](packages) |
+| 610 test files under `packages/` (counted 2026-12-03) | [packages](packages) |
 | npm provenance attestation on `@glinr/theauth` 1.2.0 | [npm](https://www.npmjs.com/package/@glinr/theauth/v/1.2.0) |
 | MIT license, governance and maintainers | [License](LICENSE), [Governance](GOVERNANCE.md), [Maintainers](MAINTAINERS.md) |
 
