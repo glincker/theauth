@@ -248,17 +248,21 @@ export function createAdminModule(
 		// Impersonation sessions use a shorter TTL (default: 1 hour)
 		const impersonationExpiresAt = new Date(Date.now() + impersonationTtlSeconds * 1000);
 
-		const { token } = await sessionManager.create(targetUserId, {
-			impersonating: true,
-			adminUserId,
-			impersonationExpiresAt: impersonationExpiresAt.toISOString(),
-			sessionType: "impersonation",
-		});
+		const { token, session } = await sessionManager.create(
+			targetUserId,
+			{
+				impersonating: true,
+				adminUserId,
+				impersonationExpiresAt: impersonationExpiresAt.toISOString(),
+				sessionType: "impersonation",
+			},
+			{ notAfter: impersonationExpiresAt },
+		);
 
 		await logAdminAction(adminUserId, "impersonate", targetUserId);
 
 		return {
-			session: { token, expiresAt: impersonationExpiresAt },
+			session: { token, expiresAt: session.expiresAt },
 			impersonating: true,
 		};
 	}

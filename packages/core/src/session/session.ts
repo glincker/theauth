@@ -173,6 +173,17 @@ export function createSessionManager(config: SessionConfig, db: Database): Sessi
 		};
 	}
 
+	/** Covers rows written before the impersonation deadline was applied to `expiresAt`. */
+	function isExpired(
+		row: { expiresAt: Date; metadata: Record<string, unknown> | null },
+		now: Date,
+	): boolean {
+		if (row.expiresAt <= now) return true;
+		if (row.metadata?.sessionType !== "impersonation") return false;
+		const deadline = row.metadata.impersonationExpiresAt;
+		return typeof deadline === "string" && new Date(deadline) <= now;
+	}
+
 	// public API
 
 	/**
@@ -343,7 +354,7 @@ export function createSessionManager(config: SessionConfig, db: Database): Sessi
 
 		// Belt-and-suspenders: also check DB expiry (token expiry is the same but
 		// allows for clock skew during revokeAll / manual deletion flows).
-		if (row.expiresAt <= now) {
+		if (isExpired(row, now)) {
 			// Clean up expired row opportunistically.
 			await db.delete(sessions).where(eq(sessions.id, sessionId));
 			return null;
@@ -379,7 +390,7 @@ export function createSessionManager(config: SessionConfig, db: Database): Sessi
 		// Filter out expired sessions (they may not have been cleaned up yet)
 		// and sort newest first.
 		return rows
-			.filter((row) => row.expiresAt > now)
+			.filter((row) => !isExpired(row, now))
 			.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
 			.map(rowToSession);
 	}
