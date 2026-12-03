@@ -26,7 +26,7 @@ export interface MobileOAuthConfig {
 export const MOBILE_COOKIE = "theauth_mobile_oauth";
 
 const PENDING = "mobile-oauth:pending";
-const EXCHANGE = "mobile-oauth:exchange";
+export const MOBILE_EXCHANGE = "mobile-oauth:exchange";
 const PENDING_TTL_SECONDS = 600;
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
 const VERIFIER_RE = /^[A-Za-z0-9._~-]{43,128}$/;
@@ -94,7 +94,7 @@ export function createMobileOAuth(
 		async issueCode(flow, userId) {
 			const made = await tokens.createToken({
 				purpose: "custom",
-				identifier: EXCHANGE,
+				identifier: MOBILE_EXCHANGE,
 				metadata: { userId, challenge: flow.challenge },
 				ttlSeconds: codeTtl,
 			});
@@ -107,7 +107,7 @@ export function createMobileOAuth(
 			// The code is consumed even when the verifier is wrong, so a stolen
 			// code cannot be retried with guesses.
 			const used = await tokens.validateToken(code, "custom");
-			if (!used.success || used.data.identifier !== EXCHANGE) return null;
+			if (!used.success || used.data.identifier !== MOBILE_EXCHANGE) return null;
 			const { userId, challenge } = used.data.metadata ?? {};
 			if (typeof userId !== "string" || typeof challenge !== "string") return null;
 			return (await verifyS256(verifier, challenge)) ? userId : null;

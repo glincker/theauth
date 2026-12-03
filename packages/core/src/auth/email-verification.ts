@@ -248,6 +248,18 @@ export function createEmailVerificationModule(
 			resolvedUserId = user.id;
 		}
 
+		// A token proves the address it was mailed to, which must still be the account's own.
+		const account = await db
+			.select({ email: users.email })
+			.from(users)
+			.where(eq(users.id, resolvedUserId));
+		if (!account[0] || normalizeEmail(account[0].email) !== normalizeEmail(email)) {
+			return {
+				success: false,
+				error: makeError("INVALID_TOKEN", "Invalid or expired verification token"),
+			};
+		}
+
 		// Mark email as verified
 		await db
 			.update(users)

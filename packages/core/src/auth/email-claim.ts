@@ -9,15 +9,17 @@
  * before the address was proven.
  */
 
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type { Database } from "../db/database.js";
 import {
 	agents,
 	apiKeys,
 	jwtRefreshTokens,
+	oauthAuthorizationCodes,
 	oidcAuthCodes,
 	oidcRefreshTokens,
+	oneTimeTokens,
 	passkeyCredentials,
 	refreshTokenFamilies,
 	refreshTokens,
@@ -27,6 +29,7 @@ import {
 	usernameAccounts,
 	users,
 } from "../db/schema.js";
+import { MOBILE_EXCHANGE } from "./oauth/mobile.js";
 import { oauthAccounts } from "./oauth/schema.js";
 
 /** The columns of the email package's table that a claim has to reset. */
@@ -80,49 +83,100 @@ async function clearIfPresent(run: () => Promise<unknown>): Promise<void> {
 	}
 }
 
+/** Sign-in codes already minted for the account: redeeming one would open a fresh session. */
+async function dropPendingMobileCodes(db: Database, userId: string): Promise<void> {
+	const pending = await db
+		.select({ id: oneTimeTokens.id, metadata: oneTimeTokens.metadata })
+		.from(oneTimeTokens)
+		.where(and(eq(oneTimeTokens.identifier, MOBILE_EXCHANGE), eq(oneTimeTokens.used, false)));
+	const ids = pending.filter((row) => row.metadata?.userId === userId).map((row) => row.id);
+	if (ids.length > 0) await db.delete(oneTimeTokens).where(inArray(oneTimeTokens.id, ids));
+}
+
 async function clearCredentials(
 	db: Database,
 	userId: string,
 	revokeSessions?: (userId: string) => Promise<unknown>,
 ): Promise<void> {
-	// The session manager goes first: its revocation fan-out only sees rows that still exist.
-	try {
-		await revokeSessions?.(userId);
-	} finally {
-		await db.delete(sessions).where(eq(sessions.userId, userId));
-	}
+	const run = async (steps: (() => Promise<unknown>)[]) => {
+		for (const step of steps) await clearIfPresent(step);
+	};
 	const families = db
 		.select({ id: refreshTokenFamilies.id })
 		.from(refreshTokenFamilies)
 		.where(eq(refreshTokenFamilies.userId, userId));
-	const deletes: (() => Promise<unknown>)[] = [
-		() => db.delete(usernameAccounts).where(eq(usernameAccounts.userId, userId)),
-		() => db.delete(oauthAccounts).where(eq(oauthAccounts.userId, userId)),
-		() => db.delete(passkeyCredentials).where(eq(passkeyCredentials.userId, userId)),
-		() => db.delete(totpRecords).where(eq(totpRecords.userId, userId)),
-		() => db.delete(trustedDevices).where(eq(trustedDevices.userId, userId)),
-		() => db.delete(apiKeys).where(eq(apiKeys.userId, userId)),
-		() => db.delete(oidcAuthCodes).where(eq(oidcAuthCodes.userId, userId)),
-		() => db.delete(oidcRefreshTokens).where(eq(oidcRefreshTokens.userId, userId)),
-		() => db.delete(jwtRefreshTokens).where(eq(jwtRefreshTokens.userId, userId)),
-		// Tokens before families: not every SQLite setup enforces the cascade.
-		() => db.delete(refreshTokens).where(inArray(refreshTokens.familyId, families)),
-		() => db.delete(refreshTokenFamilies).where(eq(refreshTokenFamilies.userId, userId)),
-		() => db.update(agents).set({ status: "revoked" }).where(eq(agents.ownerId, userId)),
+	const emailRow = eq(emailAccounts.userId, userId);
+	// Whatever can start a new sign-in goes before the sessions.
+	const logins: (() => Promise<unknown>)[] = [
 		// The row stays so the owner can set a password through the reset flow.
 		() =>
 			db
 				.update(emailAccounts)
 				.set({
 					passwordHash: "cleared",
-					emailVerified: 1,
 					verificationToken: null,
 					resetToken: null,
 					updatedAt: Date.now(),
 				})
-				.where(eq(emailAccounts.userId, userId)),
+				.where(emailRow),
+		() => db.delete(usernameAccounts).where(eq(usernameAccounts.userId, userId)),
+		() => db.delete(oauthAccounts).where(eq(oauthAccounts.userId, userId)),
+		() => db.delete(passkeyCredentials).where(eq(passkeyCredentials.userId, userId)),
+		() => dropPendingMobileCodes(db, userId),
+		() => db.delete(oauthAuthorizationCodes).where(eq(oauthAuthorizationCodes.userId, userId)),
+		() => db.delete(oidcAuthCodes).where(eq(oidcAuthCodes.userId, userId)),
 	];
-	for (const run of deletes) await clearIfPresent(run);
+	const endSessions = async () => {
+		// The session manager goes first: its revocation fan-out only sees rows that still exist.
+		try {
+			await revokeSessions?.(userId);
+		} finally {
+			await db.delete(sessions).where(eq(sessions.userId, userId));
+		}
+	};
+	const held: (() => Promise<unknown>)[] = [
+		() => db.delete(totpRecords).where(eq(totpRecords.userId, userId)),
+		() => db.delete(trustedDevices).where(eq(trustedDevices.userId, userId)),
+		() => db.delete(apiKeys).where(eq(apiKeys.userId, userId)),
+		() => db.delete(oidcRefreshTokens).where(eq(oidcRefreshTokens.userId, userId)),
+		() => db.delete(jwtRefreshTokens).where(eq(jwtRefreshTokens.userId, userId)),
+		// Tokens before families: not every SQLite setup enforces the cascade.
+		() => db.delete(refreshTokens).where(inArray(refreshTokens.familyId, families)),
+		() => db.delete(refreshTokenFamilies).where(eq(refreshTokenFamilies.userId, userId)),
+		() => db.update(agents).set({ status: "revoked" }).where(eq(agents.ownerId, userId)),
+	];
+	// A request already authenticated when the claim began can write after its table was cleared,
+	// so sweep twice. Not a transaction: a request slower than the whole claim can still land.
+	for (let pass = 0; pass < 2; pass++) {
+		await run(logins);
+		await endSessions();
+		await run(held);
+	}
+	await endSessions();
+	// Last, so a claim that failed part way is not mistaken for a proven address on retry.
+	await run([() => db.update(emailAccounts).set({ emailVerified: 1 }).where(emailRow)]);
+}
+
+/** True when the email package recorded a completed verification for this account. */
+async function emailPackageVerified(db: Database, userId: string): Promise<boolean> {
+	let verified = false;
+	await clearIfPresent(async () => {
+		const rows = await db
+			.select({ emailVerified: emailAccounts.emailVerified })
+			.from(emailAccounts)
+			.where(eq(emailAccounts.userId, userId));
+		verified = rows.some((row) => row.emailVerified === 1);
+	});
+	return verified;
+}
+
+/** True when someone has shown control of the account's mailbox, through core or the email package. */
+export async function isMailboxProven(db: Database, userId: string): Promise<boolean> {
+	const rows = await db
+		.select({ emailVerified: users.emailVerified })
+		.from(users)
+		.where(eq(users.id, userId));
+	return rows[0]?.emailVerified === 1 || (await emailPackageVerified(db, userId));
 }
 
 /** Mark the address verified. On a first proof, also drop credentials made before it. */
@@ -137,7 +191,9 @@ export async function claimVerifiedMailbox(
 	)[0];
 	if (!row || row.emailVerified === 1) return;
 
-	if (options.clearUnverifiedCredentials) await clearCredentials(db, userId, revokeSessions);
+	if (options.clearUnverifiedCredentials && !(await emailPackageVerified(db, userId))) {
+		await clearCredentials(db, userId, revokeSessions);
+	}
 	await db
 		.update(users)
 		.set({ emailVerified: 1, updatedAt: new Date() })
