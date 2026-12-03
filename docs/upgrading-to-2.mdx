@@ -473,3 +473,7 @@ Google One Tap, magic link and email OTP no longer trust an unverified account. 
 - Escape hatches, all off by default: `unsafeAllowUnverifiedEmailLinking` on `oneTap()` and `oauth()`, and `keepUnverifiedCredentials` on `magicLink` and `emailOtp`.
 
 If your existing One Tap users were created by your own sign-up flow with unverified addresses, set `emailVerified` for them before upgrading, or they get a 409 at their next sign-in.
+
+## Persistent sessions and migration 0016
+
+Opt-in [persistent sessions](/persistent-sessions) add migration `0016-persistent-sessions`, two new tables, applied only when `auth.session.persistent` is set. Without that key nothing changes. [Upgrading to persistent sessions](/persistent-sessions-upgrade) covers the new startup check, behavior changes and downgrading.

@@ -61,6 +61,14 @@ The linter reads the real `createTheAuth` config (`TheAuthConfig`). Settings tha
 ### sec.cookie.host_prefix_missing (low)
 `auth.session` is set, `baseUrl` is not localhost, and `auth.session.cookieName` (default `theauth_session`) does not start with `__Host-`. The prefix stops a sibling subdomain from overwriting the cookie. Fires on the default name.
 
+<a id="sec-persistent-lifetime-long"></a>
+### sec.persistent.lifetime_long (medium)
+[`auth.session.persistent`](/persistent-sessions) is set with `idleTimeoutMs` over 30 days or `absoluteLifetimeMs` over 90 days, so a stolen remember cookie stays useful for longer. Move the ceilings with `THEAUTH_DOCTOR_PERSISTENT_MAX_IDLE_MS` and `THEAUTH_DOCTOR_PERSISTENT_MAX_ABSOLUTE_MS` (milliseconds).
+
+<a id="sec-persistent-idle-missing"></a>
+### sec.persistent.idle_missing (medium)
+`auth.session.persistent` has an `idleTimeoutMs` (default 30 days) that is not shorter than `absoluteLifetimeMs` (default 90 days), so an unused device lives as long as a used one. Set the idle timeout below the absolute lifetime.
+
 <a id="sec-password-pbkdf2-low"></a>
 ### sec.password.pbkdf2_low (high)
 `username.pbkdf2Iterations`, `passwordReset.pbkdf2Iterations` or `THEAUTH_PBKDF2_ITERATIONS` resolves below 600000 (the core default) for a flow that is configured.

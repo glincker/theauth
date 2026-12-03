@@ -27,6 +27,11 @@ Install the SDK with `pnpm add @glinr/theauth`. The full text of every page is i
 - [Session model](https://docs.theauth.dev/sessions): Cookie sessions, JWT tokens, ephemeral agent sessions, CSRF protection, session freshness, and lifecycle management.
 - [JWT sessions](https://docs.theauth.dev/jwt-sessions): Issue short-lived JWT access tokens and rotate refresh tokens with createJwtSessionModule. Stateless access token verification, refresh tokens tracked in the database.
 - [Session hardening](https://docs.theauth.dev/session-hardening): Opt-in (experimental) cookie cache, idle timeout, refresh token reuse grace, per-request base URLs, stateless sessions and federated logout.
+- [Persistent sessions](https://docs.theauth.dev/persistent-sessions): Opt-in "keep me signed in" with a rotating remember cookie, reuse detection, device management and an explicit refresh endpoint.
+- [Persistent sessions API](https://docs.theauth.dev/persistent-sessions-api): Configuration types, the theauth.persistentSessions methods, HTTP routes, status codes and cookies of persistent sessions.
+- [Persistent sessions in the client and React](https://docs.theauth.dev/persistent-sessions-client): Send the remember choice, refresh and retry once on session_expired, keep tabs in step and use usePersistentSession in React.
+- [Upgrading to persistent sessions](https://docs.theauth.dev/persistent-sessions-upgrade): Add "keep me signed in" to a running app, what changes once it is on, rolling it out, turning it off and downgrading.
+- [Persistent sessions threat model](https://docs.theauth.dev/persistent-sessions-threat-model): Assets, threats, mitigations and residual risks of the opt-in "keep me signed in" feature.
 - [Cookie options](https://docs.theauth.dev/cookies): How theAuth sets session cookies, how to customize them, and the defaults for cross-subdomain and cross-origin setups.
 - [One-time tokens](https://docs.theauth.dev/one-time-tokens): Single-use tokens for email verification, password resets, invitations, and custom flows.
 - [Secondary storage](https://docs.theauth.dev/secondary-storage): Choose where TheAuth keeps rate limit counters, device codes and other short-lived state. Memory, your database, Cloudflare KV, Redis, or your own store.
