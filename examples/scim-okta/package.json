@@ -9,7 +9,7 @@
   "dependencies": {
     "@glinr/theauth": "workspace:*",
     "@glinr/theauth-hono": "workspace:*",
-    "hono": "^4.13.19",
+    "hono": "^4.13.20",
     "@hono/node-server": "^2.1.8",
     "better-sqlite3": "^12.9.0"
   },
