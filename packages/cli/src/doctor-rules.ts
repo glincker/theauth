@@ -1,3 +1,5 @@
+import type { PersistentLifetimes } from "./persistent-rules.js";
+import { persistentProblems } from "./persistent-rules.js";
 import type { DoctorCheck } from "./tools-commands.js";
 
 /**
@@ -34,7 +36,10 @@ export interface RuleConfig {
 	trustedProxy?: { trustedProxyCount?: number; trustedHeader?: string };
 	secondaryStorage?: unknown;
 	audit?: { tamperEvident?: boolean; hmacKey?: string };
-	auth?: { adapter?: unknown; session?: { secret?: string; maxAge?: number } };
+	auth?: {
+		adapter?: unknown;
+		session?: { secret?: string; maxAge?: number; persistent?: PersistentLifetimes };
+	};
 	username?: { password?: { minLength?: number }; pbkdf2Iterations?: number };
 	passwordReset?: { pbkdf2Iterations?: number; sendResetEmail?: unknown };
 	totp?: unknown;
@@ -122,6 +127,12 @@ function sessionRules(c: RuleConfig): DoctorRule[] {
 			"Set auth.session.maxAge to 2592000 or less.",
 		),
 	];
+}
+
+function persistentRules(c: RuleConfig, env: RuleEnv): DoctorRule[] {
+	return persistentProblems(c.auth?.session?.persistent, env).map((p) =>
+		rule(p.id, "warn", p.message, p.fix),
+	);
 }
 
 function cookieRules(c: RuleConfig): DoctorRule[] {
@@ -349,6 +360,7 @@ function auditRules(c: RuleConfig): DoctorRule[] {
 const RULES: RuleFn[] = [
 	(c) => secretRules(c),
 	(c) => sessionRules(c),
+	persistentRules,
 	(c) => cookieRules(c),
 	(c) => proxyRules(c),
 	(c) => mfaRules(c),

@@ -141,6 +141,23 @@ describe("lintSecurity", () => {
 		],
 	];
 
+	cases.push(
+		[
+			"sec.persistent.lifetime_long",
+			{
+				...CLEAN,
+				auth: { session: { ...CLEAN.auth?.session, persistent: { idleTimeoutMs: 5e9 } } },
+			},
+		],
+		[
+			"sec.persistent.idle_missing",
+			{
+				...CLEAN,
+				auth: { session: { ...CLEAN.auth?.session, persistent: { absoluteLifetimeMs: 1e8 } } },
+			},
+		],
+	);
+
 	it.each(cases)("fires %s", (id, config, env) => {
 		expect(ids(config, env)).toContain(id);
 	});
