@@ -133,7 +133,11 @@ async function liveSessionWins(
 		return refused("remember_invalid");
 	}
 	if (family.userId !== session.userId) return refused("remember_invalid");
-	return family.sessionId === session.id ? null : kept(family, session);
+	if (family.sessionId === session.id) return null;
+	// A device that can no longer refresh must not look alive just because another session is.
+	const dead =
+		family.revokedAt !== null || family.forgottenAt !== null || familyExpired(family, ctx.clock());
+	return dead ? refused("remember_invalid") : kept(family, session);
 }
 
 export async function refreshSession(
