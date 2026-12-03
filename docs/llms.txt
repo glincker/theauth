@@ -2,7 +2,7 @@
 
 > Open-source auth for AI agents and humans. Agent identity, delegation, MCP OAuth 2.1, passkeys and SSO for TypeScript.
 
-Install the SDK with `pnpm add @glinr/theauth`. The full text of every page is in llms-full.txt.
+Install the SDK with `pnpm add @glinr/theauth`. These pages describe the repository, which can be ahead of npm: on 2026-12-03 npm served 1.2.0 of the core package. Check https://github.com/glincker/theauth/blob/main/docs/NPM-STATUS.md. The full text of every page is in llms-full.txt.
 
 ## Docs
 

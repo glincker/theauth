@@ -1,37 +1,52 @@
-# theAuth
+<p align="center">
+  <a href="https://github.com/glincker/theauth"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/switch-typescript-dark.svg"><img src=".github/readme/switch-typescript-light.svg" alt="theAuth for TypeScript (this repository)" height="40"></picture></a>
+  <a href="https://github.com/glincker/theauth-go"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/switch-go-dark.svg"><img src=".github/readme/switch-go-light.svg" alt="theAuth for Go" height="40"></picture></a>
+</p>
 
-Open-source TypeScript auth that gives AI agents their own identity, scoped permissions, delegation and an audit trail, next to normal human sign in.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/readme/banner-dark.svg">
+    <img src=".github/readme/banner-light.svg" alt="theAuth, a TypeScript auth library for people and AI agents: agent identity, delegation, audit, MCP OAuth 2.1, passkeys and SSO" width="880">
+  </picture>
+</p>
 
-[![npm](https://img.shields.io/npm/v/@glinr/theauth?style=flat&label=npm)](https://www.npmjs.com/package/@glinr/theauth)
-[![CI](https://img.shields.io/github/actions/workflow/status/glincker/theauth/ci.yml?branch=main&style=flat&label=CI)](https://github.com/glincker/theauth/actions/workflows/ci.yml)
+# theAuth: TypeScript auth library
+
+**Self-hosted auth for people and AI agents.** Each agent gets its own token, scoped permissions, delegation and an audit trail, in your app and your database.
+
+[![npm](https://img.shields.io/npm/v/@glinr/theauth?label=npm)](https://www.npmjs.com/package/@glinr/theauth)
+[![CI](https://github.com/glincker/theauth/actions/workflows/ci.yml/badge.svg)](https://github.com/glincker/theauth/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/glincker/theauth/actions/workflows/codeql.yml/badge.svg)](https://github.com/glincker/theauth/actions/workflows/codeql.yml)
-[![License](https://img.shields.io/github/license/glincker/theauth?style=flat&label=license)](LICENSE)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/glincker/theauth/badge)](https://scorecard.dev/viewer/?uri=github.com/glincker/theauth)
+[![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/glincker/theauth?style=flat&logo=github)](https://github.com/glincker/theauth/stargazers)
 
-[Website](https://theauth.dev) | [Docs](https://docs.theauth.dev) | [Quickstart](https://docs.theauth.dev/quickstart) | [Playground](https://docs.theauth.dev/playground) | [Examples](examples) | [Go library](https://github.com/glincker/theauth-go)
+```bash
+npm install @glinr/theauth@1.2.0
+```
+
+[Quickstart](#quickstart) · [Security](SECURITY.md) · [Status](#status) · [Compare](#how-it-compares) · [Docs](https://docs.theauth.dev)
 
 ## Quickstart
 
-Needs Node 20 or newer. This runs as pasted, with an in-memory SQLite database.
+Needs Node 20 or newer. Save as `quickstart.mjs` and run `node quickstart.mjs`. It uses an in-memory SQLite database.
 
-The snippet needs 2.0.0, the version in this repo. npm `latest` was 1.2.0 on 2026-10-31, which has no `auth.user`. I ran it against a local build and got the output in the comments, so build `packages/core` until 2.0.0 ships.
-
-```bash
-npm install @glinr/theauth
-```
-
-```typescript
-import { createTheAuth } from "@glinr/theauth";
+```javascript
+import { createTheAuth, users } from "@glinr/theauth";
 
 const auth = await createTheAuth({
   database: { provider: "sqlite", url: ":memory:" },
   agents: { enabled: true },
 });
 
-// An agent needs an owner row. Human sign in creates these for you.
-const owner = await auth.user.create({ email: "owner@example.com", name: "Owner" });
+// Every agent has a human owner.
+const now = new Date();
+await auth.db.insert(users).values({
+  id: "user-1", email: "owner@example.com", name: "Owner", createdAt: now, updatedAt: now,
+});
 
 const agent = await auth.agent.create({
-  ownerId: owner.id,
+  ownerId: "user-1",
   name: "github-reader",
   type: "autonomous",
   permissions: [{ resource: "mcp:github:*", actions: ["read"] }],
@@ -39,49 +54,103 @@ const agent = await auth.agent.create({
 
 const read = await auth.authorize(agent.id, { action: "read", resource: "mcp:github:repos" });
 const write = await auth.authorize(agent.id, { action: "write", resource: "mcp:github:repos" });
-console.log(read.allowed, read.code); // true allowed
-console.log(write.allowed, write.code); // false no_permission
+console.log(read.allowed, write.allowed); // true false
+console.log(write.reason); // why it was denied
 ```
 
-`agent.token` starts with `ta_` and is shown once. To serve this over HTTP, mount a [framework adapter](https://docs.theauth.dev/packages#framework-adapters).
+`agent.token` is returned when the agent is created. Next: the [documentation](https://docs.theauth.dev) and [examples](examples). Both follow this repository, which is ahead of npm (see [Status](#status)).
 
-## Why
+## What it solves
 
-Agents are principals with owners, not shared API keys. A parent agent can hand part of its permissions to a child, and revoking any link takes effect on the next call. Every decision returns a machine-readable code and writes an audit row.
+| Your problem | What theAuth does |
+|---|---|
+| Agents share one API key with full access | Gives each agent its own token and a list of allowed actions and resources |
+| A sub-agent needs part of its parent's access | Delegates a subset with an expiry; revoking the parent cuts it off |
+| You cannot tell what an agent did | Writes an audit row for each authorization, with an optional hash chain |
+| Some actions need a person to say yes | A permission can require approval before it passes |
+| MCP clients expect OAuth 2.1 | Ships MCP authorization server functions in `@glinr/theauth/mcp` |
 
-It runs on Node, Bun, Deno and Cloudflare Workers with four runtime dependencies in core (`drizzle-orm`, `jose`, `sql.js`, `zod`). No hosted service needed.
+## Features
+
+Everything in this table is exported by `@glinr/theauth` 1.2.0 on npm.
+
+| | Area | What you get |
+|:-:|---|---|
+| <img src=".github/readme/icons/agent.svg" width="24" height="24" alt=""> | **Agents** | Agent tokens, rotation, revocation, permissions with constraints, delegation, approvals, budget policies |
+| <img src=".github/readme/icons/observe.svg" width="24" height="24" alt=""> | **Audit** | Query and export, optional tamper-evident chain with verification |
+| <img src=".github/readme/icons/server.svg" width="24" height="24" alt=""> | **MCP and OAuth** | MCP authorization server, token exchange, DPoP proof checks, client ID metadata documents |
+| <img src=".github/readme/icons/signin.svg" width="24" height="24" alt=""> | **Sign-in** | Magic links, email codes, phone, username and password, 48 OAuth providers and presets |
+| <img src=".github/readme/icons/passkey.svg" width="24" height="24" alt=""> | **Passkeys and MFA** | WebAuthn passkeys and TOTP |
+| <img src=".github/readme/icons/enterprise.svg" width="24" height="24" alt=""> | **Teams and SSO** | Organizations, admin, API keys, OIDC SSO, SCIM, SAML (experimental) |
+| <img src=".github/readme/icons/storage.svg" width="24" height="24" alt=""> | **Storage** | SQLite and Postgres through Drizzle, Cloudflare D1 binding |
+| <img src=".github/readme/icons/terminal.svg" width="24" height="24" alt=""> | **Moving in** | User import and lazy password migration in `@glinr/theauth/migrate` |
 
 ## Status
 
-Versions follow [STABILITY.md](STABILITY.md): stable is 1.0 or later, beta is 0.2 to 0.9, experimental is 0.1.
+Checked against the npm registry on 2026-12-03. Details and the full package list: [what npm serves](docs/NPM-STATUS.md).
 
-| Area | Status | Notes |
-|---|---|---|
-| Core, email, MCP, gateway, CLI, client | Stable | SemVer, breaking changes only in majors. Repo is at core 2.0.0, npm is at 1.2.0 |
-| React, Vue, Svelte, Expo, Electron, UI, dashboard, test utils | Beta | May change between minor releases |
-| Browser extension package | Experimental | 0.1.0 |
-| SAML | Experimental | Our own verifier, no independent audit |
-| Cookie session cache | Experimental, opt in | Can lag a revocation by up to its `maxAge` |
-| Databases | SQLite tested in CI | Postgres run by hand, D1 untested, MySQL unsupported |
+| Area | State |
+|---|---|
+| `@glinr/theauth` | 1.2.0 on npm. This repository is at 2.0.0, which is **not published** |
+| Only in the repository | Built-in email and password, `auth.user`, the `@glinr/theauth/http` handler and the other [2.0.0 changes](packages/core/CHANGELOG.md) |
+| Framework adapters, email and gateway packages | Published, but they accept core below 1.0. Installing an adapter or the email package together with core makes npm pick core 0.8.0 |
+| `@glinr/theauth-cli` | Version 1.2.0 on npm does not install |
+| `@glinr/theauth-client`, `@glinr/theauth-mcp` | 1.1.1 on npm, install cleanly |
+| SAML | Experimental, no independent audit |
+| Databases | SQLite is tested in CI. Postgres is run by hand, D1 is untested, MySQL is not supported ([details](docs/packages.mdx)) |
 
-All 30-odd packages, versions and every known limit: [Packages and status](https://docs.theauth.dev/packages). Not sure it fits? Read [When not to use theAuth](https://docs.theauth.dev/when-not-to-use).
+Version rules are in [STABILITY.md](STABILITY.md).
 
-## Packages
+## How it compares
 
-The full table with versions and maturity lives in [Packages and status](https://docs.theauth.dev/packages). Core is in [`packages/core`](packages/core).
+| | theAuth 1.2.0 | Better Auth | Auth.js | Clerk | Auth0 |
+|---|---|---|---|---|---|
+| Runs as | Library | Library or self-hosted server | Library | Hosted service | Hosted service |
+| Passkeys | Yes | Plugin | Experimental | Paid in production | Yes |
+| SAML | Experimental | Plugin | Through BoxyHQ | Paid in production | Yes |
+| OAuth server for MCP | Yes | Plugin | | Yes | Yes |
+| Agent identity | Yes | Plugin, not yet stable | | Agents act as the user | Early access |
+| Hosted dashboard | | Paid add-on | | Yes | Yes |
 
-## Related
+A blank cell means we did not verify it. Sources, retrieval dates and when each of the others is the better pick: [docs/COMPARISON.md](docs/COMPARISON.md). Also read [when not to use theAuth](docs/when-not-to-use.mdx).
 
-- [theauth-go](https://github.com/glincker/theauth-go): the Go server library (v2), with the same model. It is separate from the Go REST client in [`sdks/go`](sdks/go).
-- [Python client](https://pypi.org/project/theauth/) and [Terraform provider](https://registry.terraform.io/providers/glincker/theauth).
-- Formerly kavachOS: see the [rename map](RENAME-MAP.md).
+## <img src=".github/readme/icons/shield.svg" width="24" height="24" alt=""> Trust and security
 
-## How this was built
+| Check it yourself | Where |
+|---|---|
+| Private vulnerability reporting, or support@glinr.com | [Security policy](SECURITY.md) |
+| Tests, CodeQL, OSV scan, dependency review, Scorecard | [Workflows](.github/workflows) |
+| 581 test files under `packages/` (counted 2026-12-03) | [packages](packages) |
+| npm provenance attestation on `@glinr/theauth` 1.2.0 | [npm](https://www.npmjs.com/package/@glinr/theauth/v/1.2.0) |
+| MIT license, governance and maintainers | [License](LICENSE), [Governance](GOVERNANCE.md), [Maintainers](MAINTAINERS.md) |
 
-Parts of this codebase were written with AI assistance. The code is covered by about 5,000 test cases (a textual count, see [by the numbers](https://docs.theauth.dev/packages#by-the-numbers)) plus CodeQL in CI. It has had no third party security audit. If you find a problem, open an issue or report it privately as described in [SECURITY.md](SECURITY.md).
+Know before you adopt: the first commit is dated 2026-03-21 and there has been no third party security audit.
 
-## Contributing and license
+## Contribute
 
-Questions: [Discussions](https://github.com/glincker/theauth/discussions) or the [GLINR Discord](https://discord.gg/Ar5pcaZB99). See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
+- **Star** [glincker/theauth](https://github.com/glincker/theauth) if it is useful to you.
+- **Ask or report** in [Discussions](https://github.com/glincker/theauth/discussions), [issues](https://github.com/glincker/theauth/issues) or the [GLINR Discord](https://discord.gg/Ar5pcaZB99).
+- **Contribute** with [CONTRIBUTING](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md).
 
-[MIT](LICENSE). Built by [GLINCKER](https://glincker.com), a [GLINR STUDIOS](https://glinr.com) company.
+Formerly kavachOS: see the [rename map](RENAME-MAP.md). The Go library is [glincker/theauth-go](https://github.com/glincker/theauth-go).
+
+## Made by
+
+<p align="center"><sub>Built by <a href="https://glincker.com">GLINCKER</a>, a <a href="https://glinr.com">GLINR STUDIOS</a> company. More from the team:</sub></p>
+
+<table align="center">
+  <tr>
+    <td align="center" width="33%">
+      <a href="https://glinr.com"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/glinr-studios-dark.svg"><img src=".github/readme/glinr-studios-light.svg" alt="GLINR Studios" height="30"></picture></a><br />
+      <sub>Open source from the team behind theAuth</sub>
+    </td>
+    <td align="center" width="33%">
+      <a href="https://levelrail.com"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@main/public/icons/levelrail/default.svg" height="40" alt="" /><br /><b>Levelrail</b></a><br />
+      <sub>Self-hosted deployment platform. Git push, HTTPS, logs, rollback.</sub>
+    </td>
+    <td align="center" width="33%">
+      <a href="https://thesvg.org"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@main/public/icons/thesvg/default.svg" height="40" alt=""><br /><b>theSVG</b></a><br />
+      <sub>Open SVG brand library with logos, icons and flags.</sub>
+    </td>
+  </tr>
+</table>
