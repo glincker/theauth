@@ -1,12 +1,12 @@
 /** Runs the language neutral persistent session scenarios against createTheAuthHandler. */
 
-import { sql } from "drizzle-orm";
 import { expect } from "vitest";
+import { createExecutor } from "../../src/db/migrate/executor.js";
 import { REVOKE } from "./revocations.js";
 import { SIGN_IN } from "./signins.js";
 import type { Expectation, Harness, Saved, Scenario, Step } from "./state.js";
 import { familyOf, keep, need, savedOf, sessions, str, userOf } from "./state.js";
-import type { Reply } from "./world.js";
+import type { Backend, Reply } from "./world.js";
 import { call, createUser, createWorld, REMEMBER_COOKIE, SESSION_COOKIE } from "./world.js";
 
 export type { Scenario } from "./state.js";
@@ -130,17 +130,20 @@ async function deviceStep(h: Harness, step: Step): Promise<void> {
 	}
 }
 
+const LIST_TABLES = {
+	sqlite: "SELECT name FROM sqlite_master WHERE type = 'table'",
+	postgres:
+		"SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema()",
+	mysql: "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = DATABASE()",
+};
+
 /** No issued token, or the verifier inside one, may appear anywhere in the database. */
 async function expectHashesOnly(h: Harness): Promise<void> {
-	const tables = (await h.world.db.all(
-		sql`SELECT name FROM sqlite_master WHERE type = 'table'`,
-	)) as unknown[];
-	const names = tables.map((row) => (Array.isArray(row) ? row[0] : (row as { name: string }).name));
+	const exec = createExecutor(h.world.db, h.world.dialect);
+	const names = (await exec.all(LIST_TABLES[exec.dialect])).map((row) => String(row.name));
 	expect(names).toContain("theauth_session_family_tokens");
 	let dump = "";
-	for (const name of names) {
-		dump += JSON.stringify(await h.world.db.all(sql.raw(`SELECT * FROM ${String(name)}`)));
-	}
+	for (const name of names) dump += JSON.stringify(await exec.all(`SELECT * FROM ${name}`));
 	expect(dump.length).toBeGreaterThan(1000);
 	expect(h.issued.length).toBeGreaterThan(4);
 	for (const token of h.issued) {
@@ -224,9 +227,9 @@ const STEPS: Record<string, (h: Harness, step: Step) => Promise<void>> = {
 };
 
 /** Runs one scenario and returns the declared skips it used. */
-export async function runScenario(scenario: Scenario): Promise<string[]> {
+export async function runScenario(scenario: Scenario, backend?: Backend): Promise<string[]> {
 	const h: Harness = {
-		world: await createWorld({ scenario: scenario.config }),
+		world: await createWorld({ scenario: scenario.config, ...(backend && { backend }) }),
 		users: new Map(),
 		saved: new Map(),
 		skipped: new Set(),
