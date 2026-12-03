@@ -6,7 +6,7 @@ Source: https://docs.theauth.dev/
 
 **Auth for AI agents and for the humans behind them.** theAuth gives every agent its own identity, checks permissions at call time and writes an audit row for every decision. It also ships human auth: email and password, magic link, passkeys, TOTP and more, plus 48 OAuth providers. Use either half alone, or both. Runs on Node, edge, Workers, Deno and Bun.
 
-<Note>Building in Go? See the [theAuth Go library docs](/go/getting-started/overview).</Note>
+<Note>Building in Go? See the [theAuth Go library docs](/go/getting-started/overview) and the [theauth-go repository](https://github.com/glincker/theauth-go). Website: [theauth.dev](https://theauth.dev). Source: [glincker/theauth](https://github.com/glincker/theauth). Not sure it fits? Read [When not to use theAuth](/when-not-to-use).</Note>
 
 ## Pick your track
 
@@ -1011,6 +1011,119 @@ All names, logos and trademarks are the property of their respective owners and 
 ## Something missing?
 
 If your provider speaks OIDC, `genericOIDC` covers it with a discovery URL and a client ID. For a framework without an adapter, the core is plain Web `Request` and `Response`, so it mounts anywhere. See [more providers](/auth/more-providers) and the [adapter overview](/adapters).
+
+---
+
+# Packages and status
+
+Source: https://docs.theauth.dev/packages
+
+All packages live in the [theAuth monorepo](https://github.com/glincker/theauth) and publish under `@glinr/`. Versions below come from each `package.json` in the repository on 2026-10-31. These are not always what npm serves: npm `latest` for `@glinr/theauth` was 1.2.0 that day, so check `npm view <package> version` before you rely on a 2.x feature. Maturity follows the version: stable is 1.0 or later, beta is 0.2 to 0.9, experimental is 0.1. See [STABILITY.md](https://github.com/glincker/theauth/blob/main/STABILITY.md) for what a version bump promises.
+
+## Known limits
+
+Read these before you rely on theAuth in production.
+
+- **SAML is experimental.** The verifier is our own code, built on Web Crypto. It passes tests against xmllint and xml-crypto output and has had no independent audit. If you need an audit today, put an audited SAML library in front and pass the identity to your own session code.
+- **The cookie session cache is experimental and opt in.** It can lag a revocation by up to its `maxAge`. See [session hardening](/session-hardening).
+- **MySQL is not supported.** `provider: "mysql"` throws unless you pass `experimental: true`, and the baseline schema does not apply on a real server yet.
+- **Postgres is tested by hand, not in CI.** The full suite runs against Postgres 14 before each release. Only the `pg` driver is supported.
+- **D1 is not tested in CI or by hand yet.** The generated SQLite SQL is applied with `skipMigrations: true`.
+- **Client ID metadata documents (CIMD) on Workers and Deno.** Deno uses `node:dns` like Node. Workers need `createDohResolver()`, or `"none"` with `allowedHosts`. DNS rebinding cannot be fully closed without `allowedHosts`. See [CIMD](/mcp-client-id-metadata).
+- **No published third party security audit.** CI runs tests and CodeQL, which is not a substitute for one.
+
+## Supported databases
+
+| Provider | Use it for | Tested in CI |
+|---|---|---|
+| `sqlite` (sql.js) | Tests, CI, demos. In memory only. | Yes |
+| `sqlite-native` (better-sqlite3) | One process, a database file on disk. | Yes |
+| `postgres` (`pg`) | Several instances or real traffic. | No, run by hand |
+| `d1` | Cloudflare Workers. | No |
+| `mysql` | Not supported. | No |
+
+The Prisma adapter reads and writes theAuth tables from code that already uses Prisma. Picking a store and a secondary store: [choose storage](/choose-storage).
+
+## Core packages
+
+| Package | Version | Maturity | What it does |
+|---|---|---|---|
+| [`@glinr/theauth`](https://github.com/glincker/theauth/tree/main/packages/core) | 2.0.0 | Stable | Agent identity, delegation, MCP OAuth 2.1 server, DPoP, passkeys, audit |
+| [`@glinr/theauth-email`](https://github.com/glincker/theauth/tree/main/packages/auth/email) | 4.1.1 | Stable | Email and password sign in |
+| [`@glinr/theauth-mcp`](https://github.com/glincker/theauth/tree/main/packages/mcp) | 2.0.0 | Stable | Read-only MCP server to inspect agents, permissions and audit |
+| [`@glinr/theauth-gateway`](https://github.com/glincker/theauth/tree/main/packages/gateway) | 4.2.0 | Stable | Auth proxy in front of any API or MCP server |
+| [`@glinr/theauth-cli`](https://github.com/glincker/theauth/tree/main/packages/cli) | 1.3.0 | Stable | `init`, `doctor`, migrations, dashboard (also `npx theauth`) |
+| [`@glinr/theauth-client`](https://github.com/glincker/theauth/tree/main/packages/client) | 1.2.0 | Stable | TypeScript client for the REST API |
+| [`@glinr/theauth-plugin-discovery`](https://github.com/glincker/theauth/tree/main/packages/plugins/discovery) | 4.0.2 | Stable | A2A agent card discovery |
+| [`@glinr/theauth-plugin-telemetry`](https://github.com/glincker/theauth/tree/main/packages/plugins/telemetry) | 4.1.0 | Stable | OpenTelemetry spans from auth events |
+| [`@glinr/theauth-react`](https://github.com/glincker/theauth/tree/main/packages/react) | 0.8.0 | Beta | React hooks |
+| [`@glinr/theauth-vue`](https://github.com/glincker/theauth/tree/main/packages/vue) | 0.4.0 | Beta | Vue 3 composables |
+| [`@glinr/theauth-svelte`](https://github.com/glincker/theauth/tree/main/packages/svelte) | 0.4.0 | Beta | Svelte stores |
+| [`@glinr/theauth-expo`](https://github.com/glincker/theauth/tree/main/packages/expo) | 0.5.0 | Beta | React Native and Expo client |
+| [`@glinr/theauth-electron`](https://github.com/glincker/theauth/tree/main/packages/electron) | 0.4.0 | Beta | Electron client |
+| [`@glinr/theauth-ui`](https://github.com/glincker/theauth/tree/main/packages/ui) | 0.4.0 | Beta | Prebuilt auth components |
+| [`@glinr/theauth-ui-headless`](https://github.com/glincker/theauth/tree/main/packages/ui-headless) | 0.2.0 | Beta | Unstyled account components |
+| [`@glinr/theauth-dashboard`](https://github.com/glincker/theauth/tree/main/packages/dashboard) | 0.4.0 | Beta | Admin UI for agents, permissions and audit |
+| [`@glinr/theauth-agent-frameworks`](https://github.com/glincker/theauth/tree/main/packages/agent-frameworks) | 0.2.0 | Beta | Tool guard with human approval for LangChain.js, LangGraph and Mastra |
+| [`@glinr/theauth-conformance`](https://github.com/glincker/theauth/tree/main/packages/conformance) | 0.3.0 | Beta | Black-box conformance suite for OAuth 2.1 and MCP servers |
+| [`@glinr/theauth-test-utils`](https://github.com/glincker/theauth/tree/main/packages/test-utils) | 0.3.0 | Beta | Mock providers, factories and assertions |
+| [`@glinr/create-theauth-app`](https://github.com/glincker/theauth/tree/main/packages/create-theauth-app) | 0.6.0 | Beta | Scaffold an app |
+| [`@glinr/theauth-extension`](https://github.com/glincker/theauth/tree/main/packages/extension) | 0.1.0 | Experimental | OAuth 2.1 for Manifest V3 browser extensions |
+
+## Framework adapters
+
+Every adapter wraps one core handler, so all of them serve the same routes with the same status codes ([route reference](/adapters/routes)).
+
+| Adapter | Version | Docs |
+|---|---|---|
+| `@glinr/theauth-hono` | 6.0.0 | [Hono](/adapters/hono) |
+| `@glinr/theauth-nextjs` | 6.0.0 | [Next.js](/adapters/nextjs) |
+| `@glinr/theauth-express` | 6.0.0 | [Express](/adapters/express) |
+| `@glinr/theauth-fastify` | 6.0.0 | [Fastify](/adapters/fastify) |
+| `@glinr/theauth-nestjs` | 6.0.0 | [NestJS](/adapters/nestjs) |
+| `@glinr/theauth-nuxt` | 6.0.0 | [Nuxt](/adapters/nuxt) |
+| `@glinr/theauth-sveltekit` | 6.0.0 | [SvelteKit](/adapters/sveltekit) |
+| `@glinr/theauth-astro` | 6.0.0 | [Astro](/adapters/astro) |
+| `@glinr/theauth-solidstart` | 6.0.0 | [SolidStart](/adapters/solidstart) |
+| `@glinr/theauth-tanstack` | 6.0.0 | [TanStack Start](/adapters/tanstack) |
+| `@glinr/theauth-prisma` | 4.1.0 | [Prisma](/prisma) |
+| `@glinr/theauth-nextjs-auth` | 1.0.0 | Next.js client for external auth backends |
+
+Mounting Hono, for example:
+
+```typescript
+import { Hono } from "hono";
+import { createTheAuth } from "@glinr/theauth";
+import { theAuthHono } from "@glinr/theauth-hono";
+
+const auth = await createTheAuth({
+  database: { provider: "postgres", url: process.env.DATABASE_URL! },
+});
+
+const app = new Hono();
+app.route("/api/theauth", theAuthHono(auth, { authenticate }));
+```
+
+`authenticate` resolves the caller from the request, see the [Hono guide](/adapters/hono).
+
+## Other languages
+
+- [theauth-go](https://github.com/glincker/theauth-go) is the Go server library (v2). See the [Go library docs](/go/getting-started/overview).
+- A [Go REST client](/sdk-go) and a [Python client](https://pypi.org/project/theauth/) ([source](https://github.com/glincker/theauth/tree/main/sdks/python)) for the TypeScript server, both checked against the generated [`openapi.json`](https://github.com/glincker/theauth/blob/main/sdks/openapi.json).
+- A [Terraform provider](https://registry.terraform.io/providers/glincker/theauth) ([source](https://github.com/glincker/theauth/tree/main/sdks/terraform)).
+
+## Devices and robots
+
+Devices and robots use the same model as agents. A sensor, gateway or machine can hold its own credentials (a pre shared key, a signing key or a TLS client certificate), enroll with a claim code or a bulk token, and be revoked live. For ROS 2, `theauth ros2 export` writes the SROS2 and DDS Security files from the robot's permissions, and a gate node asks theAuth before a hazardous command is published. theAuth is not a safety system, so emergency stops stay in the robot's safety controller. See [IoT devices](/iot-devices) and [robotics and ROS 2](/robotics-ros2).
+
+## By the numbers
+
+Generated by `node scripts/stats.mjs` into [`docs/stats.json`](https://github.com/glincker/theauth/blob/main/docs/stats.json).
+
+- 48 OAuth providers: 22 first class and 26 presets
+- 10 framework adapters
+- 4 runtime dependencies in core (`drizzle-orm`, `jose`, `sql.js`, `zod`)
+- About 5,277 test cases in 410 test files (a textual count of `it(` and `test(` calls, so approximate)
 
 ---
 
@@ -11336,7 +11449,7 @@ Source: https://docs.theauth.dev/auth/sso
 
 ## Setup
 
-Configure your identity providers when creating the theAuth instance. `theauth.sso` is `null` unless the `sso` key is passed, so use `theauth.sso!.` (or `?.`) in your code. There is no SSO plugin: routes are served through `theauth.sso.handleRequest`.
+Configure your identity providers when creating the theAuth instance. `theauth.sso` is `null` unless the `sso` key is passed, so use `theauth.sso!.` (or `?.`) in your code. There is no SSO plugin: mount `theauth.sso.handleLoginRequest` for sign-in, as shown under [Endpoints](#endpoints).
 
 <Tabs>
 <Tab title="SAML 2.0">
@@ -11503,7 +11616,30 @@ OIDC discovery is fetched automatically from `issuer/.well-known/openid-configur
 
 ## Endpoints
 
-Served by `theauth.sso.handleRequest(request)`. The handler does no authentication of its own, so put your own admin check in front of the connection routes.
+For sign-in, mount `theauth.sso.handleLoginRequest`. It serves only the SAML and OIDC login and callback routes, and returns `null` for everything else, including connection management.
+
+```ts
+async function handler(request: Request): Promise<Response> {
+  const response = await theauth.sso!.handleLoginRequest(request); // [!code highlight]
+  return response ?? new Response('Not found', { status: 404 });
+}
+```
+
+`theauth.sso.handleRequest(request)` serves those routes plus connection create, list and delete. If you mount it, set `authorizeConnectionRoutes`:
+
+```ts
+const theauth = await createTheAuth({
+  database: { provider: 'sqlite-native', url: 'theauth.db' },
+  sso: {
+    saml: [okta],
+    authorizeConnectionRoutes: async (request) => isAdminRequest(request), // your own check // [!code highlight]
+  },
+});
+```
+
+The connection routes answer `403` with code `SSO_CONNECTION_ROUTE_FORBIDDEN` when the function resolves `false` or throws. It receives a clone of the request, so it can read the body. The check is a yes or no for the whole request: to limit an admin to one org, read the org id (or connection id) from the request and compare it yourself.
+
+Without `authorizeConnectionRoutes`, `handleRequest` leaves the connection routes open to any caller. It logs one warning through your configured `logger`, and `theauth doctor` reports `sso.connection_routes_open`. The direct methods (`createConnection`, `listConnections`, `removeConnection`) are never gated.
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -20993,6 +21129,7 @@ When `theauth.config.mjs` or `theauth.config.js` is present, the doctor reads it
 | `password.min_length_low` | warn | `username.password.minLength` is under 12 (default 8) |
 | `password.pbkdf2_iterations_low` | warn | an iteration override (`username`, `passwordReset`, or `THEAUTH_PBKDF2_ITERATIONS`) resolves below 600000 |
 | `saml.tracker_in_memory` | warn | SAML providers are set with neither `sso.storage` nor `secondaryStorage` |
+| `sso.connection_routes_open` | warn | `sso` is configured without `sso.authorizeConnectionRoutes`, so `sso.handleRequest` would serve connection create, list and delete to any caller |
 | `mcp.offline_no_jti_denylist` | warn | MCP revocation mode is `offline` (config or `THEAUTH_MCP_REVOCATION_MODE`) and no `mcp.jtiDenylist` is set |
 | `cimd.no_host_allowlist` | warn | `mcp.clientIdMetadataDocuments` is enabled with no `allowedHosts` and no `resolver` |
 | `mcp.consent_page_missing` | warn | MCP is enabled with no `mcp.consentPage`, so codes are issued without a consent screen |
@@ -29676,7 +29813,9 @@ I would not add a package yet. If Lynx use turns out to be real, in order:
 
 Source: https://docs.theauth.dev/sdk-go
 
-`github.com/glincker/theauth-go` is the Go client for a theAuth server. It talks to the same REST API as `@glinr/theauth-client`. This is a client, not the Go server library.
+This is the Go REST client for a theAuth TypeScript server, source in [`sdks/go`](https://github.com/glincker/theauth/tree/main/sdks/go). It talks to the same REST API as `@glinr/theauth-client`. The Go server library is a separate project, [theauth-go](https://github.com/glincker/theauth-go), see its [docs](/go/getting-started/overview).
+
+<Warning>The module path in `sdks/go/go.mod` is `github.com/glincker/theauth-go`, the same path as the server library repository, so `go get` below fetches the server library. Vendor `sdks/go` until the client gets its own path.</Warning>
 
 ## Installation
 
@@ -38192,7 +38331,7 @@ Clerk is a hosted identity service with a strong Next.js story and paid tiers th
 When the switch makes sense:
 
 - You are hitting Clerk's MAU pricing tiers and the cost stops matching the value.
-- Your product now needs AI agents as first-class entities, an MCP OAuth 2.1 server, or per-agent trust scoring. Clerk does not model any of that.
+- Your product now needs AI agents as first-class entities, an MCP OAuth 2.1 server, or per-agent trust scoring. Check Clerk's own agent features first, see [theAuth vs paid platforms](/compare/vs-paid).
 - You want full control over session cookies, token issuance, and audit logs.
 - Data-handling needs (GDPR export tooling, self-hosted data residency) are easier with a service you run yourself. theAuth supplies building blocks, it does not certify your deployment.
 
@@ -38934,7 +39073,7 @@ Auth0 is a hosted identity platform with a deep enterprise feature set, Rules, A
 When the switch makes sense:
 
 - Your M2M client count (or Auth0 MAU) has outgrown what the tier price pays for.
-- You are building AI agents and Auth0's per-connection M2M model does not give you delegation chains, per-agent rate caps, trust scoring, or cost attribution.
+- You are building AI agents and you want delegation chains, per-agent rate caps, trust scoring or cost attribution in the library you run. Check Auth0's own agent features first, see [theAuth vs paid platforms](/compare/vs-paid).
 - You want an MCP OAuth 2.1 server wired into the same auth instance rather than a second system.
 - You want GDPR data export tooling and self-hosted data residency on the same platform that issues your tokens. theAuth gives you the building blocks, it does not certify your deployment against any regulation.
 
@@ -40829,9 +40968,9 @@ Source: https://docs.theauth.dev/compare/vs-ba
 
 better-auth and theAuth are both open-source TypeScript auth libraries, and they start from different places. better-auth grew out of human sign-in and added a plugin system on top. theAuth is built around identities that can be humans, agents or devices, so permissions, delegation and audit apply to all of them.
 
-better-auth is the larger project with the larger community, and it has an agent plugin of its own. Its latest stable release on 2026-10-18 was v1.7.10, published 2026-10-15 (a v1.8.0 beta was out the day after). This page lists what each documents, with the source for each row, so you can check the rows that matter to you. Where we did not verify a row for better-auth, we left it out instead of guessing. Last checked: 2026-10-18.
+better-auth is the larger project with the larger community, and it has an agent plugin of its own. Its latest stable release on 2026-10-31 was v1.7.14, published 2026-10-26 (GitHub API). This page lists what each documents, with the source for each row, so you can check the rows that matter to you. Where we did not verify a row for better-auth, we left it out instead of guessing. Last checked: 2026-10-31. The "did not find" statements below were last fetched on 2026-10-18 and have not all been re-read.
 
-Status words for theAuth rows: "Published" means it is in the npm release `@glinr/theauth` 1.2.0 (or the Go release named). "Release branch" means it is written and tested on `release/agent-wave9-2026-10-18` and is not in a published release.
+Status words for theAuth rows: "Published" means it is in the npm release `@glinr/theauth` 1.2.0 (`latest` on 2026-10-31) or the Go release named. "Release branch" means it is in the repository and not in a published npm release.
 
 A migration guide is available: [Migrate from better-auth](/migrate/from-better-auth).
 
@@ -40871,7 +41010,7 @@ These come from our own repository. For each of the five differentiators below w
 
 ## Where better-auth is ahead or equal
 
-- Adoption and ecosystem. better-auth had 30.4k GitHub stars on 2026-10-18 and a large plugin and integration community. It also ships more named social providers than we do. We counted 36 provider source files in its repository on 2026-10-18, which is a file count and not a figure from its docs. theAuth is new and has no user numbers we can quote.
+- Adoption and ecosystem. better-auth had 30.5k GitHub stars on 2026-10-31 (GitHub API) and a large plugin and integration community. It also ships more named social providers than we do. We counted 36 provider source files in its repository on 2026-10-18, which is a file count and not a figure from its docs. theAuth is new and has no user numbers we can quote.
 - Databases. better-auth documents Kysely (SQLite and D1, PostgreSQL, MySQL, MSSQL), Prisma, Drizzle and MongoDB. theAuth has Drizzle and a Prisma adapter, and the Go library has memory, SQLite, Postgres and MySQL. If you need MongoDB or MSSQL, better-auth covers it today. Redis in better-auth is secondary storage, not a database.
 - MCP. Both ship an OAuth 2.1 server for MCP, so that alone does not separate them.
 - Approvals. Both support human approval of agent actions. The difference is the argument binding noted above.
@@ -40890,6 +41029,8 @@ These come from our own repository. For each of the five differentiators below w
 - You want its agent plugin and are fine with it being marked not yet stable.
 
 ## Related
+
+If theAuth is the wrong fit, read [When not to use theAuth](/when-not-to-use).
 
 <CardGroup cols={2}>
   <Card title="Migrate from better-auth" href="/migrate/from-better-auth" icon="arrow-right-arrow-left">
@@ -41114,13 +41255,13 @@ The tradeoff is real too. You run on their service, and the bill scales with you
 
 ## The structural differences
 
-**Open source vs. closed.** theAuth is MIT. You can read every line, fork it, run it anywhere. Clerk and Auth0 are hosted platforms, so you rely on their security posture, their uptime commitments and their product roadmap. Both services are proprietary. Clerk's terms keep all rights in the service and give customers a limited, revocable right to use it ([terms](https://clerk.com/legal/terms), fetched 2026-10-18). Only their SDKs are open source: Clerk's `clerk/javascript` repository and Auth0's `node-auth0` are MIT licensed (GitHub, 2026-10-18). Auth0 does list a Private Deployment add-on on its pricing page as an Enterprise option with a custom quote ([pricing](https://auth0.com/pricing), 2026-10-18). We did not find a self-hosting offer for Clerk on the pages we fetched.
+**Open source vs. closed.** theAuth is MIT. You can read every line, fork it, run it anywhere. Clerk and Auth0 are hosted platforms, so you rely on their security posture, their uptime commitments and their product roadmap. Both services are proprietary. Clerk's terms keep all rights in the service and give customers a limited, revocable right to use it ([terms](https://clerk.com/legal/terms), fetched 2026-10-31). Only their SDKs are open source: Clerk's `clerk/javascript` repository and Auth0's `node-auth0` are MIT licensed (GitHub API, 2026-10-31). Auth0 does list a Private Deployment add-on on its pricing page as an Enterprise option with a custom quote ([pricing](https://auth0.com/pricing), 2026-10-31). We did not find a self-hosting offer for Clerk on the pages we fetched.
 
 **Self-hosted vs. vendor.** Running theAuth means you control the database, the logs, and the data residency. That matters if you're in healthcare, finance, or working under GDPR data locality requirements. Vendor platforms handle the infrastructure, which also means your auth logs live in their service.
 
-**Agent identity in the core.** theAuth models agents directly: `AgentIdentity`, delegation chains, ephemeral sessions and cost attribution are part of the library. Clerk and Auth0 now document MCP and agent features of their own, so compare what each one covers (Auth0 labels parts of this early access, as of 2026-10-18). Clerk's Agent Tasks create authenticated sessions on behalf of users, and Auth0 documents Token Vault and CIBA (CIBA needs an Enterprise plan or add-on). On 2026-10-18 we did not find approvals bound to call arguments, a tamper evident audit chain, device or IoT principals, ROS 2 support, or delegation chains with revocation that reaches issued tokens on the Clerk and Auth0 pages we fetched. That says nothing about pages we did not read.
+**Agent identity in the core.** theAuth models agents directly: `AgentIdentity`, delegation chains, ephemeral sessions and cost attribution are part of the library. Clerk and Auth0 now document MCP and agent features of their own, so compare what each one covers . Auth0 documents Token Vault and CIBA for agents ([Auth0 for AI Agents](https://auth0.com/docs/get-started/auth0-for-ai-agents), read 2026-10-31). Clerk lists Agent Task create and revoke methods in its [documentation index](https://clerk.com/docs/llms.txt) (read 2026-10-31). We have not compared these against theAuth feature by feature, so check each vendor's docs for the rows that matter to you.
 
-Status of the theAuth pieces named here: `AgentIdentity` and delegation chains are Published (npm `@glinr/theauth` 1.2.0). Devices, MQTT and ROS 2 support, and revocation that reaches issued MCP tokens, are on the release branch and not yet in a published release. With theAuth the model lives in the library you run.
+Status: npm `@glinr/theauth` `latest` was 1.2.0 on 2026-10-31. Some pieces named here are in the repository at 2.0.0 and not yet published. See [Packages and status](/packages).
 
 ## When managed platforms make sense
 
@@ -41136,6 +41277,8 @@ For a product with AI agents, compare the agent features of each option. Better 
 
 ## Related
 
+If theAuth is the wrong fit, read [When not to use theAuth](/when-not-to-use).
+
 <CardGroup cols={2}>
   <Card title="Migrate from Clerk" href="/migrate/from-clerk" icon="arrow-right-arrow-left">
     How to move a Clerk app to theAuth with a concrete migration plan.
@@ -41147,8 +41290,52 @@ For a product with AI agents, compare the agent features of each option. Better 
     Built-in data export and deletion for self-hosted data residency.
   </Card>
   <Card title="Agent identity" href="/agents" icon="robot">
-    The agent primitives that paid platforms don't ship.
+    The agent primitives theAuth ships in the library.
   </Card>
 </CardGroup>
+
+---
+
+# When not to use theAuth
+
+Source: https://docs.theauth.dev/when-not-to-use
+
+theAuth is a young project (20 GitHub stars on 2026-10-31, GitHub API). It will not be the right pick for every product. These are the cases where we would look elsewhere first. Facts about other products were checked on 2026-10-31 and are linked to their source.
+
+## You only need human sign in for a web app
+
+If your app has no agents, devices or MCP, most of what theAuth adds goes unused. [Better Auth](https://www.better-auth.com) is MIT licensed and had 30,541 GitHub stars on 2026-10-31 (GitHub API, `better-auth/better-auth`). It has a much larger community and more third party material. [Auth.js](https://authjs.dev) is a good fit when all you need is sign in with a provider and a session in Next.js or another supported framework. See [Migrate from Auth.js](/migrate/from-next-auth) if you start there and outgrow it.
+
+## You want a hosted service and no auth code to run
+
+[Clerk](https://clerk.com/pricing) and [Auth0](https://auth0.com/pricing) run the service for you, ship prebuilt UI, and take on operations. theAuth runs on your stack with your database, so you own uptime, backups and upgrades. If nobody on your team wants that, pick a managed platform. Clerk and Auth0 both document features for AI agents of their own: Auth0 documents Token Vault and CIBA for agents on its [Auth0 for AI Agents](https://auth0.com/docs/get-started/auth0-for-ai-agents) page, and Clerk lists Agent Task methods in its [documentation index](https://clerk.com/docs/llms.txt) (both read 2026-10-31). Compare what each covers against your needs before assuming a gap. See [theAuth vs paid platforms](/compare/vs-paid).
+
+## You need a server with an admin console for employee SSO
+
+[Keycloak](https://www.keycloak.org) is a deployed identity server with an admin console, built for workforce identity. theAuth is a library you embed. See [theAuth vs Keycloak](/compare/vs-keycloak).
+
+## You need MongoDB, MSSQL or MySQL today
+
+Better Auth documents more database options than theAuth does. theAuth's Postgres support is run by hand before each release, D1 is untested and MySQL is not supported in the TypeScript library. See [Packages and status](/packages#supported-databases).
+
+## You need an audited SAML implementation
+
+theAuth's SAML verifier is our own code and has had no independent audit. Put an audited SAML library or a managed provider in front, and pass the identity to your own session code.
+
+## You are building a Go OAuth server from low-level parts
+
+If you want a toolkit rather than a batteries-included library, look at [ory/fosite](https://github.com/ory/fosite) or [zitadel/oidc](https://github.com/zitadel/oidc). The [theauth-go](https://github.com/glincker/theauth-go) library is opinionated and ships the agent and MCP model with it.
+
+## You need certification or a named production user
+
+theAuth has no OpenID certification, no published third party security audit and no case study we can link. If your procurement process requires them, a certified or commercially backed product is the safer choice.
+
+## Features marked unstable
+
+Check the [Packages and status](/packages) page. Packages below 1.0 may change between minor releases, and the cookie session cache and SAML are experimental.
+
+## Still a fit
+
+If your product runs AI agents or devices that need their own identity, scoped permissions, delegation and an audit trail, and you are happy to run it yourself, start with the [quickstart](/quickstart). The [comparison pages](/compare) list what we verified for each alternative.
 
 ---
