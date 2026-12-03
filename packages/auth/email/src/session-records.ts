@@ -72,5 +72,15 @@ export function createSessionRecords(db: Database, config: EmailAuthConfig) {
 		return expiresAt >= 1e11 && expiresAt > Date.now() ? new Date(expiresAt) : null;
 	}
 
-	return { createSessionRecord, revokeAllSessions, findSessionExpiry };
+	/** Owner of a live session this module issued, or null. */
+	function findSessionUser(token: string): string | null {
+		const rows = queryRaw(db, `SELECT user_id FROM theauth_sessions WHERE id = ?`, [
+			token,
+		]) as Array<Record<string, unknown>>;
+		const userId = rows[0]?.user_id;
+		if (typeof userId !== "string") return null;
+		return findSessionExpiry(userId, token) ? userId : null;
+	}
+
+	return { createSessionRecord, revokeAllSessions, findSessionExpiry, findSessionUser };
 }

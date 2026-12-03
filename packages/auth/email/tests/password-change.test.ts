@@ -148,8 +148,16 @@ describe("email plugin change password", () => {
 	});
 
 	it("clears a session cookie it cannot replace", async () => {
-		const w = await setup();
-		const res = await w.post({ cookie: "theauth_session=stale" });
+		const w = await setup({
+			wrap: (manager) => ({
+				...manager,
+				create: async () => {
+					throw new Error("store unavailable");
+				},
+			}),
+		});
+		const { token } = await w.core.create(w.userId);
+		const res = await w.post({ cookie: `theauth_session=${token}` });
 		expect(await res?.json()).toEqual({ success: true, session: null });
 		expect(res?.headers.getSetCookie()[0]).toContain("Max-Age=0");
 	});

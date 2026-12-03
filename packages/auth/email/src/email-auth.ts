@@ -378,14 +378,18 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 	}
 
 	const cookie = { cookieName: config.sessionManager?.cookieName };
-	const handleRequest = createRequestHandler(cookie, {
-		signUp,
-		signIn,
-		verifyEmail,
-		requestReset,
-		resetPassword,
-		changePassword,
-	});
+	const handleRequest = createRequestHandler(
+		cookie,
+		{
+			signUp,
+			signIn,
+			verifyEmail,
+			requestReset,
+			resetPassword,
+			changePassword,
+		},
+		passwordSessions.sessionUser,
+	);
 
 	return {
 		signUp,

@@ -1,3 +1,4 @@
+import { createRateLimiter } from "@glinr/theauth/auth";
 import { EmailAuthError, ErrorCodes, gateErrorResponse } from "./errors.js";
 import { passwordChangeResponse } from "./password-change-sessions.js";
 import type { EmailAuthModule } from "./types.js";
@@ -7,12 +8,19 @@ type EmailAuthOps = Pick<
 	"signUp" | "signIn" | "verifyEmail" | "requestReset" | "resetPassword" | "changePassword"
 >;
 
+/** Same budget as password sign-in. */
+export const CHANGE_PASSWORD_LIMIT = { max: 10, window: 60 };
+
 /** Routes `POST /auth/*` requests to the module. */
 export function createRequestHandler(
 	cookie: { cookieName?: string },
 	ops: EmailAuthOps,
+	sessionUser: (request: Request) => Promise<string | null>,
 ): EmailAuthModule["handleRequest"] {
 	const { signUp, signIn, verifyEmail, requestReset, resetPassword, changePassword } = ops;
+
+	// Keyed by user, not address: only a signed-in caller reaches the password check.
+	const changeLimiter = createRateLimiter(CHANGE_PASSWORD_LIMIT);
 
 	async function handleRequest(request: Request): Promise<Response | null> {
 		const url = new URL(request.url);
@@ -85,12 +93,19 @@ export function createRequestHandler(
 			}
 
 			if (path === "/auth/change-password") {
-				const body = await parseBody();
-				// Expects userId in header or body for now. Caller handles auth
-				const userId = String(body.userId ?? "");
+				// Acts on the session user only. A `userId` in the body is ignored.
+				const userId = await sessionUser(request);
 				if (!userId) {
-					return jsonError("UNAUTHORIZED", "Missing userId.", 401);
+					return jsonError("UNAUTHORIZED", "Authentication required.", 401);
 				}
+				const limit = changeLimiter.check(userId);
+				if (!limit.allowed) {
+					const wait = Math.ceil((limit.resetAt.getTime() - Date.now()) / 1000);
+					const limited = jsonError("RATE_LIMITED", "Too many requests", 429);
+					limited.headers.set("Retry-After", String(Math.max(wait, 1)));
+					return limited;
+				}
+				const body = await parseBody();
 				const result = await changePassword(
 					userId,
 					String(body.currentPassword ?? ""),

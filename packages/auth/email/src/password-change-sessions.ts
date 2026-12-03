@@ -89,6 +89,19 @@ export function createPasswordChangeSessions(
 		return { token, expiresAt: session.expiresAt };
 	}
 
+	/** The user of the session a request presents, from this module or the session manager. */
+	async function sessionUser(request: Request): Promise<string | null> {
+		const token = bearerToken(request) ?? cookieToken(request, cookieName);
+		if (!token) return null;
+		const own = records.findSessionUser(token);
+		if (own) return own;
+		try {
+			return (await manager?.validate(token))?.userId ?? null;
+		} catch {
+			return null;
+		}
+	}
+
 	/** A signed-in change: every session ends, and only a presented one is replaced. */
 	async function change(
 		userId: string,
@@ -111,7 +124,7 @@ export function createPasswordChangeSessions(
 		}
 	}
 
-	return { change, writeEndingSessions };
+	return { change, sessionUser, writeEndingSessions };
 }
 
 function isSecure(request: Request, baseUrl: string | undefined): boolean {
