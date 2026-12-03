@@ -30,6 +30,7 @@ export interface EnabledFeatures {
 	secondaryStorage: boolean;
 	tokenVault: boolean;
 	sharedSignals: boolean;
+	persistentSessions: boolean;
 }
 
 export const ALL_FEATURES_ENABLED: EnabledFeatures = {
@@ -61,6 +62,7 @@ export const ALL_FEATURES_ENABLED: EnabledFeatures = {
 	secondaryStorage: true,
 	tokenVault: true,
 	sharedSignals: true,
+	persistentSessions: true,
 };
 
 export function resolveEnabledFeatures(config?: TheAuthConfig): EnabledFeatures {
@@ -118,6 +120,7 @@ export function resolveEnabledFeatures(config?: TheAuthConfig): EnabledFeatures 
 		secondaryStorage: true,
 		tokenVault: hasPlugin("theauth-token-vault"),
 		sharedSignals: hasPlugin("theauth-shared-signals"),
+		persistentSessions: !!config.auth?.session?.persistent,
 	};
 }
 

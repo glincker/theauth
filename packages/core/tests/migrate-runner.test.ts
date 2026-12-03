@@ -16,9 +16,9 @@ import { createTheAuthWith } from "../src/theauth-core.js";
 import { columnsOf, indexNames, ledgerIds, memoryDb, memoryDbV120 } from "./helpers-schema-db.js";
 
 const ALL_IDS = MIGRATIONS.map((m) => m.id);
-/** Migrations a config without the oauth feature applies (0006, 0007, 0008 and 0011 need oauth, 0012 needs the OIDC provider). */
+/** Migrations a config without the oauth feature applies (0006, 0007, 0008 and 0011 need oauth, 0012 needs the OIDC provider, 0016 needs persistent sessions). */
 const CORE_IDS = ALL_IDS.filter(
-	(id) => id !== "0006" && id !== "0007" && id !== "0008" && id !== "0011" && id !== "0012",
+	(id) => !["0006", "0007", "0008", "0011", "0012", "0016"].includes(id),
 );
 
 describe("migration ledger: fresh SQLite database", () => {
