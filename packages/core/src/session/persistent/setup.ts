@@ -93,8 +93,11 @@ export function createPersistence(
 		baseUrl: config.baseUrl,
 		trustedProxy: config.trustedProxy,
 	};
-	const endDevices = (userId: string, reason: string, keepSessions?: boolean) =>
-		revokeUserFamilies(ctx, userId, reason, { keepSessions: keepSessions === true });
+	const endDevices = (userId: string, reason: string, keepSessions?: boolean, except?: string) =>
+		revokeUserFamilies(ctx, userId, reason, {
+			keepSessions: keepSessions === true,
+			...(except && { exceptSessionId: except }),
+		});
 
 	return {
 		observer,
@@ -103,7 +106,7 @@ export function createPersistence(
 			registerDeviceCascade(
 				deps.db,
 				async (userId, reason, options) => {
-					await endDevices(userId, reason, options?.keepSessions);
+					await endDevices(userId, reason, options?.keepSessions, options?.exceptSessionId);
 					if (options?.erase === true) await ctx.store.eraseUser(userId);
 				},
 				deps.logger,
