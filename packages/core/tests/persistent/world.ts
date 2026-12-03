@@ -85,6 +85,7 @@ export async function createWorld(options: WorldOptions = {}): Promise<World> {
 			email: oauthEmail.current,
 			emailVerified: true,
 			name: "Member",
+			raw: {},
 		}),
 	};
 
