@@ -39,6 +39,7 @@ import type { RedirectChainManager } from "./redirect/chain.js";
 import { createRedirectChain } from "./redirect/chain.js";
 import type { SessionFreshnessModule } from "./session/freshness.js";
 import { createSessionFreshnessModule } from "./session/freshness.js";
+import { createPersistence } from "./session/persistent/setup.js";
 import type { SessionManager } from "./session/session.js";
 import { createSessionManager } from "./session/session.js";
 import { assertSecondaryStorageConfig, createSecondaryStorageResolver } from "./storage/resolve.js";
@@ -107,8 +108,16 @@ export async function createTheAuthWith(config: TheAuthConfig, openDatabase: Dat
 		revocations,
 		resourceMatching: config.resourceMatching,
 	});
+	const persistence = createPersistence(config, {
+		db,
+		databaseHooks,
+		logger: observability.logger,
+	});
+	const baseSessions = config.auth?.session
+		? createSessionManager(config.auth.session, db, databaseHooks, persistence?.observer)
+		: null;
 	const sessionManager: SessionManager | null = withMcpSignOutRevocation(
-		config.auth?.session ? createSessionManager(config.auth.session, db, databaseHooks) : null,
+		persistence && baseSessions ? persistence.attach(baseSessions) : baseSessions,
 		revocations,
 		config,
 	);
@@ -164,6 +173,11 @@ export async function createTheAuthWith(config: TheAuthConfig, openDatabase: Dat
 		captchaModule,
 		webhookModule,
 	} = createHumanAuthModules(config, db, sessionManager, signInGate, revocations);
+	persistence?.endDevicesOnCredentialChange({
+		emailPassword: emailPasswordModule,
+		username: usernameModule,
+		totp: totpModule,
+	});
 
 	const redirectChain: RedirectChainManager = createRedirectChain(config.redirects);
 	// Runs after core modules so plugins can depend on them.
@@ -195,6 +209,8 @@ export async function createTheAuthWith(config: TheAuthConfig, openDatabase: Dat
 		sessionManager,
 		baseUrl: config.baseUrl,
 	});
+	// Last, so every sign-in endpoint registered above can be remembered.
+	persistence?.mount(pluginRegistry, endpointCtx, secondaryStorage.for("rateLimit"));
 
 	const {
 		agent: agentProxy,
@@ -267,6 +283,8 @@ export async function createTheAuthWith(config: TheAuthConfig, openDatabase: Dat
 			},
 			session: sessionManager,
 		},
+		/** "Keep me signed in" devices: refresh, list and revoke. Null unless `auth.session.persistent` is set. */
+		persistentSessions: persistence?.api() ?? null,
 		/** @deprecated Use `theauth.auth.resolveUser(request)` instead. */
 		async resolveUser(request: Request): Promise<ResolvedUser | null> {
 			if (!authAdapter) return null;

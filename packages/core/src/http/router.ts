@@ -280,7 +280,9 @@ export function createTheAuthHandler(
 		}
 
 		if (options?.routes?.plugins !== false) {
-			const pluginResponse = await auth.plugins.handleRequest(request, basePath);
+			const pluginResponse = await auth.plugins.handleRequest(request, basePath, {
+				trustedOrigins: options?.trustedOrigins,
+			});
 			if (pluginResponse !== null) return finish(request, pluginResponse, null);
 		}
 		if (matches.length > 0) {

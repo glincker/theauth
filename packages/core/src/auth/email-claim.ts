@@ -12,6 +12,7 @@
 import { eq } from "drizzle-orm";
 import type { Database } from "../db/database.js";
 import { passkeyCredentials, sessions, usernameAccounts, users } from "../db/schema.js";
+import { endRememberedDevices } from "../session/persistent/cascade.js";
 import { oauthAccounts } from "./oauth/schema.js";
 
 export interface ClaimOptions {
@@ -74,6 +75,7 @@ export async function claimVerifiedMailbox(
 			db.delete(passkeyCredentials).where(eq(passkeyCredentials.userId, userId)),
 		);
 		await db.delete(sessions).where(eq(sessions.userId, userId));
+		await endRememberedDevices(db, userId, "mailbox_claimed");
 		// The session manager may hold a cache the row delete does not reach.
 		await revokeSessions?.(userId);
 	}

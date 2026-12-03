@@ -111,7 +111,8 @@ export function createPluginRouter(
 				if (endpoint.metadata?.requireAuth) {
 					const user = await endpointCtx.getUser(request);
 					if (!user) {
-						return json({ error: "Authentication required" }, 401);
+						const code = endpointCtx.authFailureCode?.(request);
+						return json({ error: "Authentication required", ...(code && { code }) }, 401);
 					}
 				}
 

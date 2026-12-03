@@ -2,6 +2,7 @@ import { eq, or } from "drizzle-orm";
 import { sessions, users } from "../db/schema.js";
 import { createDatabaseHookRunner } from "../hooks/database-hooks.js";
 import { withUserUpdate } from "../hooks/user-update-hooks.js";
+import { endRememberedDevices } from "../session/persistent/cascade.js";
 import {
 	generateId,
 	getBaseUrl,
@@ -228,6 +229,7 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 		// A deactivated user must not keep a live session.
 		if (!active) {
 			await db.delete(sessions).where(eq(sessions.userId, userId));
+			await endRememberedDevices(db, userId, "scim_deprovision");
 			await revokeUserMcpAccess(db, revocations, userId, "scim.deactivate");
 		}
 
@@ -351,6 +353,7 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 		// SCIM active=false ends sessions even when autoDeactivateUsers leaves the ban flag off.
 		if (scimActive === false || banned === 1) {
 			await db.delete(sessions).where(eq(sessions.userId, userId));
+			await endRememberedDevices(db, userId, "scim_deprovision");
 			await revokeUserMcpAccess(db, revocations, userId, "scim.deactivate");
 		}
 
@@ -375,6 +378,7 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 		if (!row) return scimError("User not found", 404, "noTarget");
 
 		await db.delete(sessions).where(eq(sessions.userId, userId));
+		await endRememberedDevices(db, userId, "scim_deprovision");
 		await revokeUserMcpAccess(db, revocations, userId, "scim.deprovision");
 		if (autoDeactivateUsers) {
 			const now = new Date();

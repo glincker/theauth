@@ -63,6 +63,7 @@ export {
 	createMultiSessionModule,
 	MultiSessionLimitError,
 } from "./multi-session.js";
+export type * from "./persistent/index.js";
 // Refresh token rotation and reuse detection
 export type {
 	AccessTokenPayload,

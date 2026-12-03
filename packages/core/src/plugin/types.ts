@@ -55,6 +55,10 @@ export interface EndpointContext {
 	getSession: (token: string) => Promise<Session | null>;
 	/** Trusted proxy config from `createTheAuth({ trustedProxy })`, used to resolve client IPs. */
 	trustedProxy?: TrustedProxyConfig;
+	/** Extra origins the HTTP handler was told to trust, for routes with their own origin check. */
+	trustedOrigins?: string[];
+	/** Machine readable `code` for the router's 401, when there is one to add. */
+	authFailureCode?: (request: Request) => string | undefined;
 }
 
 /** Plugin definition */
