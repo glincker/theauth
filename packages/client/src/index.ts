@@ -87,11 +87,19 @@ export { createPasskeyClient } from "./passkey.js";
 export type { EventTargetLike, RefetchEnvironment, RefetchOptions } from "./refetch.js";
 export { attachRefetch } from "./refetch.js";
 export type {
+	RefreshSessionResult,
+	SessionRefresher,
+	SessionRefresherOptions,
+	TabOptions,
+} from "./session-refresh.js";
+export { createSessionRefresher, SESSION_EXPIRED_CODE } from "./session-refresh.js";
+export type {
 	HydrateInput,
 	SessionState,
 	SessionStorageLike,
 	SessionStore,
 	SessionStoreOptions,
+	SignInOptions,
 	StoreActionResult,
 	StoreSession,
 	StoreUser,
@@ -99,6 +107,8 @@ export type {
 export { createSessionStore, EMAIL_PASSWORD_ROUTES } from "./session-store.js";
 export type { SolidAuth, SolidPrimitives } from "./solid.js";
 export { createSolidAuth } from "./solid.js";
+export type { LockManagerLike } from "./tab-lock.js";
+export type { StorageEventTargetLike, SyncChannelLike, SyncEvent } from "./tab-sync.js";
 export type {
 	Agent,
 	AgentFilters,
