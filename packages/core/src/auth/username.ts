@@ -24,13 +24,24 @@ import { and, eq } from "drizzle-orm";
 import { generateId, pbkdf2Hash, pbkdf2Verify } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
 import { usernameAccounts, users } from "../db/schema.js";
+import { secureCookieFor } from "../session/cookie.js";
 import type { SessionManager } from "../session/session.js";
+import type { TrustedProxyConfig } from "./client-ip.js";
+import type {
+	PasswordChangeResult,
+	PasswordChangeSessionOptions,
+} from "./password-change-sessions.js";
+import {
+	changePasswordEndingSessions,
+	passwordChangeResponse,
+	passwordChangeResult,
+} from "./password-change-sessions.js";
 import type { SignInGate } from "./sign-in-gate.js";
 import { createSignInGate, SignInGateError, signInGateResponse } from "./sign-in-gate.js";
 
 // Public types
 
-export interface UsernameAuthConfig {
+export interface UsernameAuthConfig extends PasswordChangeSessionOptions {
 	/** Minimum username length (default: 3) */
 	minUsernameLength?: number;
 	/** Maximum username length (default: 32) */
@@ -45,6 +56,13 @@ export interface UsernameAuthConfig {
 		/** Maximum password length (default: 128) */
 		maxLength?: number;
 	};
+}
+
+export interface UsernameAuthDeps {
+	/** `config.baseUrl`, deciding the `Secure` cookie attribute. Unset: decided per request. */
+	baseUrl?: string;
+	/** `config.trustedProxy`, for the forwarded protocol when `baseUrl` is unset. */
+	trustedProxy?: TrustedProxyConfig;
 }
 
 export interface UsernameAuthModule {
@@ -68,7 +86,8 @@ export interface UsernameAuthModule {
 		userId: string,
 		current: string,
 		newPassword: string,
-	) => Promise<{ success: boolean }>;
+		context?: { request?: Request },
+	) => Promise<PasswordChangeResult>;
 	changeUsername: (userId: string, newUsername: string) => Promise<{ success: boolean }>;
 	handleRequest: (request: Request) => Promise<Response | null>;
 }
@@ -104,6 +123,7 @@ export function createUsernameAuthModule(
 	db: Database,
 	sessionManager: SessionManager,
 	signInGate?: SignInGate,
+	deps: UsernameAuthDeps = {},
 ): UsernameAuthModule {
 	const gate = signInGate ?? createSignInGate({ db });
 	const minUsernameLen = config.minUsernameLength ?? DEFAULT_MIN_USERNAME;
@@ -230,7 +250,8 @@ export function createUsernameAuthModule(
 		userId: string,
 		current: string,
 		newPassword: string,
-	): Promise<{ success: boolean }> {
+		context?: { request?: Request },
+	): Promise<PasswordChangeResult> {
 		const rows = await db
 			.select()
 			.from(usernameAccounts)
@@ -246,14 +267,17 @@ export function createUsernameAuthModule(
 		if (passwordError) throw new Error(passwordError);
 
 		const newHash = await hashPassword(newPassword);
+		return passwordChangeResult(config, sessionManager, userId, context?.request, async () => {
+			await storeHash(userId, newHash);
+			await gate.onPasswordChanged(userId);
+		});
+	}
+
+	async function storeHash(userId: string, passwordHash: string): Promise<void> {
 		await db
 			.update(usernameAccounts)
-			.set({ passwordHash: newHash, updatedAt: new Date() })
+			.set({ passwordHash, updatedAt: new Date() })
 			.where(eq(usernameAccounts.userId, userId));
-
-		await gate.onPasswordChanged(userId);
-
-		return { success: true };
 	}
 
 	// Lets the gate complete a forced password change for username accounts.
@@ -272,10 +296,10 @@ export function createUsernameAuthModule(
 		if (!rows[0]) return "no_account";
 		const passwordError = validatePassword(newPassword);
 		if (passwordError) return { error: passwordError };
-		await db
-			.update(usernameAccounts)
-			.set({ passwordHash: await hashPassword(newPassword), updatedAt: new Date() })
-			.where(eq(usernameAccounts.userId, userId));
+		const passwordHash = await hashPassword(newPassword);
+		await changePasswordEndingSessions(config, sessionManager, userId, () =>
+			storeHash(userId, passwordHash),
+		);
 		return "changed";
 	});
 
@@ -372,8 +396,9 @@ export function createUsernameAuthModule(
 				);
 			}
 			try {
-				const result = await changePassword(b.userId, b.current, b.newPassword);
-				return jsonResponse(result);
+				const result = await changePassword(b.userId, b.current, b.newPassword, { request });
+				const secure = secureCookieFor(deps.baseUrl, request, deps.trustedProxy);
+				return passwordChangeResponse(result, request, sessionManager.cookieName, secure);
 			} catch (err) {
 				return jsonResponse(
 					{ error: err instanceof Error ? err.message : "Change password failed" },

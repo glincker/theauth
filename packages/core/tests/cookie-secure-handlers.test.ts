@@ -110,12 +110,30 @@ async function cookies(d: Deployment): Promise<Record<string, string[]>> {
 	const state = new URL(start.headers.get("location") ?? "").searchParams.get("state");
 	const callback = await send(`/auth/oauth/callback/mock?code=c&state=${state}`);
 
+	const carol = await theauth.username?.signUp({ username: "carol", password: PASSWORD });
+	const usernameChange = await theauth.username?.handleRequest(
+		new Request(`${d.origin}/auth/username/change-password`, {
+			method: "POST",
+			headers: {
+				"content-type": "application/json",
+				authorization: `Bearer ${carol?.session.token}`,
+				...(d.forwardedProto && { "x-forwarded-proto": d.forwardedProto }),
+			},
+			body: JSON.stringify({
+				userId: carol?.user.id,
+				current: PASSWORD,
+				newPassword: "a brand new password",
+			}),
+		}),
+	);
+
 	const read = (res: Response | null | undefined, name: string) =>
 		(res?.headers.getSetCookie() ?? []).filter((c) => c.startsWith(`${name}=`));
 	return {
 		forcedChange: read(forced, "theauth_session"),
 		passkey: read(viaPasskey, "theauth_session"),
 		oauthCallback: read(callback, "theauth_session"),
+		usernameChange: read(usernameChange, "theauth_session"),
 	};
 }
 

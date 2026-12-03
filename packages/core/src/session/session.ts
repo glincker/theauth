@@ -82,9 +82,14 @@ export interface CreateSessionOptions {
 	 * is applied, so a refresh at the cap does not evict another device.
 	 */
 	replacing?: string;
+	/** The new session expires no later than this. */
+	notAfter?: Date;
 }
 
 export interface SessionManager {
+	/** The configured session cookie name. Unset means `theauth_session`. */
+	cookieName?: string;
+
 	/**
 	 * Create a new session for the given user.
 	 *
@@ -286,7 +291,8 @@ export function createSessionManager(config: SessionConfig, db: Database): Sessi
 		await enforceLimit(userId, metadata, options?.replacing);
 		const id = generateId();
 		const now = new Date();
-		const expiresAt = new Date(now.getTime() + maxAge * 1000);
+		let expiresAt = new Date(now.getTime() + maxAge * 1000);
+		if (options?.notAfter && expiresAt > options.notAfter) expiresAt = options.notAfter;
 
 		await db.insert(sessions).values({
 			id,
@@ -378,5 +384,5 @@ export function createSessionManager(config: SessionConfig, db: Database): Sessi
 			.map(rowToSession);
 	}
 
-	return { create, validate, revoke, revokeAll, list };
+	return { cookieName: config.cookieName, create, validate, revoke, revokeAll, list };
 }
