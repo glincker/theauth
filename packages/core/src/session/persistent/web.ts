@@ -65,14 +65,20 @@ export const clearRememberCookie = (web: PersistWeb, request: Request): string =
 export const clearSessionCookie = (web: PersistWeb, request: Request): string =>
 	serializeCookieDeletion(web.sessionCookieName, cookieBase(web, request));
 
-/** Carries the remember choice across a round trip. Signed, short lived and not a credential. */
+const intentInput = (expires: string, flow: string): string => `intent|${expires}|${flow}`;
+
+/**
+ * Carries the remember choice across a round trip, bound to `flow` so it cannot serve another one.
+ * Signed, short lived and not a credential.
+ */
 export async function intentCookie(
 	web: PersistWeb,
 	request: Request,
 	basePath: string,
+	flow: string,
 ): Promise<string> {
 	const expires = String(web.ctx.clock() + INTENT_SECONDS);
-	const value = `${expires}.${await mac(web.ctx.config.secret, `intent|${expires}`)}`;
+	const value = `${expires}.${await mac(web.ctx.config.secret, intentInput(expires, flow))}`;
 	return serializeCookie(web.ctx.config.intentCookieName, value, {
 		...cookieBase(web, request),
 		path: basePath || "/",
@@ -86,12 +92,16 @@ export const clearIntentCookie = (web: PersistWeb, request: Request, basePath: s
 		path: basePath || "/",
 	});
 
-export async function intentValid(web: PersistWeb, request: Request): Promise<boolean> {
+export async function intentValid(
+	web: PersistWeb,
+	request: Request,
+	flow: string,
+): Promise<boolean> {
 	const value = readCookie(request, web.ctx.config.intentCookieName);
 	const [expires, signature] = value?.split(".") ?? [];
 	if (!expires || !signature || !(Number(expires) > web.ctx.clock())) return false;
 	for (const secret of [web.ctx.config.secret, ...web.ctx.config.previousSecrets]) {
-		if (sameText(await mac(secret, `intent|${expires}`), signature)) return true;
+		if (sameText(await mac(secret, intentInput(expires, flow)), signature)) return true;
 	}
 	return false;
 }

@@ -127,12 +127,14 @@ describe("remember cookie", () => {
 		const { world, alice } = await signedIn();
 		const forged = await passwordSignIn(world, alice, {}, { [INTENT_COOKIE]: "9999999999.nope" });
 		expect(forged.cookies[REMEMBER_COOKIE]).toBeUndefined();
-		const start = await call(world, "POST", "/auth/passkey/authenticate/options", {
-			body: { remember: true },
-		});
+		world.oauthEmail.current = alice.email;
+		const start = await call(world, "GET", "/auth/oauth/authorize/mock?remember=1");
+		const state = new URL(start.headers.get("location") ?? "").searchParams.get("state");
 		const intent = start.cookies[INTENT_COOKIE];
 		expect(intent).toBeTruthy();
-		const carried = await passwordSignIn(world, alice, {}, { [INTENT_COOKIE]: intent });
+		const carried = await call(world, "GET", `/auth/oauth/callback/mock?code=c&state=${state}`, {
+			cookies: { [INTENT_COOKIE]: intent },
+		});
 		expect(carried.cookies[REMEMBER_COOKIE]).toBeTruthy();
 		expect(carried.cleared).toContain(INTENT_COOKIE);
 	});

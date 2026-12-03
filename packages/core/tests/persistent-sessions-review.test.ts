@@ -2,12 +2,13 @@
 
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { agents, sessionFamilies, usernameAccounts } from "../src/db/schema.js";
+import { agents, sessionFamilies, usernameAccounts, users } from "../src/db/schema.js";
 import type { World } from "./persistent/world.js";
 import {
 	call,
 	createUser,
 	createWorld,
+	INTENT_COOKIE,
 	ORIGIN,
 	passwordSignIn,
 	REMEMBER_COOKIE,
@@ -128,5 +129,59 @@ describe("session lifetime against the idle timeout", () => {
 		await expect(createWorld({ scenario, persistent: { idleTimeoutMs } })).rejects.toThrow(
 			/idleTimeoutMs/,
 		);
+	});
+});
+
+describe("remember intent cookie", () => {
+	const options = (world: World, body: object, intent?: string) =>
+		call(world, "POST", "/auth/passkey/authenticate/options", {
+			body,
+			cookies: { [INTENT_COOKIE]: intent },
+		});
+
+	async function oauthStart(world: World, query: string) {
+		const start = await call(world, "GET", `/auth/oauth/authorize/mock${query}`);
+		const state = new URL(start.headers.get("location") ?? "").searchParams.get("state");
+		return { state, intent: start.cookies[INTENT_COOKIE] };
+	}
+
+	const callback = (world: World, state: string | null, intent: string | undefined) =>
+		call(world, "GET", `/auth/oauth/callback/mock?code=c&state=${state}`, {
+			cookies: { [INTENT_COOKIE]: intent },
+		});
+
+	it("does not remember a later sign-in that did not ask", async () => {
+		const { world, alice } = await signedIn();
+		const { intent } = await oauthStart(world, "?remember=1");
+		const later = await passwordSignIn(world, alice, {}, { [INTENT_COOKIE]: intent });
+		expect(later.cookies[REMEMBER_COOKIE]).toBeUndefined();
+		expect(later.cleared).toContain(INTENT_COOKIE);
+	});
+
+	it("is cleared by a flow start that did not ask", async () => {
+		const { world } = await signedIn();
+		const first = await options(world, { remember: true });
+		const next = await options(world, {}, first.cookies[INTENT_COOKIE]);
+		expect(next.cleared).toContain(INTENT_COOKIE);
+	});
+
+	it("is not set by a GET that starts no flow", async () => {
+		const { world } = await signedIn();
+		const read = await call(world, "GET", "/auth/oauth/providers?remember=1");
+		expect(read.cookies[INTENT_COOKIE]).toBeUndefined();
+	});
+
+	it("only applies to the OAuth state it was set for", async () => {
+		const { world, alice } = await signedIn();
+		world.oauthEmail.current = alice.email;
+		await world.db.update(users).set({ emailVerified: 1 });
+		const planted = await oauthStart(world, "?remember=1");
+		const other = await oauthStart(world, "");
+		const crossed = await callback(world, other.state, planted.intent);
+		expect(crossed.status).toBe(302);
+		expect(crossed.cookies[REMEMBER_COOKIE]).toBeUndefined();
+		const own = await oauthStart(world, "?remember=1");
+		const matched = await callback(world, own.state, own.intent);
+		expect(matched.cookies[REMEMBER_COOKIE]).toBeTruthy();
 	});
 });

@@ -1,4 +1,4 @@
-/** Reads an explicit remember choice from the query or a bounded copy of the body. */
+/** Reads a bounded copy of the body and the explicit remember choice in it or in the query. */
 
 const FIELDS = ["remember", "rememberMe"] as const;
 const BODY_LIMIT = 64 * 1024;
@@ -41,28 +41,27 @@ async function peekBody(request: Request): Promise<string | null> {
 	}
 }
 
-async function fromBody(request: Request): Promise<boolean | undefined> {
-	if (request.method === "GET" || request.method === "HEAD") return undefined;
+export type RequestFields = Record<string, unknown>;
+
+/** The fields of a JSON or form body, read from a clone. Empty when there is none to read. */
+export async function bodyFields(request: Request): Promise<RequestFields> {
+	if (request.method === "GET" || request.method === "HEAD") return {};
 	const type = (request.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase();
 	const json = type === "application/json";
-	if (!json && type !== "application/x-www-form-urlencoded") return undefined;
+	if (!json && type !== "application/x-www-form-urlencoded") return {};
 	try {
 		const text = await peekBody(request);
-		if (text === null) return undefined;
-		if (!json) {
-			const form = new URLSearchParams(text);
-			return fromFields((f) => form.get(f));
-		}
+		if (text === null) return {};
+		if (!json) return Object.fromEntries(new URLSearchParams(text));
 		const body: unknown = JSON.parse(text);
-		if (typeof body !== "object" || body === null) return undefined;
-		return fromFields((f) => (body as Record<string, unknown>)[f]);
+		return typeof body === "object" && body !== null ? (body as RequestFields) : {};
 	} catch {
 		// A malformed body is the handler's to report.
-		return undefined;
+		return {};
 	}
 }
 
-export async function explicitChoice(request: Request): Promise<boolean | undefined> {
+export function explicitChoice(request: Request, body: RequestFields): boolean | undefined {
 	const query = new URL(request.url).searchParams;
-	return fromFields((f) => query.get(f)) ?? (await fromBody(request));
+	return fromFields((f) => query.get(f)) ?? fromFields((f) => body[f]);
 }
