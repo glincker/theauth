@@ -11,12 +11,13 @@ import { call, INTENT_COOKIE, passwordSignIn } from "./world.js";
 const intentOf = (reply: Reply) => ({ [INTENT_COOKIE]: reply.cookies[INTENT_COOKIE] });
 
 /** Built-in flows that answer with the session token in JSON set only the remember cookie. */
-function keepJson(h: Harness, name: string, reply: Reply): Saved {
+function keepJson(h: Harness, name: string, reply: Reply, remember: boolean): Saved {
 	expect(reply.status).toBe(200);
 	const token = (reply.body.session as { token: string }).token;
 	const saved = keep(h, name, reply);
 	saved.session = token;
 	h.issued.push(token);
+	expect(saved.remember !== "").toBe(remember);
 	return saved;
 }
 
@@ -101,7 +102,7 @@ export const SIGN_IN: Record<
 				cookies: intentOf(sent),
 			},
 		);
-		return keepJson(h, name, reply);
+		return keepJson(h, name, reply, remember);
 	},
 	async email_code(h, name, remember) {
 		const { email } = userOf(h, name);
@@ -112,6 +113,6 @@ export const SIGN_IN: Record<
 			body: { email, code },
 			cookies: intentOf(sent),
 		});
-		return keepJson(h, name, reply);
+		return keepJson(h, name, reply, remember);
 	},
 };

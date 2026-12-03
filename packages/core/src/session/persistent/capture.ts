@@ -64,6 +64,7 @@ interface Captured {
 	fields: RequestFields;
 	response: Response;
 	explicit: boolean | undefined;
+	trustedOrigins: readonly string[] | undefined;
 }
 
 /** A response without a session: set, move or drop the intent for the rest of the flow. */
@@ -102,7 +103,7 @@ async function rememberCookies(web: PersistWeb, captured: Captured): Promise<str
 	if (!token) {
 		token = await bodySessionToken(endpoint, response);
 		if (!token) return intentCookies(web, captured);
-		if (!ownRequest(web, endpoint, request)) {
+		if (!ownRequest(web, endpoint, request, captured.trustedOrigins)) {
 			// A link opened from an email still counts, but only on what this browser asked before.
 			const opened = request.method === "GET" && explicit !== false;
 			if (!opened || !(await askedEarlier(web, captured))) return [];
@@ -139,13 +140,14 @@ export async function captureResponse<T extends Response | null>(
 	endpoint: Route,
 	request: Request,
 	run: () => Promise<T>,
+	trustedOrigins?: readonly string[],
 ): Promise<T | Response> {
 	const fields = await bodyFields(request);
 	const explicit = explicitChoice(request, fields);
 	const response = await run();
 	if (!response) return response;
 	try {
-		const captured = { endpoint, request, fields, response, explicit };
+		const captured = { endpoint, request, fields, response, explicit, trustedOrigins };
 		return withCookies(response, await rememberCookies(web, captured));
 	} catch (error) {
 		web.ctx.logger.warn("theauth: remember capture failed", {
@@ -158,7 +160,9 @@ export async function captureResponse<T extends Response | null>(
 export function captureRemember(web: PersistWeb, endpoint: PluginEndpoint): PluginEndpoint {
 	return {
 		...endpoint,
-		handler: (request, context) =>
-			captureResponse(web, endpoint, request, () => endpoint.handler(request, context)),
+		handler: (request, context) => {
+			const run = () => endpoint.handler(request, context);
+			return captureResponse(web, endpoint, request, run, context.trustedOrigins);
+		},
 	};
 }

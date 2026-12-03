@@ -34,6 +34,17 @@ export async function bodySessionToken(
 	return typeof token === "string" && token ? token : null;
 }
 
+/** True when the browser names another site as the cause. Clients that send no hint pass. */
+function foreignSource(
+	web: PersistWeb,
+	request: Request,
+	trustedOrigins: readonly string[] | undefined,
+): boolean {
+	const claimed = request.headers.get("origin") ?? request.headers.get("referer");
+	if (claimed !== null) return !strictOriginAllowed(web, request, trustedOrigins);
+	return request.headers.get("sec-fetch-site") === "cross-site";
+}
+
 /**
  * False when another site could have made a browser send this. There is no session cookie to
  * protect these answers, so a remember cookie must not be planted that way.
@@ -42,8 +53,10 @@ export function ownRequest(
 	web: PersistWeb,
 	endpoint: Pick<PluginEndpoint, "path">,
 	request: Request,
+	trustedOrigins?: readonly string[],
 ): boolean {
-	if (request.method === "GET") return strictOriginAllowed(web, request);
-	// One Tap posts a form, and its handler checks a double submit token before answering.
-	return endpoint.path === ONE_TAP || isJsonRequest(request);
+	if (request.method === "GET") return strictOriginAllowed(web, request, trustedOrigins);
+	// One Tap posts a form from the identity provider, and its handler checks a double submit token.
+	if (endpoint.path === ONE_TAP) return true;
+	return isJsonRequest(request) && !foreignSource(web, request, trustedOrigins);
 }
