@@ -93,7 +93,7 @@ Some sign-ins take more than one request. There, `remember: true` on the first s
 | Passkey | The options request that starts authentication, or the verify request. |
 | SAML | Needs `allowSaml`, and a session your code issues. See [custom flows](#custom-flows). |
 
-Send `POST` sign-ins as `application/json`. The `handleRequest` routes of the username, magic link, email code and phone modules ignore the choice on other content types. Some sign-in routes answer with the session token in JSON and set no session cookie; they still set the remember cookie, so you do not have to call `persistentSessions.remember()` for them.
+Send `POST` sign-ins as `application/json`. The `handleRequest` routes of the username, magic link, email code and phone modules ignore the choice on other content types, and so do magic link send requests. One Tap is the exception: it posts a form, which its handler checks with a double submit token. Some sign-in routes answer with the session token in JSON and set no session cookie; they still set the remember cookie, so you do not have to call `persistentSessions.remember()` for them.
 
 These are never remembered: anonymous sessions, impersonation sessions, device authorization sessions, and SAML sessions unless `allowSaml` is set. A pending second factor challenge is not a session, so nothing is created until it completes.
 

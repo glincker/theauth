@@ -3855,7 +3855,7 @@ Some sign-ins take more than one request. There, `remember: true` on the first s
 | Passkey | The options request that starts authentication, or the verify request. |
 | SAML | Needs `allowSaml`, and a session your code issues. See [custom flows](#custom-flows). |
 
-Send `POST` sign-ins as `application/json`. The `handleRequest` routes of the username, magic link, email code and phone modules ignore the choice on other content types. Some sign-in routes answer with the session token in JSON and set no session cookie; they still set the remember cookie, so you do not have to call `persistentSessions.remember()` for them.
+Send `POST` sign-ins as `application/json`. The `handleRequest` routes of the username, magic link, email code and phone modules ignore the choice on other content types, and so do magic link send requests. One Tap is the exception: it posts a form, which its handler checks with a double submit token. Some sign-in routes answer with the session token in JSON and set no session cookie; they still set the remember cookie, so you do not have to call `persistentSessions.remember()` for them.
 
 These are never remembered: anonymous sessions, impersonation sessions, device authorization sessions, and SAML sessions unless `allowSaml` is set. A pending second factor challenge is not a session, so nothing is created until it completes.
 
@@ -4466,7 +4466,7 @@ Scope: the opt-in [persistent sessions](/persistent-sessions) feature (`auth.ses
 | Replay of an old token | A token older than the previous one, or a previous one whose successor was used, revokes the device and its session, writes `session.reuse_detected` and calls `onReuse`. | See the grace window and lost response items below. |
 | Parallel refreshes | One conditional update per rotation, so instances agree on a single successor. Requests inside the grace window get identical cookies without any plain text token being stored. | A thief inside the window looks like a second tab. |
 | CSRF on refresh | `POST` only, with a required trusted `Origin` or `Referer`, or `Sec-Fetch-Site: same-origin`. | Origins you list as trusted may refresh. |
-| Planted remember cookie on sign-in | Routes that answer with a token in JSON set the remember cookie only for requests another site could not send without a preflight, or, for a link opened from email, on a choice the same browser made earlier. | Anyone who can write cookies for your domain, such as a hostile sibling subdomain, is outside what cookies can defend against. |
+| Planted remember cookie on sign-in | Routes that answer with a token in JSON set the remember cookie only for requests another site could not send without a preflight, for One Tap after its double submit check, or, for a link opened from email, on a choice the same browser made earlier. | Anyone who can write cookies for your domain, such as a hostile sibling subdomain, is outside what cookies can defend against. |
 | Planted or stale intent | The intent cookie is bound to the flow that set it and dropped when another sign-in starts. | |
 | Account switching on a shared browser | A new sign-in ends the previously remembered device, and a refresh never changes the user of a live session. | |
 | Interception in transit | With an `https` base URL, refresh over plain http is refused. | A trusted proxy is believed about the original protocol. |
