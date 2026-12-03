@@ -231,19 +231,26 @@ export async function createTheAuth(config: TheAuthConfig) {
 		: null;
 
 	// Org — only created when the caller provides config.org.
-	const orgModule: OrgModule | null = config.org ? createOrgModule(config.org, db) : null;
-
-	// SSO — only created when the caller provides config.sso.
-	const ssoModule: SsoModule | null = config.sso ? createSsoModule(config.sso, db) : null;
+	const orgModule: OrgModule | null = config.org
+		? createOrgModule(config.org, db, sessionManager)
+		: null;
 
 	// Admin — only created when the caller provides config.admin.
 	const adminModule: AdminModule | null = config.admin
 		? createAdminModule(config.admin, db, sessionManager)
 		: null;
 
+	// SSO — only created when the caller provides config.sso.
+	const ssoModule: SsoModule | null = config.sso
+		? createSsoModule(config.sso, db, {
+				sessionManager,
+				...(adminModule && { isAdmin: adminModule.isAdmin }),
+			})
+		: null;
+
 	// API Keys — only created when the caller provides config.apiKeys.
 	const apiKeyManagerModule: ApiKeyManagerModule | null = config.apiKeys
-		? createApiKeyManagerModule(config.apiKeys, db)
+		? createApiKeyManagerModule(config.apiKeys, db, sessionManager)
 		: null;
 
 	// Username auth — only created when the caller provides config.username.

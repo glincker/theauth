@@ -28,3 +28,16 @@ export async function sessionUserId(
 ): Promise<string | null> {
 	return (await requestSession(request, sessionManager))?.userId ?? null;
 }
+
+/** Impersonation sessions are short lived: they must not reach anything that mints more access. */
+export function isImpersonation(session: Session): boolean {
+	return session.metadata?.sessionType === "impersonation";
+}
+
+export async function isImpersonationRequest(
+	request: Request,
+	sessionManager: SessionManager | null | undefined,
+): Promise<boolean> {
+	const session = await requestSession(request, sessionManager);
+	return session !== null && isImpersonation(session);
+}

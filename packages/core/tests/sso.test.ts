@@ -23,6 +23,8 @@ import {
 import type { Database } from "../src/db/database.js";
 import { createDatabase } from "../src/db/database.js";
 import { createTables } from "../src/db/migrations.js";
+import { users } from "../src/db/schema.js";
+import { signedIn, testSessions } from "./session-fixture.js";
 
 // Helpers
 
@@ -1117,7 +1119,16 @@ describe("SsoModule.handleRequest", () => {
 
 	beforeEach(async () => {
 		db = await createTestDb();
-		mod = createSsoModule({ saml: [SAML_PROVIDER] }, db);
+		await db.insert(users).values({
+			id: "root",
+			email: "root@example.com",
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		});
+		mod = createSsoModule({ saml: [SAML_PROVIDER] }, db, {
+			sessionManager: testSessions(db),
+			isAdmin: async (id) => id === "root",
+		});
 	});
 
 	it("POST /auth/sso/connections creates connection and returns 201", async () => {
@@ -1131,7 +1142,7 @@ describe("SsoModule.handleRequest", () => {
 				domain: "acme.com",
 			}),
 		});
-		const res = await mod.handleRequest(req);
+		const res = await mod.handleRequest(await signedIn(db, "root", req));
 		expect(res?.status).toBe(201);
 		const body = await res?.json();
 		expect(body.id).toMatch(/^sso_/);
@@ -1151,7 +1162,7 @@ describe("SsoModule.handleRequest", () => {
 			domain: "test.com",
 		});
 		const req = new Request("http://localhost/auth/sso/connections/org_2");
-		const res = await mod.handleRequest(req);
+		const res = await mod.handleRequest(await signedIn(db, "root", req));
 		expect(res?.status).toBe(200);
 		const body = await res?.json();
 		expect(Array.isArray(body)).toBe(true);

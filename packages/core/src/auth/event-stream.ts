@@ -77,8 +77,7 @@ export interface EventStreamConfig {
 	 * Validate a Bearer token and return the subscriber ID (userId or agentId)
 	 * on success, or null on failure.
 	 *
-	 * Only called when `requireAuth` is true. When omitted, any non-empty token
-	 * is accepted and used as the subscriber ID.
+	 * Only called when `requireAuth` is true. When omitted, every connection is refused.
 	 */
 	validateToken?: (token: string) => Promise<string | null>;
 }
@@ -306,17 +305,16 @@ export function createEventStreamModule(config: EventStreamConfig): EventStreamM
 							return;
 						}
 
-						if (validateToken) {
-							const subject = await validateToken(token);
-							if (!subject) {
-								controller.enqueue(
-									new TextEncoder().encode(
-										`event: error\ndata: ${JSON.stringify({ code: "UNAUTHORIZED", message: "Invalid token" })}\n\n`,
-									),
-								);
-								controller.close();
-								return;
-							}
+						// Without a validator no token can be checked, so none is accepted.
+						const subject = validateToken ? await validateToken(token) : null;
+						if (!subject) {
+							controller.enqueue(
+								new TextEncoder().encode(
+									`event: error\ndata: ${JSON.stringify({ code: "UNAUTHORIZED", message: "Invalid token" })}\n\n`,
+								),
+							);
+							controller.close();
+							return;
 						}
 					}
 

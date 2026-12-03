@@ -11,6 +11,7 @@ import { createTables } from "../src/db/migrations.js";
 import { users } from "../src/db/schema.js";
 import type { SessionManager } from "../src/session/session.js";
 import { createSessionManager } from "../src/session/session.js";
+import { signedIn, testSessions } from "./session-fixture.js";
 
 // Helpers
 
@@ -384,23 +385,24 @@ describe("AdminModule.handleRequest", () => {
 
 	beforeEach(async () => {
 		db = await createTestDb();
-		const sessionManager = createSessionManager({ secret: SESSION_SECRET }, db);
+		const sessionManager = testSessions(db);
 		mod = createAdminModule({ adminUserIds: [ADMIN_USER_ID] }, db, sessionManager);
 		await seedUser(db, "u1", "alice@example.com", "Alice");
+		await seedUser(db, ADMIN_USER_ID, "admin@example.com");
 	});
 
 	it("GET /auth/admin/users returns user list", async () => {
 		const req = new Request("http://localhost/auth/admin/users");
-		const res = await mod.handleRequest(req);
+		const res = await mod.handleRequest(await signedIn(db, ADMIN_USER_ID, req));
 		expect(res?.status).toBe(200);
 		const body = await res?.json();
-		expect(body.total).toBe(1);
+		expect(body.total).toBe(2);
 		expect(Array.isArray(body.users)).toBe(true);
 	});
 
 	it("GET /auth/admin/users/:id returns a user", async () => {
 		const req = new Request("http://localhost/auth/admin/users/u1");
-		const res = await mod.handleRequest(req);
+		const res = await mod.handleRequest(await signedIn(db, ADMIN_USER_ID, req));
 		expect(res?.status).toBe(200);
 		const body = await res?.json();
 		expect(body.email).toBe("alice@example.com");
@@ -408,13 +410,13 @@ describe("AdminModule.handleRequest", () => {
 
 	it("GET /auth/admin/users/:id returns 404 for unknown user", async () => {
 		const req = new Request("http://localhost/auth/admin/users/u_missing");
-		const res = await mod.handleRequest(req);
+		const res = await mod.handleRequest(await signedIn(db, ADMIN_USER_ID, req));
 		expect(res?.status).toBe(404);
 	});
 
 	it("returns null for unmatched paths", async () => {
 		const req = new Request("http://localhost/other");
-		const res = await mod.handleRequest(req);
+		const res = await mod.handleRequest(await signedIn(db, ADMIN_USER_ID, req));
 		expect(res).toBeNull();
 	});
 });

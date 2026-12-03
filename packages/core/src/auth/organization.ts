@@ -9,7 +9,10 @@
 import { and, eq } from "drizzle-orm";
 import { generateId } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
-import { organizations, orgInvitations, orgMembers, orgRoles } from "../db/schema.js";
+import { organizations, orgInvitations, orgMembers, orgRoles, users } from "../db/schema.js";
+import type { SessionManager } from "../session/session.js";
+import { normalizeEmail } from "./normalize-email.js";
+import { sessionUserId } from "./request-session.js";
 
 // Public types
 
@@ -244,7 +247,11 @@ function errorResponse(message: string, status: number): Response {
 
 // Factory
 
-export function createOrgModule(config: OrgConfig, db: Database): OrgModule {
+export function createOrgModule(
+	config: OrgConfig,
+	db: Database,
+	sessionManager?: SessionManager | null,
+): OrgModule {
 	const maxMembers = config.maxMembers ?? DEFAULT_MAX_MEMBERS;
 	const maxOrgsPerUser = config.maxOrgsPerUser ?? DEFAULT_MAX_ORGS_PER_USER;
 	const allowCustomRoles = config.allowCustomRoles ?? true;
@@ -757,6 +764,64 @@ export function createOrgModule(config: OrgConfig, db: Database): OrgModule {
 
 	// HTTP handler
 
+	// HTTP authorisation. The actor is always the session user.
+
+	const forbidden = () => errorResponse("Forbidden", 403);
+
+	async function withActor(
+		request: Request,
+		run: (actorId: string) => Promise<Response>,
+	): Promise<Response> {
+		const actorId = await sessionUserId(request, sessionManager);
+		return actorId ? run(actorId) : errorResponse("Authentication required", 401);
+	}
+
+	/** Run `run` when the session user holds `permission` in the organization. */
+	async function withPermission(
+		request: Request,
+		orgId: string,
+		permission: string,
+		run: (actorId: string) => Promise<Response>,
+	): Promise<Response> {
+		return withActor(request, async (actorId) =>
+			(await hasPermission(orgId, actorId, permission)) ? run(actorId) : forbidden(),
+		);
+	}
+
+	async function withMember(
+		request: Request,
+		orgId: string,
+		run: () => Promise<Response>,
+	): Promise<Response> {
+		return withActor(request, async (actorId) => {
+			if (await getMember(orgId, actorId)) return run();
+			return (await get(orgId)) ? forbidden() : errorResponse("Organization not found", 404);
+		});
+	}
+
+	/** Nobody hands out more than they hold, and only an owner hands out `owner`. */
+	async function mayGrant(
+		orgId: string,
+		actorId: string,
+		roleName: string,
+		permissions?: string[],
+	): Promise<boolean> {
+		if ((await getMember(orgId, actorId))?.role === "owner") return true;
+		if (roleName === "owner") return false;
+		const granted =
+			permissions ?? (await getRoles(orgId)).find((r) => r.name === roleName)?.permissions ?? [];
+		for (const permission of granted) {
+			if (!(await hasPermission(orgId, actorId, permission))) return false;
+		}
+		return true;
+	}
+
+	/** A member may be changed only by someone who could have granted their current role. */
+	async function mayManage(orgId: string, actorId: string, targetId: string): Promise<boolean> {
+		const target = await getMember(orgId, targetId);
+		return !target || mayGrant(orgId, actorId, target.role);
+	}
+
 	async function handleRequest(request: Request): Promise<Response | null> {
 		const url = new URL(request.url);
 		const { pathname } = url;
@@ -764,27 +829,31 @@ export function createOrgModule(config: OrgConfig, db: Database): OrgModule {
 
 		// POST /auth/org
 		if (method === "POST" && pathname === "/auth/org") {
-			try {
-				const body = (await request.json()) as {
-					name: string;
-					slug: string;
-					ownerId: string;
-					metadata?: Record<string, unknown>;
-				};
-				const org = await create(body);
-				return jsonResponse(org, 201);
-			} catch (err) {
-				return errorResponse(err instanceof Error ? err.message : "Unknown error", 400);
-			}
+			return withActor(request, async (actorId) => {
+				try {
+					const body = (await request.json()) as {
+						name: string;
+						slug: string;
+						metadata?: Record<string, unknown>;
+					};
+					const org = await create({ ...body, ownerId: actorId });
+					return jsonResponse(org, 201);
+				} catch (err) {
+					return errorResponse(err instanceof Error ? err.message : "Unknown error", 400);
+				}
+			});
 		}
 
 		// GET /auth/org/user/:userId
 		const userOrgMatch = pathname.match(/^\/auth\/org\/user\/([^/]+)$/);
 		if (method === "GET" && userOrgMatch) {
-			const userId = userOrgMatch[1];
-			if (!userId) return errorResponse("Missing userId", 400);
-			const orgs = await list(userId);
-			return jsonResponse(orgs);
+			return withActor(request, async (actorId) => {
+				const userId = userOrgMatch[1];
+				if (!userId) return errorResponse("Missing userId", 400);
+				if (userId !== actorId) return forbidden();
+				const orgs = await list(userId);
+				return jsonResponse(orgs);
+			});
 		}
 
 		// Routes with orgId: /auth/org/:orgId or /auth/org/:orgId/...
@@ -798,120 +867,159 @@ export function createOrgModule(config: OrgConfig, db: Database): OrgModule {
 
 		// GET /auth/org/:orgId
 		if (method === "GET" && subPath === "") {
-			const org = await get(orgId);
-			if (!org) return errorResponse("Organization not found", 404);
-			return jsonResponse(org);
+			return withMember(request, orgId, async () => {
+				const org = await get(orgId);
+				if (!org) return errorResponse("Organization not found", 404);
+				return jsonResponse(org);
+			});
 		}
 
 		// PATCH /auth/org/:orgId
 		if (method === "PATCH" && subPath === "") {
-			try {
-				const body = (await request.json()) as {
-					name?: string;
-					metadata?: Record<string, unknown>;
-				};
-				const org = await update(orgId, body);
-				return jsonResponse(org);
-			} catch (err) {
-				return errorResponse(err instanceof Error ? err.message : "Unknown error", 400);
-			}
+			return withPermission(request, orgId, "org:manage", async () => {
+				try {
+					const body = (await request.json()) as {
+						name?: string;
+						metadata?: Record<string, unknown>;
+					};
+					const org = await update(orgId, body);
+					return jsonResponse(org);
+				} catch (err) {
+					return errorResponse(err instanceof Error ? err.message : "Unknown error", 400);
+				}
+			});
 		}
 
 		// DELETE /auth/org/:orgId
 		if (method === "DELETE" && subPath === "") {
-			try {
-				await remove(orgId);
-				return jsonResponse({ success: true });
-			} catch (err) {
-				return errorResponse(err instanceof Error ? err.message : "Unknown error", 400);
-			}
+			return withPermission(request, orgId, "org:delete", async () => {
+				try {
+					await remove(orgId);
+					return jsonResponse({ success: true });
+				} catch (err) {
+					return errorResponse(err instanceof Error ? err.message : "Unknown error", 400);
+				}
+			});
 		}
 
 		// POST /auth/org/:orgId/members
 		if (method === "POST" && subPath === "/members") {
-			try {
-				const body = (await request.json()) as { userId: string; role: string };
-				const member = await addMember(orgId, body.userId, body.role);
-				return jsonResponse(member, 201);
-			} catch (err) {
-				return errorResponse(err instanceof Error ? err.message : "Unknown error", 400);
-			}
+			return withPermission(request, orgId, "members:invite", async (actorId) => {
+				try {
+					const body = (await request.json()) as { userId: string; role: string };
+					if (!(await mayGrant(orgId, actorId, body.role))) return forbidden();
+					const member = await addMember(orgId, body.userId, body.role);
+					return jsonResponse(member, 201);
+				} catch (err) {
+					return errorResponse(err instanceof Error ? err.message : "Unknown error", 400);
+				}
+			});
 		}
 
 		// GET /auth/org/:orgId/members
 		if (method === "GET" && subPath === "/members") {
-			const members = await getMembers(orgId);
-			return jsonResponse(members);
+			return withMember(request, orgId, async () => {
+				const members = await getMembers(orgId);
+				return jsonResponse(members);
+			});
 		}
 
 		// PATCH /auth/org/:orgId/members/:userId
 		const memberMatch = subPath.match(/^\/members\/([^/]+)$/);
 		if (method === "PATCH" && memberMatch) {
-			const userId = memberMatch[1];
-			if (!userId) return errorResponse("Missing userId", 400);
-			try {
-				const body = (await request.json()) as { role: string };
-				const member = await updateMemberRole(orgId, userId, body.role);
-				return jsonResponse(member);
-			} catch (err) {
-				return errorResponse(err instanceof Error ? err.message : "Unknown error", 400);
-			}
+			return withPermission(request, orgId, "members:roles", async (actorId) => {
+				const userId = memberMatch[1];
+				if (!userId) return errorResponse("Missing userId", 400);
+				try {
+					const body = (await request.json()) as { role: string };
+					const allowed =
+						(await mayManage(orgId, actorId, userId)) &&
+						(await mayGrant(orgId, actorId, body.role));
+					if (!allowed) return forbidden();
+					const member = await updateMemberRole(orgId, userId, body.role);
+					return jsonResponse(member);
+				} catch (err) {
+					return errorResponse(err instanceof Error ? err.message : "Unknown error", 400);
+				}
+			});
 		}
 
 		// DELETE /auth/org/:orgId/members/:userId
 		if (method === "DELETE" && memberMatch) {
-			const userId = memberMatch[1];
-			if (!userId) return errorResponse("Missing userId", 400);
-			await removeMember(orgId, userId);
-			return jsonResponse({ success: true });
+			return withActor(request, async (actorId) => {
+				const userId = memberMatch[1];
+				if (!userId) return errorResponse("Missing userId", 400);
+				// Anyone may leave. Removing someone else needs the permission and the rank.
+				const allowed =
+					userId === actorId ||
+					((await hasPermission(orgId, actorId, "members:remove")) &&
+						(await mayManage(orgId, actorId, userId)));
+				if (!allowed) return forbidden();
+				await removeMember(orgId, userId);
+				return jsonResponse({ success: true });
+			});
 		}
 
 		// POST /auth/org/:orgId/invite
 		if (method === "POST" && subPath === "/invite") {
-			try {
-				const body = (await request.json()) as {
-					email: string;
-					role: string;
-					invitedBy: string;
-				};
-				const invitation = await invite({ orgId, ...body });
-				return jsonResponse(invitation, 201);
-			} catch (err) {
-				return errorResponse(err instanceof Error ? err.message : "Unknown error", 400);
-			}
+			return withPermission(request, orgId, "members:invite", async (actorId) => {
+				try {
+					const body = (await request.json()) as {
+						email: string;
+						role: string;
+					};
+					if (!(await mayGrant(orgId, actorId, body.role))) return forbidden();
+					const invitation = await invite({ ...body, orgId, invitedBy: actorId });
+					return jsonResponse(invitation, 201);
+				} catch (err) {
+					return errorResponse(err instanceof Error ? err.message : "Unknown error", 400);
+				}
+			});
 		}
 
 		// GET /auth/org/:orgId/invitations
 		if (method === "GET" && subPath === "/invitations") {
-			const invitations = await listInvitations(orgId);
-			return jsonResponse(invitations);
+			return withPermission(request, orgId, "members:invite", async () => {
+				const invitations = await listInvitations(orgId);
+				return jsonResponse(invitations);
+			});
 		}
 
 		// GET /auth/org/:orgId/permissions/:userId/:permission
 		const permMatch = subPath.match(/^\/permissions\/([^/]+)\/([^/]+)$/);
 		if (method === "GET" && permMatch) {
-			const userId = permMatch[1];
-			const permission = permMatch[2];
-			if (!userId || !permission) return errorResponse("Missing userId or permission", 400);
-			const allowed = await hasPermission(orgId, userId, permission);
-			return jsonResponse({ allowed });
+			return withActor(request, async (actorId) => {
+				const userId = permMatch[1];
+				const permission = permMatch[2];
+				if (!userId || !permission) return errorResponse("Missing userId or permission", 400);
+				if (userId !== actorId && !(await hasPermission(orgId, actorId, "members:invite"))) {
+					return forbidden();
+				}
+				const allowed = await hasPermission(orgId, userId, permission);
+				return jsonResponse({ allowed });
+			});
 		}
 
 		// POST /auth/org/:orgId/roles
 		if (method === "POST" && subPath === "/roles") {
-			try {
-				const body = (await request.json()) as OrgRole;
-				const role = await createRole(orgId, body);
-				return jsonResponse(role, 201);
-			} catch (err) {
-				return errorResponse(err instanceof Error ? err.message : "Unknown error", 400);
-			}
+			return withPermission(request, orgId, "roles:manage", async (actorId) => {
+				try {
+					const body = (await request.json()) as OrgRole;
+					if (!(await mayGrant(orgId, actorId, body.name, body.permissions))) return forbidden();
+					const role = await createRole(orgId, body);
+					return jsonResponse(role, 201);
+				} catch (err) {
+					return errorResponse(err instanceof Error ? err.message : "Unknown error", 400);
+				}
+			});
 		}
 
 		// GET /auth/org/:orgId/roles
 		if (method === "GET" && subPath === "/roles") {
-			const roles = await getRoles(orgId);
-			return jsonResponse(roles);
+			return withMember(request, orgId, async () => {
+				const roles = await getRoles(orgId);
+				return jsonResponse(roles);
+			});
 		}
 
 		return null;
@@ -931,13 +1039,26 @@ export function createOrgModule(config: OrgConfig, db: Database): OrgModule {
 		if (method === "POST" && acceptMatch) {
 			const invitationId = acceptMatch[1];
 			if (!invitationId) return errorResponse("Missing invitationId", 400);
-			try {
-				const body = (await request.json()) as { userId: string };
-				const member = await acceptInvitation(invitationId, body.userId);
-				return jsonResponse(member, 201);
-			} catch (err) {
-				return errorResponse(err instanceof Error ? err.message : "Unknown error", 400);
-			}
+			return withActor(request, async (actorId) => {
+				// The invitation is for an address, so only its account may accept it.
+				const found = await db
+					.select({ email: orgInvitations.email })
+					.from(orgInvitations)
+					.where(eq(orgInvitations.id, invitationId));
+				const actor = await db
+					.select({ email: users.email })
+					.from(users)
+					.where(eq(users.id, actorId));
+				const invited = found[0]?.email;
+				if (!invited || normalizeEmail(invited) !== normalizeEmail(actor[0]?.email ?? "")) {
+					return forbidden();
+				}
+				try {
+					return jsonResponse(await acceptInvitation(invitationId, actorId), 201);
+				} catch (err) {
+					return errorResponse(err instanceof Error ? err.message : "Unknown error", 400);
+				}
+			});
 		}
 
 		// DELETE /auth/org/invite/:invitationId
@@ -945,8 +1066,16 @@ export function createOrgModule(config: OrgConfig, db: Database): OrgModule {
 		if (method === "DELETE" && revokeMatch) {
 			const invitationId = revokeMatch[1];
 			if (!invitationId) return errorResponse("Missing invitationId", 400);
-			await revokeInvitation(invitationId);
-			return jsonResponse({ success: true });
+			return withActor(request, async (actorId) => {
+				const found = await db
+					.select({ orgId: orgInvitations.orgId })
+					.from(orgInvitations)
+					.where(eq(orgInvitations.id, invitationId));
+				const orgId = found[0]?.orgId;
+				if (!orgId || !(await hasPermission(orgId, actorId, "members:invite"))) return forbidden();
+				await revokeInvitation(invitationId);
+				return jsonResponse({ success: true });
+			});
 		}
 
 		return handleRequest(request);

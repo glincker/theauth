@@ -36,6 +36,8 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { generateId, randomBytesHex, sha256Raw, toHex } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
 import { ssoConnections } from "../db/schema.js";
+import type { SessionManager } from "../session/session.js";
+import { isImpersonation, requestSession } from "./request-session.js";
 
 // Error codes
 
@@ -66,7 +68,18 @@ const SSO_ERROR = {
 
 // Public types
 
+export interface SsoManagementAccess {
+	sessionManager?: SessionManager | null;
+	/** Global admins may manage connections when `authorizeManagement` is unset. */
+	isAdmin?: (userId: string) => Promise<boolean>;
+}
+
 export interface SsoConfig {
+	/**
+	 * Decide whether the signed-in user may manage an organization's SSO connections over HTTP.
+	 * Unset, only global admins may. A connection claims an email domain, so check that too.
+	 */
+	authorizeManagement?: (ctx: { userId: string; orgId: string }) => boolean | Promise<boolean>;
 	/** SAML Identity Provider configurations */
 	saml?: SamlProvider[];
 	/** OIDC Identity Provider configurations */
@@ -1120,7 +1133,11 @@ function rowToConnection(row: {
 
 // Factory
 
-export function createSsoModule(config: SsoConfig, db: Database): SsoModule {
+export function createSsoModule(
+	config: SsoConfig,
+	db: Database,
+	access: SsoManagementAccess = {},
+): SsoModule {
 	const samlProviders = new Map<string, SamlProvider>((config.saml ?? []).map((p) => [p.id, p]));
 	const oidcProviders = new Map<string, OidcProvider>((config.oidc ?? []).map((p) => [p.id, p]));
 	const stateTtlSeconds = config.stateTtlSeconds ?? 300;
@@ -1480,6 +1497,32 @@ export function createSsoModule(config: SsoConfig, db: Database): SsoModule {
 		return validateStateToken(state);
 	}
 
+	/** Null when the session user may manage `orgId`'s connections, otherwise the refusal. */
+	async function refuseManagement(request: Request, orgId: string): Promise<Response | null> {
+		const refuse = (error: string, status: number) =>
+			new Response(JSON.stringify({ error }), {
+				status,
+				headers: { "Content-Type": "application/json" },
+			});
+		const session = await requestSession(request, access.sessionManager);
+		if (!session) return refuse("Authentication required", 401);
+		if (isImpersonation(session)) return refuse("Forbidden", 403);
+		const { userId } = session;
+		const allowed = config.authorizeManagement
+			? await config.authorizeManagement({ userId, orgId })
+			: ((await access.isAdmin?.(userId)) ?? false);
+		return allowed ? null : refuse("Forbidden", 403);
+	}
+
+	async function connectionOrg(connectionId: string): Promise<string> {
+		const rows = await db
+			.select({ orgId: ssoConnections.orgId })
+			.from(ssoConnections)
+			.where(eq(ssoConnections.id, connectionId));
+		// An unknown id is judged against no organization.
+		return rows[0]?.orgId ?? "";
+	}
+
 	async function handleRequest(request: Request): Promise<Response | null> {
 		const url = new URL(request.url);
 		const { pathname } = url;
@@ -1493,6 +1536,10 @@ export function createSsoModule(config: SsoConfig, db: Database): SsoModule {
 
 		// POST /auth/sso/connections
 		if (method === "POST" && pathname === "/auth/sso/connections") {
+			// Anonymous callers are refused before the body is judged.
+			if (!(await requestSession(request, access.sessionManager))) {
+				return json({ error: "Authentication required" }, 401);
+			}
 			let body: unknown;
 			try {
 				body = await request.json();
@@ -1511,6 +1558,8 @@ export function createSsoModule(config: SsoConfig, db: Database): SsoModule {
 			if (b.type !== "saml" && b.type !== "oidc") {
 				return json({ error: "type must be 'saml' or 'oidc'" }, 400);
 			}
+			const refused = await refuseManagement(request, b.orgId);
+			if (refused) return refused;
 			const conn = await createConnection({
 				orgId: b.orgId,
 				providerId: b.providerId,
@@ -1524,6 +1573,8 @@ export function createSsoModule(config: SsoConfig, db: Database): SsoModule {
 		const listMatch = /^\/auth\/sso\/connections\/([^/]+)$/.exec(pathname);
 		if (method === "GET" && listMatch) {
 			const orgId = decodeURIComponent(listMatch[1] ?? "");
+			const refused = await refuseManagement(request, orgId);
+			if (refused) return refused;
 			const conns = await listConnections(orgId);
 			return json(conns);
 		}
@@ -1532,6 +1583,8 @@ export function createSsoModule(config: SsoConfig, db: Database): SsoModule {
 		const deleteMatch = /^\/auth\/sso\/connections\/([^/]+)$/.exec(pathname);
 		if (method === "DELETE" && deleteMatch) {
 			const connId = decodeURIComponent(deleteMatch[1] ?? "");
+			const refused = await refuseManagement(request, await connectionOrg(connId));
+			if (refused) return refused;
 			await removeConnection(connId);
 			return json({ success: true });
 		}

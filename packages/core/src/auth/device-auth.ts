@@ -30,6 +30,7 @@ import { randomBytes, sha256, toHex } from "../crypto/web-crypto.js";
 import type { TheAuthPlugin } from "../plugin/types.js";
 import { memoryStorage } from "../storage/memory.js";
 import type { SecondaryStorage } from "../storage/types.js";
+import { isImpersonationRequest } from "./request-session.js";
 import { SignInGateError, signInGateResponse } from "./sign-in-gate-http.js";
 
 // Public types
@@ -586,6 +587,13 @@ export function deviceAuth(config: DeviceAuthPluginConfig): TheAuthPlugin {
 					rateLimit: { window: 60, max: 30 },
 				},
 				async handler(request, endpointCtx) {
+					// An approval hands the device a full length session.
+					if (await isImpersonationRequest(request, sessionManager)) {
+						return new Response(JSON.stringify({ error: "access_denied" }), {
+							status: 403,
+							headers: { "Content-Type": "application/json" },
+						});
+					}
 					return delegate(request, await endpointCtx.getUser(request));
 				},
 			});

@@ -1,7 +1,8 @@
 import { json, parseBody } from "../plugin/helpers.js";
-import type { TheAuthPlugin } from "../plugin/types.js";
+import type { PluginEndpoint, TheAuthPlugin } from "../plugin/types.js";
 import type { AdminConfig } from "./admin.js";
 import { createAdminModule } from "./admin.js";
+import { isImpersonationRequest } from "./request-session.js";
 
 export type { AdminConfig };
 
@@ -14,9 +15,20 @@ export function admin(config?: AdminConfig): TheAuthPlugin {
 		async init(ctx): Promise<undefined> {
 			const module = createAdminModule(config ?? {}, ctx.db, ctx.sessionManager ?? null);
 
+			const addAdminEndpoint = (endpoint: PluginEndpoint): void =>
+				ctx.addEndpoint({
+					...endpoint,
+					async handler(request, endpointCtx) {
+						if (await isImpersonationRequest(request, ctx.sessionManager)) {
+							return json({ error: "Admin access required" }, 403);
+						}
+						return endpoint.handler(request, endpointCtx);
+					},
+				});
+
 			// GET /auth/admin/users
 			// Lists all users. Requires admin.
-			ctx.addEndpoint({
+			addAdminEndpoint({
 				method: "GET",
 				path: "/auth/admin/users",
 				metadata: {
@@ -51,7 +63,7 @@ export function admin(config?: AdminConfig): TheAuthPlugin {
 
 			// GET /auth/admin/users/:id
 			// Returns a single user by ID. Requires admin.
-			ctx.addEndpoint({
+			addAdminEndpoint({
 				method: "GET",
 				path: "/auth/admin/users/:id",
 				metadata: {
@@ -89,7 +101,7 @@ export function admin(config?: AdminConfig): TheAuthPlugin {
 
 			// POST /auth/admin/users/:id/ban
 			// Bans a user. Optionally accepts { reason, expiresAt } in body. Requires admin.
-			ctx.addEndpoint({
+			addAdminEndpoint({
 				method: "POST",
 				path: "/auth/admin/users/:id/ban",
 				metadata: {
@@ -131,7 +143,7 @@ export function admin(config?: AdminConfig): TheAuthPlugin {
 
 			// POST /auth/admin/users/:id/unban
 			// Lifts a ban from a user. Requires admin.
-			ctx.addEndpoint({
+			addAdminEndpoint({
 				method: "POST",
 				path: "/auth/admin/users/:id/unban",
 				metadata: {
@@ -165,7 +177,7 @@ export function admin(config?: AdminConfig): TheAuthPlugin {
 
 			// DELETE /auth/admin/users/:id
 			// Permanently deletes a user. Requires admin.
-			ctx.addEndpoint({
+			addAdminEndpoint({
 				method: "DELETE",
 				path: "/auth/admin/users/:id",
 				metadata: {
@@ -199,7 +211,7 @@ export function admin(config?: AdminConfig): TheAuthPlugin {
 
 			// POST /auth/admin/users/:id/impersonate
 			// Starts an impersonation session as the target user. Requires admin.
-			ctx.addEndpoint({
+			addAdminEndpoint({
 				method: "POST",
 				path: "/auth/admin/users/:id/impersonate",
 				metadata: {

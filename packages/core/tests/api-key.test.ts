@@ -9,6 +9,7 @@ import type { Database } from "../src/db/database.js";
 import { createDatabase } from "../src/db/database.js";
 import { createTables } from "../src/db/migrations.js";
 import { users } from "../src/db/schema.js";
+import { signedIn, testSessions } from "./session-fixture.js";
 
 // Helpers
 
@@ -347,7 +348,7 @@ describe("ApiKeyManagerModule.handleRequest", () => {
 	beforeEach(async () => {
 		db = await createTestDb();
 		await seedUser(db, USER_ID, "test@example.com");
-		mod = createApiKeyManagerModule({ prefix: "kos_" }, db);
+		mod = createApiKeyManagerModule({ prefix: "kos_" }, db, testSessions(db));
 	});
 
 	it("POST /auth/api-keys creates a key and returns 201", async () => {
@@ -356,7 +357,7 @@ describe("ApiKeyManagerModule.handleRequest", () => {
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ userId: USER_ID, name: "CI token", permissions: ["agents:read"] }),
 		});
-		const res = await mod.handleRequest(req);
+		const res = await mod.handleRequest(await signedIn(db, USER_ID, req));
 		expect(res?.status).toBe(201);
 		const body = await res?.json();
 		expect(body.key).toMatch(/^kos_/);
@@ -366,7 +367,7 @@ describe("ApiKeyManagerModule.handleRequest", () => {
 	it("GET /auth/api-keys/:userId lists keys", async () => {
 		await mod.create({ userId: USER_ID, name: "Token", permissions: [] });
 		const req = new Request(`http://localhost/auth/api-keys/${USER_ID}`);
-		const res = await mod.handleRequest(req);
+		const res = await mod.handleRequest(await signedIn(db, USER_ID, req));
 		expect(res?.status).toBe(200);
 		const body = await res?.json();
 		expect(Array.isArray(body)).toBe(true);
@@ -378,7 +379,7 @@ describe("ApiKeyManagerModule.handleRequest", () => {
 		const req = new Request(`http://localhost/auth/api-keys/${apiKey.id}/rotate`, {
 			method: "POST",
 		});
-		const res = await mod.handleRequest(req);
+		const res = await mod.handleRequest(await signedIn(db, USER_ID, req));
 		expect(res?.status).toBe(200);
 		const body = await res?.json();
 		expect(body.key).toMatch(/^kos_/);
@@ -386,7 +387,7 @@ describe("ApiKeyManagerModule.handleRequest", () => {
 
 	it("returns null for unmatched paths", async () => {
 		const req = new Request("http://localhost/other");
-		const res = await mod.handleRequest(req);
+		const res = await mod.handleRequest(await signedIn(db, USER_ID, req));
 		expect(res).toBeNull();
 	});
 });

@@ -35,3 +35,18 @@ export async function sessionFixture(userIds: string[], config: Partial<SessionC
 			);
 	return { db, sessions, tokenFor, caller };
 }
+
+export function testSessions(db: Awaited<ReturnType<typeof createDatabase>>) {
+	return createSessionManager({ secret: TEST_SESSION_SECRET }, db);
+}
+
+/** Attach a fresh session of `userId` to a request. */
+export async function signedIn(
+	db: Awaited<ReturnType<typeof createDatabase>>,
+	userId: string,
+	request: Request,
+): Promise<Request> {
+	const { token } = await testSessions(db).create(userId);
+	request.headers.set("authorization", `Bearer ${token}`);
+	return request;
+}

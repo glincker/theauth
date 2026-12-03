@@ -25,6 +25,8 @@ import { eq } from "drizzle-orm";
 import { generateId, randomBytesHex, sha256 } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
 import { apiKeys as apiKeysTable } from "../db/schema.js";
+import type { SessionManager } from "../session/session.js";
+import { sessionUserId } from "./request-session.js";
 
 // Public types
 
@@ -105,6 +107,7 @@ function rowToApiKey(row: ApiKeyRow): ApiKey {
 export function createApiKeyManagerModule(
 	config: ApiKeyManagerConfig,
 	db: Database,
+	sessionManager?: SessionManager | null,
 ): ApiKeyManagerModule {
 	const prefix = config.prefix ?? "kos_";
 	const defaultExpiryDays = config.defaultExpiryDays ?? 365;
@@ -232,6 +235,12 @@ export function createApiKeyManagerModule(
 
 	// HTTP handler
 
+	const API_KEY_ROUTE = /^\/auth\/api-keys(\/[^/]+(\/rotate)?)?$/;
+
+	async function owns(userId: string, keyId: string): Promise<boolean> {
+		return (await list(userId)).some((k) => k.id === keyId);
+	}
+
 	async function handleRequest(request: Request): Promise<Response | null> {
 		const url = new URL(request.url);
 		const { pathname } = url;
@@ -243,6 +252,11 @@ export function createApiKeyManagerModule(
 				headers: { "Content-Type": "application/json" },
 			});
 
+		if (!API_KEY_ROUTE.test(pathname)) return null;
+		// Keys are managed for the session user only.
+		const actorId = await sessionUserId(request, sessionManager);
+		if (!actorId) return json({ error: "Authentication required" }, 401);
+
 		// POST /auth/api-keys
 		if (method === "POST" && pathname === "/auth/api-keys") {
 			let body: unknown;
@@ -252,16 +266,12 @@ export function createApiKeyManagerModule(
 				return json({ error: "Invalid JSON body" }, 400);
 			}
 			const b = body as Record<string, unknown>;
-			if (
-				typeof b.userId !== "string" ||
-				typeof b.name !== "string" ||
-				!Array.isArray(b.permissions)
-			) {
-				return json({ error: "Missing required fields: userId, name, permissions" }, 400);
+			if (typeof b.name !== "string" || !Array.isArray(b.permissions)) {
+				return json({ error: "Missing required fields: name, permissions" }, 400);
 			}
 			const expiresAt = b.expiresAt ? new Date(b.expiresAt as string) : undefined;
 			const result = await create({
-				userId: b.userId,
+				userId: actorId,
 				name: b.name,
 				permissions: b.permissions as string[],
 				expiresAt,
@@ -273,6 +283,7 @@ export function createApiKeyManagerModule(
 		const listMatch = /^\/auth\/api-keys\/([^/]+)$/.exec(pathname);
 		if (method === "GET" && listMatch) {
 			const userId = decodeURIComponent(listMatch[1] ?? "");
+			if (userId !== actorId) return json({ error: "Forbidden" }, 403);
 			const keys = await list(userId);
 			return json(keys);
 		}
@@ -281,6 +292,7 @@ export function createApiKeyManagerModule(
 		const deleteMatch = /^\/auth\/api-keys\/([^/]+)$/.exec(pathname);
 		if (method === "DELETE" && deleteMatch) {
 			const keyId = decodeURIComponent(deleteMatch[1] ?? "");
+			if (!(await owns(actorId, keyId))) return json({ error: "API key not found" }, 404);
 			await revoke(keyId);
 			return json({ success: true });
 		}
@@ -289,6 +301,7 @@ export function createApiKeyManagerModule(
 		const rotateMatch = /^\/auth\/api-keys\/([^/]+)\/rotate$/.exec(pathname);
 		if (method === "POST" && rotateMatch) {
 			const keyId = decodeURIComponent(rotateMatch[1] ?? "");
+			if (!(await owns(actorId, keyId))) return json({ error: "API key not found" }, 404);
 			try {
 				const result = await rotate(keyId);
 				return json(result);

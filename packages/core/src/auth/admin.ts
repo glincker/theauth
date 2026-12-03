@@ -20,6 +20,7 @@ import { eq, like, sql } from "drizzle-orm";
 import type { Database } from "../db/database.js";
 import { agents, sessions, users } from "../db/schema.js";
 import type { SessionManager } from "../session/session.js";
+import { isImpersonation, requestSession } from "./request-session.js";
 
 // Public types
 
@@ -285,6 +286,9 @@ export function createAdminModule(
 
 	// HTTP handler
 
+	/** Every route but stop-impersonation, which proves itself with the token it ends. */
+	const ADMIN_ROUTE = /^\/auth\/admin\/(users(\/[^/]+(\/(ban|unban))?)?|impersonate\/[^/]+)$/;
+
 	async function handleRequest(request: Request): Promise<Response | null> {
 		const url = new URL(request.url);
 		const { pathname } = url;
@@ -295,6 +299,17 @@ export function createAdminModule(
 				status,
 				headers: { "Content-Type": "application/json" },
 			});
+
+		// The acting admin is the session user, never an id from the request.
+		let actorId = "";
+		if (ADMIN_ROUTE.test(pathname)) {
+			const session = await requestSession(request, sessionManager);
+			if (!session) return json({ error: "Authentication required" }, 401);
+			if (isImpersonation(session) || !(await isAdmin(session.userId))) {
+				return json({ error: "Admin access required" }, 403);
+			}
+			actorId = session.userId;
+		}
 
 		// GET /auth/admin/users
 		if (method === "GET" && pathname === "/auth/admin/users") {
@@ -354,18 +369,8 @@ export function createAdminModule(
 		const impersonateMatch = /^\/auth\/admin\/impersonate\/([^/]+)$/.exec(pathname);
 		if (method === "POST" && impersonateMatch) {
 			const targetUserId = decodeURIComponent(impersonateMatch[1] ?? "");
-			let body: Record<string, unknown> = {};
 			try {
-				body = (await request.json()) as Record<string, unknown>;
-			} catch {
-				return json({ error: "Invalid JSON body" }, 400);
-			}
-			const adminUserId = body.adminUserId;
-			if (typeof adminUserId !== "string") {
-				return json({ error: "Missing required field: adminUserId" }, 400);
-			}
-			try {
-				const result = await impersonate(adminUserId, targetUserId);
+				const result = await impersonate(actorId, targetUserId);
 				return json(result);
 			} catch (err) {
 				return json({ error: err instanceof Error ? err.message : "Unknown error" }, 403);

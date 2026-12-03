@@ -25,6 +25,12 @@ async function parseBody(request: Request): Promise<Record<string, unknown>> {
 // Admin roles that can perform privileged member management actions.
 const ADMIN_ROLES = new Set(["owner", "admin"]);
 
+/** Only an owner may grant `owner` or change someone who holds it. */
+function ownerOnly(callerRole: string, ...roles: (string | undefined)[]): Response | null {
+	if (callerRole === "owner" || !roles.includes("owner")) return null;
+	return jsonResponse({ error: "Owner role required" }, 403);
+}
+
 // Plugin factory
 
 export function organization(config?: OrgConfig): TheAuthPlugin {
@@ -134,6 +140,9 @@ export function organization(config?: OrgConfig): TheAuthPlugin {
 						return jsonResponse({ error: "Missing required field: email" }, 400);
 					}
 
+					const refused = ownerOnly(member.role, role);
+					if (refused) return refused;
+
 					try {
 						const invitation = await module.invite({
 							orgId,
@@ -223,6 +232,10 @@ export function organization(config?: OrgConfig): TheAuthPlugin {
 						return jsonResponse({ error: "Missing required field: role" }, 400);
 					}
 
+					const target = await module.getMember(orgId, targetUserId);
+					const refused = ownerOnly(callerMember.role, role, target?.role);
+					if (refused) return refused;
+
 					try {
 						const member = await module.updateMemberRole(orgId, targetUserId, role);
 						return jsonResponse(member);
@@ -264,6 +277,10 @@ export function organization(config?: OrgConfig): TheAuthPlugin {
 					if (!callerMember || !ADMIN_ROLES.has(callerMember.role)) {
 						return jsonResponse({ error: "Admin or owner role required" }, 403);
 					}
+
+					const target = await module.getMember(orgId, targetUserId);
+					const refused = ownerOnly(callerMember.role, target?.role);
+					if (refused) return refused;
 
 					try {
 						await module.removeMember(orgId, targetUserId);

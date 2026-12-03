@@ -9,6 +9,7 @@ import type { Database } from "../src/db/database.js";
 import { createDatabase } from "../src/db/database.js";
 import { createTables } from "../src/db/migrations.js";
 import { users } from "../src/db/schema.js";
+import { signedIn, testSessions } from "./session-fixture.js";
 
 // Helpers
 
@@ -34,7 +35,7 @@ describe("OrgModule", () => {
 
 	beforeEach(async () => {
 		db = await createTestDb();
-		mod = createOrgModule({}, db);
+		mod = createOrgModule({}, db, testSessions(db));
 		await seedUser(db, ownerId, "owner@example.com");
 		await seedUser(db, memberId, "member@example.com");
 		await seedUser(db, guestId, "guest@example.com");
@@ -334,7 +335,7 @@ describe("OrgModule", () => {
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ name: "HTTP Org", slug: "http-org", ownerId }),
 		});
-		const res = await mod.handleRequest(req);
+		const res = await mod.handleRequest(await signedIn(db, ownerId, req));
 		expect(res?.status).toBe(201);
 		const body = (await res?.json()) as { name: string };
 		expect(body.name).toBe("HTTP Org");
@@ -342,20 +343,20 @@ describe("OrgModule", () => {
 
 	it("GET /auth/org/:orgId returns 404 for unknown org", async () => {
 		const req = new Request("http://localhost/auth/org/org_notexist");
-		const res = await mod.handleRequest(req);
+		const res = await mod.handleRequest(await signedIn(db, ownerId, req));
 		expect(res?.status).toBe(404);
 	});
 
 	it("returns null for unmatched paths", async () => {
 		const req = new Request("http://localhost/some/other/path");
-		const res = await mod.handleRequest(req);
+		const res = await mod.handleRequest(await signedIn(db, ownerId, req));
 		expect(res).toBeNull();
 	});
 
 	it("GET /auth/org/user/:userId lists orgs", async () => {
 		await mod.create({ name: "Acme", slug: "acme", ownerId });
 		const req = new Request(`http://localhost/auth/org/user/${ownerId}`);
-		const res = await mod.handleRequest(req);
+		const res = await mod.handleRequest(await signedIn(db, ownerId, req));
 		expect(res?.status).toBe(200);
 		const body = (await res?.json()) as unknown[];
 		expect(body.length).toBe(1);
@@ -365,7 +366,7 @@ describe("OrgModule", () => {
 		const org = await mod.create({ name: "Acme", slug: "acme", ownerId });
 		const inv = await mod.invite({
 			orgId: org.id,
-			email: "new@example.com",
+			email: "member@example.com",
 			role: "member",
 			invitedBy: ownerId,
 		});
@@ -375,7 +376,7 @@ describe("OrgModule", () => {
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ userId: memberId }),
 		});
-		const res = await mod.handleRequest(req);
+		const res = await mod.handleRequest(await signedIn(db, memberId, req));
 		expect(res?.status).toBe(201);
 	});
 
