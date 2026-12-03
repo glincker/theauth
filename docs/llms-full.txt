@@ -3855,7 +3855,20 @@ Some sign-ins take more than one request. There, `remember: true` on the first s
 | Passkey | The options request that starts authentication, or the verify request. |
 | SAML | Needs `allowSaml`, and a session your code issues. See [custom flows](#custom-flows). |
 
-Send `POST` sign-ins as `application/json`. The `handleRequest` routes of the username, magic link, email code and phone modules ignore the choice on other content types, and so do magic link send requests. One Tap is the exception: it posts a form, which its handler checks with a double submit token. Some sign-in routes answer with the session token in JSON and set no session cookie; they still set the remember cookie, so you do not have to call `persistentSessions.remember()` for them.
+Send `POST` sign-ins as `application/json`. The `handleRequest` routes of the username, magic link, email code and phone modules ignore the choice on other content types, and so do magic link send requests. One Tap is the exception: it posts a form, which its handler checks with a double submit token.
+
+### Sign-in routes that answer in JSON
+
+Some sign-in routes answer with the session token in JSON and set no session cookie: the username, magic link, email code and phone `handleRequest` routes, and the magic link, email code, One Tap and native app exchange routes of the plugins. They still set the remember cookie, so you do not have to call `persistentSessions.remember()` for them. With no session cookie to protect these answers, theAuth checks where the request came from before it touches remember cookies:
+
+| Request | Honored when |
+| --- | --- |
+| `POST` | It is `application/json`. Any `Origin` or `Referer` it carries is your `baseUrl`, the request's own origin or one of the handler's `trustedOrigins`. Without either header, `Sec-Fetch-Site` is not `cross-site`, so clients that send none of these headers, such as native apps, pass. |
+| `GET` | It carries a trusted `Origin` or `Referer`, or `Sec-Fetch-Site: same-origin`. |
+| `GET` from anywhere else, such as a link opened from email | Only a choice the same browser made when it requested the link. A `remember` in the query string is ignored. |
+| One Tap | Its handler checks a double submit token first. |
+
+A request that fails these rules can still sign in. It sets no remember cookie and leaves an existing one alone. The `handleRequest` routes of modules do not receive `trustedOrigins`, so a frontend on another origin should call the routes served by `createTheAuthHandler`.
 
 These are never remembered: anonymous sessions, impersonation sessions, device authorization sessions, and SAML sessions unless `allowSaml` is set. A pending second factor challenge is not a session, so nothing is created until it completes.
 
@@ -3936,7 +3949,9 @@ if (!result.success) {
 renderFor(result.data.session);
 ```
 
-On `GET` and `HEAD` it refuses to rotate when `Sec-Fetch-Site` says the navigation came from another origin. Other methods must pass the same origin check as the refresh route. Call it only where `Set-Cookie` headers reach the browser. If a rendering layer drops them, the browser keeps the old token and can later trip reuse detection.
+On `GET` and `HEAD` it refuses to rotate when `Sec-Fetch-Site` says the navigation came from another origin. Other methods must pass the same origin check as the refresh route. [Framework adapters](/persistent-sessions-adapters#page-gates) wrap this as `refreshPageSession`. The result also has `cookies`, the same cookies parsed, and `cookieHeader`, the request's `Cookie` header with them applied.
+
+Call it only where `Set-Cookie` headers reach the browser. If a rendering layer drops them, the browser keeps the old token and can later trip reuse detection.
 
 ## What a refreshed session is
 
@@ -3957,7 +3972,7 @@ The same operations are HTTP routes for the signed-in user: `GET /auth/session-f
 ## What ends a device
 
 - Sign-out, even when only the remember cookie is left.
-- Revoking the device, or revoking a session or all of a user's sessions through the session manager.
+- Revoking the device, or revoking a session or all of a user's sessions through the session manager. `multiSession.revokeOtherSessions` also ends devices that have no live session.
 - A new sign-in in the same browser. The earlier device ends, so one browser never holds two accounts' devices.
 - Password change and password reset, for every device including the current one. Users tick the box again at their next sign-in.
 - Removing TOTP.
@@ -4009,6 +4024,8 @@ Replacing `secret` without keeping the old value in `previousSecrets` ends remem
 ## Storage
 
 Migration `0016-persistent-sessions` creates `theauth_session_families` and `theauth_session_family_tokens` on SQLite, Postgres and MySQL, and runs only when `auth.session.persistent` is set. Token verifiers are stored as SHA-256 hashes. Device rows also hold the user agent and client IP address.
+
+On SQL Server, `applyMssqlSchema` creates the same tables. With Prisma, [add the two models](/persistent-sessions-adapters#prisma) to your schema.
 
 On Cloudflare D1, or with `database.skipMigrations: true`, apply it yourself: `theauth db sql --dialect sqlite --from 0016`.
 
@@ -4069,7 +4086,15 @@ Replace both stored tokens before you use either of them. A client that keeps an
 
 ### RequestRefresh
 
-`Result<{ session, rotated }>` plus `setCookies: string[]`. Append every entry to the response, on failure too.
+`Result<{ session, rotated }>` plus:
+
+| Field | Meaning |
+| --- | --- |
+| `setCookies` | `Set-Cookie` values. Append every one to the response, on failure too. |
+| `cookies` | The same cookies parsed into name, value and attributes, for framework cookie APIs. |
+| `cookieHeader` | The request's `Cookie` header with those cookies applied, for code that runs later in the same request. |
+
+`refreshFromRequest` reads headers only, so a request body stays unread. `toWebRequest` from `@glinr/theauth/http` takes `skipBody` for the same reason.
 
 ### RememberOptions
 
@@ -4309,7 +4334,49 @@ While `status` is `loading`, `user` and `session` are `null`, so a cached sign i
 
 `usePersistentSession()` returns `status` (`loading`, `authenticated` or `unauthenticated`), `session`, `user`, `isAuthenticated`, `isLoading`, `signIn`, `isSigningIn`, `error`, `signOut`, `refreshSession` and `fetch`. Use that `fetch` for your own API calls so they refresh and retry like the hooks do.
 
-With external auth (`<TheAuthProvider external={...}>`), `remember` is ignored, `refreshSession` reports that it is not available, and `fetch` is the plain one.
+### External auth
+
+With external auth (`<TheAuthProvider external={...}>`), `signIn(email, password, { remember })` adds `remember=1` or `remember=0` to the login redirect. Set `refreshPath` to your backend's refresh route, `/auth/session/refresh` under the `apiUrl` mount of a theAuth or theauth-go server. When `mePath` then answers `session_expired`, the provider refreshes once and reads it again. A network error or 5xx keeps the user as it was.
+
+`refreshSession` and `authFetch` on the context, and `refreshSession` and `fetch` from `usePersistentSession()`, refresh only when `refreshPath` is set. Without it `refreshSession` reports that it is not available and `fetch` is the plain one. Tabs refresh independently in this mode, which the server's grace window covers.
+
+## Go server client
+
+`createTheAuthGoClient` talks to a [theauth-go](/sdk-go) server. It needs a server version that supports persistent sessions.
+
+```typescript
+import { createTheAuthGoClient } from '@glinr/theauth-client';
+
+const client = createTheAuthGoClient({ baseUrl: 'https://auth.example.com' });
+
+await client.login({ email, password, remember: true });
+await client.signup({ email, password, remember: true });
+await client.passkeys.login({ remember: true });
+```
+
+A cookie request that answers `session_expired` refreshes once and retries once. Requests that use `getToken` send a bearer token and never refresh.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `autoRefresh` | `true` | `false` turns the refresh and retry off. |
+| `tabs` | see [tabs](#tabs) | How tabs share one refresh. |
+| `storage` | `localStorage` in a browser | Holds the refresh lease where `navigator.locks` is missing. |
+
+The client has no method that only refreshes. To do that by hand, create a refresher for the Go routes:
+
+```typescript
+import { createSessionRefresher } from '@glinr/theauth-client';
+
+const refresher = createSessionRefresher({ basePath: '/auth', refreshPath: '/session/refresh' });
+const result = await refresher.refresh();
+```
+
+The TanStack Query hooks in `@glinr/theauth-react/query` use the same client, and `useLogin()` and `usePasskeys().login` take `remember`:
+
+```typescript
+const login = useLogin();
+login.mutate({ email, password, remember: true });
+```
 
 ## Server rendering
 
@@ -4318,6 +4385,94 @@ Resolve the session on the server with [`refreshFromRequest`](/persistent-sessio
 ## Native and other non-browser clients
 
 Keep the remember token in the platform's secure storage and call [`persistentSessions.refresh`](/persistent-sessions-api#refresh) from your own endpoint, or send both cookies to the refresh route with an `Origin` header that matches `baseUrl` or a trusted origin. Run one refresh at a time and save the new tokens before using them.
+
+---
+
+# Persistent sessions in frameworks and Prisma
+
+Source: https://docs.theauth.dev/persistent-sessions-adapters
+
+Mounting `createTheAuthHandler` through a framework adapter is enough for the [refresh route](/persistent-sessions-api#refresh-route) and the device routes. This page covers the code that runs outside those routes: page gates, a Next.js app in front of a separate theAuth backend, and Prisma schemas.
+
+## Page gates
+
+Every framework adapter below exports `refreshPageSession`. It returns the request's live session, or refreshes from the remember cookie, using the framework's own request and cookie types.
+
+| Package | Call | Where the new cookies go |
+| --- | --- | --- |
+| `@glinr/theauth-nextjs` | `refreshPageSession(auth, request)` | Wrap your response in `withSessionCookies(response, gate)`. |
+| `@glinr/theauth-solidstart` | `refreshPageSession(auth, event)` | `withSessionCookies(response, gate)`. |
+| `@glinr/theauth-tanstack` | `refreshPageSession(auth, input)` | `withSessionCookies(response, gate)`. |
+| `@glinr/theauth-hono` | `refreshPageSession(auth, c)` | Appended to the response. |
+| `@glinr/theauth-astro` | `refreshPageSession(auth, Astro)` | `Astro.cookies`. |
+| `@glinr/theauth-sveltekit` | `refreshPageSession(auth, event)` | `event.cookies`. |
+| `@glinr/theauth-nuxt` | `refreshPageSession(auth, event)` | Appended to the response. |
+| `@glinr/theauth-express` | `refreshPageSession(auth, req, res)` | Appended to `res`. |
+| `@glinr/theauth-fastify` | `refreshPageSession(auth, request, reply)` | Added to `reply`. |
+| `@glinr/theauth-nestjs` | `refreshPageSession(auth, req, res)` | Appended to `res`. |
+
+```typescript
+import { refreshPageSession } from '@glinr/theauth-express';
+
+app.get('/account', async (req, res) => {
+  const gate = await refreshPageSession(theauth, req, res);
+  if (!gate.success) {
+    if (gate.error.code === 'refresh_unavailable') return res.status(503).send('Try again');
+    return res.redirect('/sign-in');
+  }
+  res.render('account', { userId: gate.data.session.userId });
+});
+```
+
+The last argument is optional. `trustedOrigins` adds origins that a non-`GET` request may come from. The Express, Fastify, NestJS and Nuxt gates also take `trustProxy`, which believes `X-Forwarded-Proto` and `X-Forwarded-Host`. Set it behind a TLS terminating proxy.
+
+Call a gate only where `Set-Cookie` reaches the browser. A Next.js Server Component cannot set cookies, so use middleware on the Node.js runtime or a route handler. `refreshPageSession` throws when `auth.session.persistent` is not set.
+
+Without one of these adapters, call [`persistentSessions.refreshFromRequest`](/persistent-sessions#server-rendered-pages) yourself.
+
+## Next.js app with a theAuth backend
+
+`@glinr/theauth-nextjs-auth` runs in a Next.js app whose backend is a separate server. When that backend is theAuth with persistent sessions, set `persistent`.
+
+```typescript title="auth.config.ts"
+import { createAuthConfig } from '@glinr/theauth-nextjs-auth';
+
+export const authConfig = createAuthConfig({
+  secret: process.env.THEAUTH_SESSION_SECRET!,
+  backendUrl: 'https://api.example.com',
+  appUrl: 'https://app.example.com',
+  persistent: {},
+});
+```
+
+The endpoints then default to the theAuth routes under `/api/theauth`, and the backend must list `appUrl` in its trusted origins. `persistent.sessionCookie` and `persistent.rememberCookie` name the backend's cookies if you changed them.
+
+- Sign in on the server with `remember: true` in the body. Pass the backend response to `adoptBackendSession(authConfig, response)` in a server action, or to `setSessionCookiesFromBackend(nextResponse, response, authConfig)` in a route handler. The adapter's refresh cookie then holds the backend's remember token. A sign-in without `remember` removes an earlier one.
+- `withAuth` is the page gate. It refreshes for page navigations from your own app, never for `/api` routes, subresources or cross-site navigations. If the backend is unreachable, a protected page without a live session answers 503 and nothing is cleared.
+- `export const POST = createRefreshRouteHandler(authConfig)` gives client code a refresh route. It answers 401 when the sign-in is over, 403 when refused and 503 on an outage.
+- `refreshSession` does nothing in a Server Component, because the rotated cookies could not be saved there.
+- Sign-out sends the remember token to the backend, so the device ends even after the session lapsed.
+
+Without the `persistent` option the adapter behaves as before.
+
+## Prisma
+
+`@glinr/theauth-prisma` ships `TheAuthSessionFamily` and `TheAuthSessionFamilyToken`, which match migration `0016`. Copy both models from `node_modules/@glinr/theauth-prisma/src/schema.prisma` into your schema, then:
+
+```bash
+pnpm prisma migrate dev --name persistent-sessions
+pnpm prisma generate
+```
+
+On MySQL add `@db.Text` to `userAgent` and `label`. If `createTheAuth` already created the tables, add the models anyway so a later `prisma db push` does not treat them as drift.
+
+The adapter exposes typed methods for the two tables, such as `listSessionFamilies`, `revokeSessionFamily` and `eraseSessionFamilies`. `deleteUser` erases a user's device rows when the models exist. The [adapter is a standalone query layer](/prisma): refresh and rotation run in `createTheAuth`, so prefer `theauth.persistentSessions` for anything that changes a device. A revocation made through Prisma marks the device row only and leaves its current session running.
+
+A client generated from an older schema still type checks and works. Calling a device method on it throws an error that names the missing models.
+
+## SQL Server
+
+`applyMssqlSchema` creates the two tables on its next run. It alters no existing table.
 
 ---
 
@@ -4350,6 +4505,8 @@ It creates `theauth_session_families` and `theauth_session_family_tokens` and ch
 | Default | Nothing. `createTheAuth` applies it at startup. |
 | `database.skipMigrations: true` | Run `theauth db up` with your config in the deploy step, or apply `theauth db sql --dialect <sqlite\|postgres\|mysql> --from 0016`. Otherwise startup throws `SchemaOutdatedError`. |
 | Cloudflare D1 | Apply `theauth db sql --dialect sqlite --from 0016` with wrangler before you deploy. |
+
+SQL Server users run `applyMssqlSchema`, which creates the two tables. Prisma users also [add the two models](/persistent-sessions-adapters#prisma) to their schema.
 
 ## 4. Know what changes once it is on
 
@@ -4393,7 +4550,9 @@ Without this step the checkbox has no visible effect.
 
 - With `@glinr/theauth-client` or `@glinr/theauth-react`, pass `{ remember }` to `signIn` and send your API calls through the store's `fetch`. See [client and React](/persistent-sessions-client).
 - With your own client, refresh once and retry once on `session_expired`, and never send users to sign-in on a network error, 429 or 5xx.
-- Server rendered pages call `refreshFromRequest` in the page gate.
+- Server rendered pages call `refreshFromRequest` in the page gate, or the [`refreshPageSession`](/persistent-sessions-adapters#page-gates) of your framework adapter.
+- A Next.js app using `@glinr/theauth-nextjs-auth` sets [`persistent`](/persistent-sessions-adapters#nextjs-app-with-a-theauth-backend).
+- With `createTheAuthGoClient`, pass `remember` to `login`, `signup` or `passkeys.login`.
 
 ## 7. Add a device list
 
@@ -4466,7 +4625,7 @@ Scope: the opt-in [persistent sessions](/persistent-sessions) feature (`auth.ses
 | Replay of an old token | A token older than the previous one, or a previous one whose successor was used, revokes the device and its session, writes `session.reuse_detected` and calls `onReuse`. | See the grace window and lost response items below. |
 | Parallel refreshes | One conditional update per rotation, so instances agree on a single successor. Requests inside the grace window get identical cookies without any plain text token being stored. | A thief inside the window looks like a second tab. |
 | CSRF on refresh | `POST` only, with a required trusted `Origin` or `Referer`, or `Sec-Fetch-Site: same-origin`. | Origins you list as trusted may refresh. |
-| Planted remember cookie on sign-in | Routes that answer with a token in JSON set the remember cookie only for requests another site could not send without a preflight, for One Tap after its double submit check, or, for a link opened from email, on a choice the same browser made earlier. | Anyone who can write cookies for your domain, such as a hostile sibling subdomain, is outside what cookies can defend against. |
+| Planted remember cookie on sign-in | Routes that answer with a token in JSON set the remember cookie on `POST` only for JSON requests that name no untrusted origin, on `GET` only for requests from a trusted source, for One Tap after its double submit check, or, for a link opened from email, on a choice the same browser made earlier. | Anyone who can write cookies for your domain, such as a hostile sibling subdomain, is outside what cookies can defend against. |
 | Planted or stale intent | The intent cookie is bound to the flow that set it and dropped when another sign-in starts. | |
 | Account switching on a shared browser | A new sign-in ends the previously remembered device, and a refresh never changes the user of a live session. | |
 | Interception in transit | With an `https` base URL, refresh over plain http is refused. | A trusted proxy is believed about the original protocol. |

@@ -93,7 +93,20 @@ Some sign-ins take more than one request. There, `remember: true` on the first s
 | Passkey | The options request that starts authentication, or the verify request. |
 | SAML | Needs `allowSaml`, and a session your code issues. See [custom flows](#custom-flows). |
 
-Send `POST` sign-ins as `application/json`. The `handleRequest` routes of the username, magic link, email code and phone modules ignore the choice on other content types, and so do magic link send requests. One Tap is the exception: it posts a form, which its handler checks with a double submit token. Some sign-in routes answer with the session token in JSON and set no session cookie; they still set the remember cookie, so you do not have to call `persistentSessions.remember()` for them.
+Send `POST` sign-ins as `application/json`. The `handleRequest` routes of the username, magic link, email code and phone modules ignore the choice on other content types, and so do magic link send requests. One Tap is the exception: it posts a form, which its handler checks with a double submit token.
+
+### Sign-in routes that answer in JSON
+
+Some sign-in routes answer with the session token in JSON and set no session cookie: the username, magic link, email code and phone `handleRequest` routes, and the magic link, email code, One Tap and native app exchange routes of the plugins. They still set the remember cookie, so you do not have to call `persistentSessions.remember()` for them. With no session cookie to protect these answers, theAuth checks where the request came from before it touches remember cookies:
+
+| Request | Honored when |
+| --- | --- |
+| `POST` | It is `application/json`. Any `Origin` or `Referer` it carries is your `baseUrl`, the request's own origin or one of the handler's `trustedOrigins`. Without either header, `Sec-Fetch-Site` is not `cross-site`, so clients that send none of these headers, such as native apps, pass. |
+| `GET` | It carries a trusted `Origin` or `Referer`, or `Sec-Fetch-Site: same-origin`. |
+| `GET` from anywhere else, such as a link opened from email | Only a choice the same browser made when it requested the link. A `remember` in the query string is ignored. |
+| One Tap | Its handler checks a double submit token first. |
+
+A request that fails these rules can still sign in. It sets no remember cookie and leaves an existing one alone. The `handleRequest` routes of modules do not receive `trustedOrigins`, so a frontend on another origin should call the routes served by `createTheAuthHandler`.
 
 These are never remembered: anonymous sessions, impersonation sessions, device authorization sessions, and SAML sessions unless `allowSaml` is set. A pending second factor challenge is not a session, so nothing is created until it completes.
 
@@ -174,7 +187,9 @@ if (!result.success) {
 renderFor(result.data.session);
 ```
 
-On `GET` and `HEAD` it refuses to rotate when `Sec-Fetch-Site` says the navigation came from another origin. Other methods must pass the same origin check as the refresh route. Call it only where `Set-Cookie` headers reach the browser. If a rendering layer drops them, the browser keeps the old token and can later trip reuse detection.
+On `GET` and `HEAD` it refuses to rotate when `Sec-Fetch-Site` says the navigation came from another origin. Other methods must pass the same origin check as the refresh route. [Framework adapters](/persistent-sessions-adapters#page-gates) wrap this as `refreshPageSession`. The result also has `cookies`, the same cookies parsed, and `cookieHeader`, the request's `Cookie` header with them applied.
+
+Call it only where `Set-Cookie` headers reach the browser. If a rendering layer drops them, the browser keeps the old token and can later trip reuse detection.
 
 ## What a refreshed session is
 
@@ -195,7 +210,7 @@ The same operations are HTTP routes for the signed-in user: `GET /auth/session-f
 ## What ends a device
 
 - Sign-out, even when only the remember cookie is left.
-- Revoking the device, or revoking a session or all of a user's sessions through the session manager.
+- Revoking the device, or revoking a session or all of a user's sessions through the session manager. `multiSession.revokeOtherSessions` also ends devices that have no live session.
 - A new sign-in in the same browser. The earlier device ends, so one browser never holds two accounts' devices.
 - Password change and password reset, for every device including the current one. Users tick the box again at their next sign-in.
 - Removing TOTP.
@@ -247,6 +262,8 @@ Replacing `secret` without keeping the old value in `previousSecrets` ends remem
 ## Storage
 
 Migration `0016-persistent-sessions` creates `theauth_session_families` and `theauth_session_family_tokens` on SQLite, Postgres and MySQL, and runs only when `auth.session.persistent` is set. Token verifiers are stored as SHA-256 hashes. Device rows also hold the user agent and client IP address.
+
+On SQL Server, `applyMssqlSchema` creates the same tables. With Prisma, [add the two models](/persistent-sessions-adapters#prisma) to your schema.
 
 On Cloudflare D1, or with `database.skipMigrations: true`, apply it yourself: `theauth db sql --dialect sqlite --from 0016`.
 

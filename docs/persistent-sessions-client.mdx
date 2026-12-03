@@ -125,7 +125,49 @@ While `status` is `loading`, `user` and `session` are `null`, so a cached sign i
 
 `usePersistentSession()` returns `status` (`loading`, `authenticated` or `unauthenticated`), `session`, `user`, `isAuthenticated`, `isLoading`, `signIn`, `isSigningIn`, `error`, `signOut`, `refreshSession` and `fetch`. Use that `fetch` for your own API calls so they refresh and retry like the hooks do.
 
-With external auth (`<TheAuthProvider external={...}>`), `remember` is ignored, `refreshSession` reports that it is not available, and `fetch` is the plain one.
+### External auth
+
+With external auth (`<TheAuthProvider external={...}>`), `signIn(email, password, { remember })` adds `remember=1` or `remember=0` to the login redirect. Set `refreshPath` to your backend's refresh route, `/auth/session/refresh` under the `apiUrl` mount of a theAuth or theauth-go server. When `mePath` then answers `session_expired`, the provider refreshes once and reads it again. A network error or 5xx keeps the user as it was.
+
+`refreshSession` and `authFetch` on the context, and `refreshSession` and `fetch` from `usePersistentSession()`, refresh only when `refreshPath` is set. Without it `refreshSession` reports that it is not available and `fetch` is the plain one. Tabs refresh independently in this mode, which the server's grace window covers.
+
+## Go server client
+
+`createTheAuthGoClient` talks to a [theauth-go](/sdk-go) server. It needs a server version that supports persistent sessions.
+
+```typescript
+import { createTheAuthGoClient } from '@glinr/theauth-client';
+
+const client = createTheAuthGoClient({ baseUrl: 'https://auth.example.com' });
+
+await client.login({ email, password, remember: true });
+await client.signup({ email, password, remember: true });
+await client.passkeys.login({ remember: true });
+```
+
+A cookie request that answers `session_expired` refreshes once and retries once. Requests that use `getToken` send a bearer token and never refresh.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `autoRefresh` | `true` | `false` turns the refresh and retry off. |
+| `tabs` | see [tabs](#tabs) | How tabs share one refresh. |
+| `storage` | `localStorage` in a browser | Holds the refresh lease where `navigator.locks` is missing. |
+
+The client has no method that only refreshes. To do that by hand, create a refresher for the Go routes:
+
+```typescript
+import { createSessionRefresher } from '@glinr/theauth-client';
+
+const refresher = createSessionRefresher({ basePath: '/auth', refreshPath: '/session/refresh' });
+const result = await refresher.refresh();
+```
+
+The TanStack Query hooks in `@glinr/theauth-react/query` use the same client, and `useLogin()` and `usePasskeys().login` take `remember`:
+
+```typescript
+const login = useLogin();
+login.mutate({ email, password, remember: true });
+```
 
 ## Server rendering
 

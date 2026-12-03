@@ -156,6 +156,7 @@
               "persistent-sessions",
               "persistent-sessions-api",
               "persistent-sessions-client",
+              "persistent-sessions-adapters",
               "persistent-sessions-upgrade",
               "persistent-sessions-threat-model",
               "cookies",

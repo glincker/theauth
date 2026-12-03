@@ -44,7 +44,15 @@ Replace both stored tokens before you use either of them. A client that keeps an
 
 ### RequestRefresh
 
-`Result<{ session, rotated }>` plus `setCookies: string[]`. Append every entry to the response, on failure too.
+`Result<{ session, rotated }>` plus:
+
+| Field | Meaning |
+| --- | --- |
+| `setCookies` | `Set-Cookie` values. Append every one to the response, on failure too. |
+| `cookies` | The same cookies parsed into name, value and attributes, for framework cookie APIs. |
+| `cookieHeader` | The request's `Cookie` header with those cookies applied, for code that runs later in the same request. |
+
+`refreshFromRequest` reads headers only, so a request body stays unread. `toWebRequest` from `@glinr/theauth/http` takes `skipBody` for the same reason.
 
 ### RememberOptions
 

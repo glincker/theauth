@@ -30,6 +30,8 @@ It creates `theauth_session_families` and `theauth_session_family_tokens` and ch
 | `database.skipMigrations: true` | Run `theauth db up` with your config in the deploy step, or apply `theauth db sql --dialect <sqlite\|postgres\|mysql> --from 0016`. Otherwise startup throws `SchemaOutdatedError`. |
 | Cloudflare D1 | Apply `theauth db sql --dialect sqlite --from 0016` with wrangler before you deploy. |
 
+SQL Server users run `applyMssqlSchema`, which creates the two tables. Prisma users also [add the two models](/persistent-sessions-adapters#prisma) to their schema.
+
 ## 4. Know what changes once it is on
 
 | Area | Behavior with persistent sessions on |
@@ -72,7 +74,9 @@ Without this step the checkbox has no visible effect.
 
 - With `@glinr/theauth-client` or `@glinr/theauth-react`, pass `{ remember }` to `signIn` and send your API calls through the store's `fetch`. See [client and React](/persistent-sessions-client).
 - With your own client, refresh once and retry once on `session_expired`, and never send users to sign-in on a network error, 429 or 5xx.
-- Server rendered pages call `refreshFromRequest` in the page gate.
+- Server rendered pages call `refreshFromRequest` in the page gate, or the [`refreshPageSession`](/persistent-sessions-adapters#page-gates) of your framework adapter.
+- A Next.js app using `@glinr/theauth-nextjs-auth` sets [`persistent`](/persistent-sessions-adapters#nextjs-app-with-a-theauth-backend).
+- With `createTheAuthGoClient`, pass `remember` to `login`, `signup` or `passkeys.login`.
 
 ## 7. Add a device list
 

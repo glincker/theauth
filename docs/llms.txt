@@ -30,6 +30,7 @@ Install the SDK with `pnpm add @glinr/theauth`. The full text of every page is i
 - [Persistent sessions](https://docs.theauth.dev/persistent-sessions): Opt-in "keep me signed in" with a rotating remember cookie, reuse detection, device management and an explicit refresh endpoint.
 - [Persistent sessions API](https://docs.theauth.dev/persistent-sessions-api): Configuration types, the theauth.persistentSessions methods, HTTP routes, status codes and cookies of persistent sessions.
 - [Persistent sessions in the client and React](https://docs.theauth.dev/persistent-sessions-client): Send the remember choice, refresh and retry once on session_expired, keep tabs in step and use usePersistentSession in React.
+- [Persistent sessions in frameworks and Prisma](https://docs.theauth.dev/persistent-sessions-adapters): Server rendered page gates for each framework adapter, the theAuth backend mode of the Next.js auth adapter, and the Prisma models.
 - [Upgrading to persistent sessions](https://docs.theauth.dev/persistent-sessions-upgrade): Add "keep me signed in" to a running app, what changes once it is on, rolling it out, turning it off and downgrading.
 - [Persistent sessions threat model](https://docs.theauth.dev/persistent-sessions-threat-model): Assets, threats, mitigations and residual risks of the opt-in "keep me signed in" feature.
 - [Cookie options](https://docs.theauth.dev/cookies): How theAuth sets session cookies, how to customize them, and the defaults for cross-subdomain and cross-origin setups.
