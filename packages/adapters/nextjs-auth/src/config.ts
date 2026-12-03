@@ -4,6 +4,17 @@ const DEFAULT_COOKIE_CACHE_MAX_AGE_MS = 5 * 60 * 1000; // 5 minutes
 const DEFAULT_EXPIRY_REFRESH_BUFFER_S = 60;
 const MIN_SECRET_BYTES = 32;
 
+const DEFAULT_ENDPOINTS = {
+	me: "/api/auth/me",
+	refresh: "/api/auth/refresh",
+	signOut: "/api/auth/logout",
+};
+const THEAUTH_ENDPOINTS = {
+	me: "/api/theauth/auth/session",
+	refresh: "/api/theauth/auth/session/refresh",
+	signOut: "/api/theauth/auth/sign-out",
+};
+
 const secrets = new WeakMap<object, string>();
 
 /**
@@ -75,14 +86,20 @@ export function createAuthConfig<TUser = DefaultUser>(
 		return raw as TUser;
 	};
 
+	const persistent = input.persistent && {
+		sessionCookie: input.persistent.sessionCookie ?? "theauth_session",
+		rememberCookie: input.persistent.rememberCookie ?? "theauth_remember",
+	};
+	const routes = persistent ? THEAUTH_ENDPOINTS : DEFAULT_ENDPOINTS;
+
 	const resolved: ResolvedAuthConfig<TUser> = {
 		backendUrl: input.backendUrl.replace(/\/$/, ""),
 		appUrl: input.appUrl.replace(/\/$/, ""),
 		tenantDomain: input.tenantDomain ?? "",
 		endpoints: {
-			me: input.endpoints?.me ?? "/api/auth/me",
-			refresh: input.endpoints?.refresh ?? "/api/auth/refresh",
-			signOut: input.endpoints?.signOut ?? "/api/auth/logout",
+			me: input.endpoints?.me ?? routes.me,
+			refresh: input.endpoints?.refresh ?? routes.refresh,
+			signOut: input.endpoints?.signOut ?? routes.signOut,
 		},
 		cookies: {
 			sessionPrefix,
@@ -98,6 +115,7 @@ export function createAuthConfig<TUser = DefaultUser>(
 		isProd,
 		secure,
 		legacyCookieNames: input.legacyCookieNames === true,
+		...(persistent && { persistent }),
 	};
 	secrets.set(resolved, input.secret);
 	return resolved;

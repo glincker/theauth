@@ -1,6 +1,7 @@
 import "server-only";
 
 export { fetchWithRefresh, GraphQLRequestError, graphqlWithRefresh } from "./backend-fetch.js";
+export { adoptBackendSession, setSessionCookiesFromBackend } from "./backend-session.js";
 export { createAuthConfig } from "./config.js";
 export {
 	clearAllAuthCookies,
@@ -15,6 +16,7 @@ export { verifyCsrfRequest } from "./csrf-verify.js";
 export { buildAuthHeaders, buildClientHeaders } from "./headers.js";
 export { refreshSession } from "./refresh.js";
 export {
+	createRefreshRouteHandler,
 	createSignOutAction,
 	createSignOutHandler,
 	createSignOutRouteHandler,
@@ -26,6 +28,7 @@ export type {
 	AuthConfig,
 	AuthCookieConfig,
 	AuthEndpoints,
+	AuthPersistentConfig,
 	AuthSession,
 	DefaultUser,
 	RefreshResult,

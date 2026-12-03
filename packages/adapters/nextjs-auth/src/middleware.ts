@@ -14,6 +14,7 @@ import {
 } from "./cookie-options.js";
 import { createCsrfToken } from "./csrf.js";
 import { isTokenExpiring } from "./jwt.js";
+import { persistentGate } from "./middleware-persistent.js";
 import { safeRedirectPath } from "./safe-redirect.js";
 import { createSessionMarker, verifySessionMarker } from "./session-marker.js";
 import type { ResolvedAuthConfig } from "./types.js";
@@ -79,7 +80,21 @@ export function withAuth<TUser>(
 		);
 	}
 
+	const isProtected = (pathname: string): boolean =>
+		protectedPaths.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+	const toSignIn = (req: NextRequest): NextResponseType => {
+		const signInUrl = req.nextUrl.clone();
+		signInUrl.pathname = signInPath;
+		const next = safeRedirectPath(req.nextUrl.pathname + req.nextUrl.search, "/");
+		signInUrl.searchParams.set("next", next);
+		return NextResponse.redirect(signInUrl, { status: 307 });
+	};
+
 	return async function authMiddleware(req: NextRequest): Promise<NextResponseType> {
+		if (config.persistent) {
+			const routes = { isProtected, signIn: toSignIn, timeoutMs: refreshTimeoutMs };
+			return persistentGate(config, req, routes);
+		}
 		const pathname = req.nextUrl.pathname;
 
 		// Forward pathname so RSCs can construct next= redirect URLs.
@@ -126,17 +141,7 @@ export function withAuth<TUser>(
 			// hasValidSession=true and let the backend validate it downstream.
 		}
 
-		if (protectedPaths.length > 0 && !hasValidSession) {
-			const isProtected = protectedPaths.some(
-				(p) => pathname === p || pathname.startsWith(`${p}/`),
-			);
-			if (isProtected) {
-				const signInUrl = req.nextUrl.clone();
-				signInUrl.pathname = signInPath;
-				signInUrl.searchParams.set("next", safeRedirectPath(pathname + req.nextUrl.search, "/"));
-				return NextResponse.redirect(signInUrl, { status: 307 });
-			}
-		}
+		if (!hasValidSession && isProtected(pathname)) return toSignIn(req);
 
 		return response;
 	};
