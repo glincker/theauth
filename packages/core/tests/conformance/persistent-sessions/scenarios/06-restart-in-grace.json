@@ -1,0 +1,59 @@
+{
+  "name": "restart inside grace",
+  "description": "A server restart inside the grace window still returns the identical successor for the previous token.",
+  "config": {},
+  "steps": [
+    {
+      "op": "user",
+      "name": "alice"
+    },
+    {
+      "op": "signin",
+      "user": "alice",
+      "method": "password",
+      "remember": true,
+      "save": "a0",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "save": "a1",
+      "expect": {
+        "ok": true,
+        "generation": 1
+      }
+    },
+    {
+      "op": "restart",
+      "instance": "default"
+    },
+    {
+      "op": "advance",
+      "seconds": 5
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "save": "a1b",
+      "expect": {
+        "ok": true,
+        "generation": 1,
+        "sameAs": "a1"
+      }
+    },
+    {
+      "op": "authenticate",
+      "session": "a1b",
+      "expect": {
+        "ok": true
+      }
+    }
+  ]
+}

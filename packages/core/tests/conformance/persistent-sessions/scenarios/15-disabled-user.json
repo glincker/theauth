@@ -1,0 +1,57 @@
+{
+  "name": "disabled user",
+  "description": "A refresh for a disabled user is refused and ends the device; enabling the user again does not bring it back.",
+  "config": {
+    "accountState": true
+  },
+  "steps": [
+    {
+      "op": "user",
+      "name": "alice"
+    },
+    {
+      "op": "signin",
+      "user": "alice",
+      "method": "password",
+      "remember": true,
+      "save": "a0",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "revoke",
+      "path": "disable",
+      "target": "a0"
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "op": "expect_family",
+      "of": "a0",
+      "revoked": true
+    },
+    {
+      "op": "revoke",
+      "path": "enable",
+      "target": "a0"
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "expect": {
+        "ok": false,
+        "code": "remember_invalid"
+      }
+    }
+  ]
+}

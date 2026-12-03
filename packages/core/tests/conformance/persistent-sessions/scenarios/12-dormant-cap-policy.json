@@ -1,0 +1,150 @@
+{
+  "name": "dormant, cap and policy",
+  "description": "Revoke all reaches a dormant device; cap eviction ends the evicted device; the veto hook denies, fails closed without revoking on error, or revokes.",
+  "config": {
+    "maxSessions": 1
+  },
+  "steps": [
+    {
+      "op": "user",
+      "name": "c"
+    },
+    {
+      "op": "signin",
+      "user": "c",
+      "method": "password",
+      "remember": true,
+      "save": "c0",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "revoke",
+      "path": "revoke_all",
+      "target": "c0"
+    },
+    {
+      "op": "refresh",
+      "remember": "c0",
+      "expect": {
+        "ok": false,
+        "code": "remember_invalid"
+      }
+    },
+    {
+      "op": "user",
+      "name": "e"
+    },
+    {
+      "op": "signin",
+      "user": "e",
+      "method": "password",
+      "remember": true,
+      "save": "e0",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "signin",
+      "user": "e",
+      "method": "password",
+      "remember": false,
+      "save": "e1",
+      "expect": {
+        "family": false
+      }
+    },
+    {
+      "op": "refresh",
+      "remember": "e0",
+      "expect": {
+        "ok": false,
+        "code": "remember_invalid"
+      }
+    },
+    {
+      "op": "expect_family",
+      "of": "e0",
+      "revoked": true
+    },
+    {
+      "op": "user",
+      "name": "p"
+    },
+    {
+      "op": "signin",
+      "user": "p",
+      "method": "password",
+      "remember": true,
+      "save": "p0",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "check_hook",
+      "decision": "deny"
+    },
+    {
+      "op": "refresh",
+      "remember": "p0",
+      "expect": {
+        "ok": false,
+        "code": "refresh_denied"
+      }
+    },
+    {
+      "op": "expect_family",
+      "of": "p0",
+      "revoked": false
+    },
+    {
+      "op": "check_hook",
+      "decision": "error"
+    },
+    {
+      "op": "refresh",
+      "remember": "p0",
+      "expect": {
+        "ok": false,
+        "code": "refresh_unavailable"
+      }
+    },
+    {
+      "op": "expect_family",
+      "of": "p0",
+      "revoked": false
+    },
+    {
+      "op": "check_hook",
+      "decision": "revoke"
+    },
+    {
+      "op": "refresh",
+      "remember": "p0",
+      "expect": {
+        "ok": false,
+        "code": "refresh_denied"
+      }
+    },
+    {
+      "op": "expect_family",
+      "of": "p0",
+      "revoked": true
+    },
+    {
+      "op": "check_hook",
+      "decision": "allow"
+    }
+  ]
+}

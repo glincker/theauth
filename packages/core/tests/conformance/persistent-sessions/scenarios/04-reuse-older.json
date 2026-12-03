@@ -1,0 +1,74 @@
+{
+  "name": "reuse older token",
+  "description": "A token older than the previous generation revokes the whole family and its live session.",
+  "config": {},
+  "steps": [
+    {
+      "op": "user",
+      "name": "alice"
+    },
+    {
+      "op": "signin",
+      "user": "alice",
+      "method": "password",
+      "remember": true,
+      "save": "a0",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "save": "a1",
+      "expect": {
+        "ok": true,
+        "generation": 1
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "a1",
+      "save": "a2",
+      "expect": {
+        "ok": true,
+        "generation": 2
+      }
+    },
+    {
+      "op": "authenticate",
+      "session": "a2",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "expect": {
+        "ok": false,
+        "code": "remember_reused"
+      }
+    },
+    {
+      "op": "expect_family",
+      "of": "a2",
+      "revoked": true
+    },
+    {
+      "op": "authenticate",
+      "session": "a2",
+      "expect": {
+        "ok": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+{
+  "name": "rotate",
+  "description": "A refresh after the session died issues a new session and a new remember token, one generation up; the old session is gone.",
+  "config": {},
+  "steps": [
+    {
+      "op": "user",
+      "name": "alice"
+    },
+    {
+      "op": "signin",
+      "user": "alice",
+      "method": "password",
+      "remember": true,
+      "save": "a0",
+      "expect": {
+        "family": true
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "authenticate",
+      "session": "a0",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "op": "refresh",
+      "remember": "a0",
+      "save": "a1",
+      "expect": {
+        "ok": true,
+        "rotated": true,
+        "generation": 1
+      }
+    },
+    {
+      "op": "authenticate",
+      "session": "a1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "op": "refresh",
+      "remember": "a1",
+      "session": "a1",
+      "expect": {
+        "ok": true,
+        "rotated": false,
+        "generation": 1
+      }
+    },
+    {
+      "op": "advance",
+      "seconds": 3700
+    },
+    {
+      "op": "refresh",
+      "remember": "a1",
+      "save": "a2",
+      "expect": {
+        "ok": true,
+        "rotated": true,
+        "generation": 2
+      }
+    },
+    {
+      "op": "authenticate",
+      "session": "a1",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "op": "authenticate",
+      "session": "a2",
+      "expect": {
+        "ok": true
+      }
+    }
+  ]
+}

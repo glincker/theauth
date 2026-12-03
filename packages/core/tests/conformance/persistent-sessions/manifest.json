@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "scenarios": {
+    "01-rotate.json": "1fcfc1bce24d497f8380fba6f688d7e53cd91cbd4ba169bf0c91f797e0b47301",
+    "02-parallel.json": "710ba4b6b64b299a19cf524907d1e08efd9364ca336759502dce8a744bc20069",
+    "03-grace.json": "1afee9ea6cd1b1965ff88727a4f656efd36e0d0f96c1b8ad1e887dd52ac43df7",
+    "04-reuse-older.json": "8a06f8a659891dfeeae6cbcae4803a9b5e57fda80f326d1cab9bc93093cc6e4d",
+    "05-lost-response.json": "03818cbda5acb77073db314c7f429e50330f84eecdcbbede1e61660ce503b02c",
+    "06-restart-in-grace.json": "95db315d5350803c28bedb65cb6adb41cbaa316964d7bae642191576f7fcf652",
+    "07-two-instances.json": "b5876966682b0a5db8c0e1b20edd6621784d9143f4346a4033760b83e62766d5",
+    "08-idle-expiry.json": "6f6dafbc7cc12f624b5ff4b57750a835b2ffa16925389fec0441417c4bf9eb2e",
+    "09-absolute-expiry.json": "01eed94bfa27edf3b157ce001d0462297919035bfa0761db05b8d18ae2a28713",
+    "10-org-clamp.json": "85debe32ec48914e3d7adb787fc0f84a331bdc7ff7f47f84626d7378728268e2",
+    "11-revocation-paths.json": "1c5e9c9856fa45e400fde22203f65edb158040df601acd8a9df63f896fdbe532",
+    "12-dormant-cap-policy.json": "e965099921ee5e13c89e37a7beffddcd47cb5476676e2cc2cf8df0b2f44ec44b",
+    "13-signin-methods.json": "23a49ab9bdf3abca167b21a654bd25300a518a87354f3fa60f97dd7a37efba5e",
+    "14-no-step-up-carry.json": "2def8e6b653d401c8772cf477396789d11cab5c76194e65ff4233c7c3e5c7308",
+    "15-disabled-user.json": "a9fd4f565e8b012dd4253f78e9384b4970bca5e8dac6b46fa155625976366108",
+    "16-hashes-only.json": "eb2b7e9647ac820d0ee9cff747e713c88b802a69711773de9ce20e3e43c0d8a7",
+    "17-devices.json": "f9a0ff24f96225b53e079e4d6f10cd126743c7b9092de88bbcd8f6c6569181de"
+  },
+  "suiteDigest": "53b627a8c3ad6727aabbce42283bd7f2b036855f65b4ddb36c38f2b47d6273b8"
+}
