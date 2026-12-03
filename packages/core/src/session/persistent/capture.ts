@@ -1,4 +1,4 @@
-/** Wraps sign-in endpoints: after the handler, a new session cookie is remembered when asked. */
+/** Wraps sign-in endpoints: after the handler, a new session is remembered when asked. */
 
 import type { PluginEndpoint } from "../../plugin/types.js";
 import { parseCookies } from "../cookie.js";
@@ -7,6 +7,7 @@ import { bodyFields, explicitChoice } from "./choice.js";
 import { revokeFamily } from "./context.js";
 import { grantRemember } from "./grant.js";
 import { isContinuation, isFlowStart, issuedFlow, maySetIntent, presentedFlow } from "./intent.js";
+import { bodySessionToken, ownRequest } from "./json-session.js";
 import { verifyToken } from "./manage.js";
 import type { RememberMethod } from "./types.js";
 import type { PersistWeb } from "./web.js";
@@ -26,10 +27,14 @@ const METHOD_BY_PATH: ReadonlyArray<readonly [string, RememberMethod]> = [
 	["/auth/sign-in/two-factor", "mfa"],
 	["/auth/sign-in/password-change", "password"],
 	["/auth/email/sign-in", "password"],
+	["/auth/username/sign-up", "signup"],
+	["/auth/username/sign-in", "password"],
 	["/auth/magic-link/", "magic_link"],
 	["/auth/email-otp/", "email_code"],
+	["/auth/otp/", "email_code"],
 	["/auth/passkey/", "passkey"],
 	["/auth/oauth/", "oauth"],
+	["/auth/one-tap/", "oauth"],
 	["/auth/phone/", "phone"],
 ];
 
@@ -46,13 +51,15 @@ function newSessionToken(web: PersistWeb, request: Request, response: Response):
 }
 
 /** The mount prefix, so the intent cookie is only sent back to the auth routes. */
-function basePathOf(request: Request, endpoint: PluginEndpoint): string {
+function basePathOf(request: Request, endpoint: Route): string {
 	const parts = new URL(request.url).pathname.replace(/\/$/, "").split("/");
 	return parts.slice(0, parts.length - (endpoint.path.split("/").length - 1)).join("/");
 }
 
+type Route = Pick<PluginEndpoint, "path">;
+
 interface Captured {
-	endpoint: PluginEndpoint;
+	endpoint: Route;
 	request: Request;
 	fields: RequestFields;
 	response: Response;
@@ -83,16 +90,28 @@ async function intentCookies(web: PersistWeb, captured: Captured): Promise<strin
 		: [];
 }
 
+/** Whether an earlier step of this sign-in, in this browser, asked to be remembered. */
+const askedEarlier = async (web: PersistWeb, { endpoint, request, fields }: Captured) =>
+	isContinuation(endpoint.path) &&
+	(await intentValid(web, request, presentedFlow(endpoint, request, fields)));
+
 async function rememberCookies(web: PersistWeb, captured: Captured): Promise<string[]> {
-	const { endpoint, request, fields, response, explicit } = captured;
-	const token = newSessionToken(web, request, response);
-	if (!token) return intentCookies(web, captured);
+	const { endpoint, request, response } = captured;
+	let { explicit } = captured;
+	let token = newSessionToken(web, request, response);
+	if (!token) {
+		token = await bodySessionToken(endpoint, response);
+		if (!token) return intentCookies(web, captured);
+		if (!ownRequest(web, endpoint, request)) {
+			// A link opened from an email still counts, but only on what this browser asked before.
+			const opened = request.method === "GET" && explicit !== false;
+			if (!opened || !(await askedEarlier(web, captured))) return [];
+			explicit = undefined;
+		}
+	}
 	const clear = () => clearIntentCookie(web, request, basePathOf(request, endpoint));
 	// Only a later step of a flow may rely on what its start asked for.
-	const wanted =
-		explicit ??
-		(isContinuation(endpoint.path) &&
-			(await intentValid(web, request, presentedFlow(endpoint, request, fields))));
+	const wanted = explicit ?? (await askedEarlier(web, captured));
 	const method = METHOD_BY_PATH.find(([path]) => endpoint.path.includes(path))?.[1];
 	// A sign-in that cannot be remembered still succeeds, without the cookie.
 	const grant = wanted
@@ -114,22 +133,32 @@ async function endReplacedDevice(web: PersistWeb, request: Request): Promise<boo
 	return true;
 }
 
+/** Runs a handler, then adds the remember cookies its answer calls for. */
+export async function captureResponse<T extends Response | null>(
+	web: PersistWeb,
+	endpoint: Route,
+	request: Request,
+	run: () => Promise<T>,
+): Promise<T | Response> {
+	const fields = await bodyFields(request);
+	const explicit = explicitChoice(request, fields);
+	const response = await run();
+	if (!response) return response;
+	try {
+		const captured = { endpoint, request, fields, response, explicit };
+		return withCookies(response, await rememberCookies(web, captured));
+	} catch (error) {
+		web.ctx.logger.warn("theauth: remember capture failed", {
+			error: error instanceof Error ? error.message : String(error),
+		});
+		return response;
+	}
+}
+
 export function captureRemember(web: PersistWeb, endpoint: PluginEndpoint): PluginEndpoint {
 	return {
 		...endpoint,
-		async handler(request, context) {
-			const fields = await bodyFields(request);
-			const explicit = explicitChoice(request, fields);
-			const response = await endpoint.handler(request, context);
-			try {
-				const captured = { endpoint, request, fields, response, explicit };
-				return withCookies(response, await rememberCookies(web, captured));
-			} catch (error) {
-				web.ctx.logger.warn("theauth: remember capture failed", {
-					error: error instanceof Error ? error.message : String(error),
-				});
-				return response;
-			}
-		},
+		handler: (request, context) =>
+			captureResponse(web, endpoint, request, () => endpoint.handler(request, context)),
 	};
 }

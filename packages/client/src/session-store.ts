@@ -9,10 +9,19 @@
  * runs in browsers, workers and edge runtimes. Storage is injected, so nothing touches
  * `window` unless you pass `localStorage`.
  *
+ * With persistent sessions on the server, an answer of `session_expired` makes the store
+ * refresh once and retry, and tabs share sign in and sign out.
+ *
  * The store never logs and never puts a token in an error message.
  */
 import type { RefetchOptions } from "./refetch.js";
 import { attachRefetch } from "./refetch.js";
+import type { RefreshSessionResult, TabOptions } from "./session-refresh.js";
+import { createSessionRefresher, errorCodeOf, SESSION_EXPIRED_CODE } from "./session-refresh.js";
+import type { WireBody } from "./session-wire.js";
+import { codeOf, errorOf, isExpired, str, toUser } from "./session-wire.js";
+import type { SyncEvent } from "./tab-sync.js";
+import { createTabSync } from "./tab-sync.js";
 
 export interface StoreUser {
 	id: string;
@@ -77,6 +86,13 @@ export interface SessionStoreOptions {
 	 * least one subscriber, and stop when the last one leaves.
 	 */
 	refetch?: RefetchOptions;
+	/** How tabs coordinate refreshes and share sign in and sign out. */
+	tabs?: TabOptions;
+}
+
+export interface SignInOptions {
+	/** "Keep me signed in". Needs persistent sessions on the server. */
+	remember?: boolean;
 }
 
 /** What `hydrateSession` accepts. The token is optional so SSR never has to serialize it. */
@@ -97,6 +113,15 @@ export interface SessionStore {
 	 */
 	refresh(): Promise<void>;
 	/**
+	 * Trades the remember cookie for a new session (`POST /auth/session/refresh`). Signs the
+	 * store out only when the server says the device is over and the session is gone.
+	 */
+	refreshSession(): Promise<RefreshSessionResult>;
+	/** `fetch` that refreshes and retries once when the server answers `session_expired`. */
+	fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
+	/** False until the session is known, so a UI can hold back anything signed in. */
+	isResolved(): boolean;
+	/**
 	 * Seeds the store from a session the server already resolved (SSR), with no request.
 	 * Pass `null` when the server found none. An expired or malformed value counts as none.
 	 */
@@ -105,7 +130,7 @@ export interface SessionStore {
 	startAutoRefresh(options?: RefetchOptions): () => void;
 	/** Aborts an in-flight refresh and stops every refetch trigger. The store stays usable. */
 	destroy(): void;
-	signIn(identifier: string, password: string): Promise<StoreActionResult>;
+	signIn(identifier: string, password: string, options?: SignInOptions): Promise<StoreActionResult>;
 	/**
 	 * With the email routes and verification on, success carries `verificationRequired: true`
 	 * and the store stays signed out until the user verifies and signs in.
@@ -121,57 +146,6 @@ export interface SessionStore {
 	resetPassword(token: string, password: string): Promise<StoreActionResult>;
 	/** Clears local state at once, then revokes the session on the server. */
 	signOut(): Promise<StoreActionResult>;
-}
-
-interface WireUser {
-	id?: unknown;
-	email?: unknown;
-	username?: unknown;
-	name?: unknown;
-	image?: unknown;
-}
-
-interface WireBody {
-	user?: WireUser;
-	session?: { token?: unknown; expiresAt?: unknown };
-	token?: unknown;
-	error?: unknown;
-	verificationRequired?: unknown;
-}
-
-const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
-
-function toUser(raw: WireUser | undefined): StoreUser | null {
-	const id = str(raw?.id);
-	if (!raw || !id) return null;
-	const username = str(raw.username);
-	const email = str(raw.email) ?? (username?.includes("@") ? username : undefined);
-	return { id, email, name: str(raw.name), image: str(raw.image) };
-}
-
-function errorOf(body: WireBody | null, fallback: string): string {
-	const e = body?.error;
-	if (typeof e === "string" && e) return e;
-	if (e && typeof e === "object" && "message" in e) {
-		const m = (e as { message?: unknown }).message;
-		if (typeof m === "string" && m) return m;
-	}
-	return fallback;
-}
-
-function codeOf(body: WireBody | null): { code: string } | Record<string, never> {
-	const e = body?.error;
-	if (e && typeof e === "object" && "code" in e) {
-		const c = (e as { code?: unknown }).code;
-		if (typeof c === "string" && c) return { code: c };
-	}
-	return {};
-}
-
-function isExpired(expiresAt: string | undefined): boolean {
-	if (!expiresAt) return false;
-	const t = Date.parse(expiresAt);
-	return Number.isFinite(t) && t <= Date.now();
 }
 
 export function createSessionStore(options: SessionStoreOptions = {}): SessionStore {
@@ -195,6 +169,9 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
 	let inFlight: Promise<void> | null = null;
 	let controller: AbortController | null = null;
 	let stopTriggers: (() => void) | null = null;
+	let stopSync: (() => void) | null = null;
+	let resolved = false;
+	const sync = createTabSync(`theauth:sync:${base}:${key}`, options.storage, options.tabs);
 
 	function set(next: SessionState): void {
 		state = next;
@@ -234,6 +211,73 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
 
 	function bearer(token: string | undefined): Record<string, string> {
 		return token ? { Authorization: `Bearer ${token}` } : {};
+	}
+
+	const currentToken = (): string | undefined => state.session?.token || read()?.token;
+
+	const refresher = createSessionRefresher(
+		{ basePath: base, fetch: doFetch, storage: options.storage, tabs: options.tabs },
+		{
+			// The new session lives in the cookie only, and a bearer header would outrank it.
+			onRefreshed({ rotated }) {
+				forget();
+				if (state.session?.token) {
+					set({ session: { ...state.session, token: "" }, isLoading: state.isLoading });
+				}
+				if (rotated) sync.post("refreshed");
+			},
+			through: () => refreshSession(),
+			staleToken: currentToken,
+		},
+	);
+
+	/** Drops the session without asking the server. */
+	function clear(): void {
+		epoch += 1;
+		controller?.abort();
+		forget();
+		resolved = true;
+		set({ session: null, isLoading: false });
+	}
+
+	function readSession(token: string | undefined, signal?: AbortSignal): Promise<Response> {
+		return doFetch(`${base}/auth/session`, {
+			method: "GET",
+			credentials: "include",
+			headers: bearer(token),
+			...(signal && { signal }),
+		});
+	}
+
+	async function refreshSession(): Promise<RefreshSessionResult> {
+		const result = await refresher.refresh();
+		if (result.success || !result.sessionEnded) return result;
+		// A caller may refresh a session that was never remembered, so ask before signing out.
+		const mine = epoch;
+		try {
+			const res = await readSession(currentToken());
+			if (mine === epoch && (res.status === 401 || res.status === 403)) {
+				const had = currentToken() !== undefined || state.session !== null;
+				clear();
+				if (had) sync.post("signed-out");
+			}
+		} catch {
+			// Offline: keep what the store has.
+		}
+		return result;
+	}
+
+	function onRemote(event: SyncEvent): void {
+		if (event === "signed-out") {
+			clear();
+			return;
+		}
+		epoch += 1;
+		controller?.abort();
+		inFlight = null;
+		// The other tab's token or cookie replaces ours.
+		if (state.session?.token) state = { ...state, session: { ...state.session, token: "" } };
+		void refresh();
 	}
 
 	async function post(path: string, payload: unknown): Promise<Response | string> {
@@ -276,7 +320,9 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
 		if (!user || !token)
 			return { success: false, error: `${label} returned an unexpected response` };
 		epoch += 1;
+		resolved = true;
 		persist({ token, user, expiresAt: str(body?.session?.expiresAt) });
+		sync.post("signed-in");
 		return { success: true };
 	}
 
@@ -295,47 +341,68 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
 		controller = ctl;
 		const stored = read();
 		if (!state.session && stored) set({ session: stored, isLoading: true });
-		const token = state.session?.token || stored?.token;
+		let token = state.session?.token || stored?.token;
 		try {
-			const res = await doFetch(`${base}/auth/session`, {
-				method: "GET",
-				credentials: "include",
-				headers: bearer(token),
-				...(ctl && { signal: ctl.signal }),
-			});
+			let res = await readSession(token, ctl?.signal);
 			if (mine !== epoch) return;
+			if (res.status === 401 && (await errorCodeOf(res)) === SESSION_EXPIRED_CODE) {
+				const result = await refresher.refresh();
+				if (mine !== epoch) return;
+				if (result.success) {
+					token = undefined;
+					res = await readSession(token, ctl?.signal);
+					if (mine !== epoch) return;
+				} else if (result.sessionEnded) {
+					clear();
+					sync.post("signed-out");
+					return;
+				} else {
+					// An outage is not a sign-out.
+					settle();
+					return;
+				}
+			}
 			if (res.status === 401 || res.status === 403) {
 				forget();
+				resolved = true;
 				set({ session: null, isLoading: false });
 			} else if (res.ok) {
 				const body = (await res.json().catch(() => null)) as WireBody | null;
 				const user = toUser(body?.user);
 				if (mine !== epoch) return;
 				if (user) {
+					resolved = true;
 					persist({
 						token: token ?? "",
 						user,
 						expiresAt: str(body?.session?.expiresAt) ?? state.session?.expiresAt,
 					});
 				} else {
-					set({ session: state.session, isLoading: false });
+					settle();
 				}
 			} else {
-				set({ session: state.session, isLoading: false });
+				settle();
 			}
 		} catch {
 			// Offline or aborted: keep whatever the store already has.
-			if (mine === epoch) set({ session: state.session, isLoading: false });
+			if (mine === epoch) settle();
 		} finally {
 			if (controller === ctl) controller = null;
 		}
 	}
 
+	/** Ends loading and keeps the session as it is. */
+	function settle(): void {
+		resolved = true;
+		set({ session: state.session, isLoading: false });
+	}
+
 	function refresh(): Promise<void> {
 		if (!inFlight) {
-			inFlight = run().finally(() => {
-				inFlight = null;
+			const started: Promise<void> = run().finally(() => {
+				if (inFlight === started) inFlight = null;
 			});
+			inFlight = started;
 		}
 		return inFlight;
 	}
@@ -349,8 +416,11 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
 	function destroy(): void {
 		epoch += 1;
 		controller?.abort();
+		inFlight = null;
 		stopTriggers?.();
 		stopTriggers = null;
+		stopSync?.();
+		stopSync = null;
 		if (state.isLoading) set({ session: state.session, isLoading: false });
 	}
 
@@ -358,20 +428,26 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
 		getState: () => state,
 		subscribe(listener) {
 			listeners.add(listener);
+			if (!stopSync) stopSync = sync.listen(onRemote);
 			if (listeners.size === 1 && options.refetch && !stopTriggers) {
 				stopTriggers = startAutoRefresh(options.refetch);
 			}
 			return () => {
 				listeners.delete(listener);
-				if (listeners.size === 0 && stopTriggers) {
-					stopTriggers();
-					stopTriggers = null;
-				}
+				if (listeners.size > 0) return;
+				stopTriggers?.();
+				stopTriggers = null;
+				stopSync?.();
+				stopSync = null;
 			};
 		},
 		refresh,
+		refreshSession,
+		fetch: refresher.fetch,
+		isResolved: () => resolved,
 		hydrateSession(initial) {
 			epoch += 1;
+			resolved = true;
 			const user = toUser(initial?.user);
 			if (!initial || !user || isExpired(initial.expiresAt)) {
 				forget();
@@ -382,8 +458,13 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
 		},
 		startAutoRefresh,
 		destroy,
-		signIn: (identifier, password) =>
-			authenticate(signInPath, { [field]: identifier, password }, "Sign-in"),
+		signIn: (identifier, password, opts) =>
+			authenticate(
+				signInPath,
+				// JSON drops an unset choice, so the request is unchanged without it.
+				{ [field]: identifier, password, remember: opts?.remember },
+				"Sign-in",
+			),
 		signUp: (identifier, password, name) =>
 			authenticate(signUpPath, { [field]: identifier, password, name }, "Sign-up"),
 		verifyEmail: (token) => act("/auth/email/verify", { token }, "Verification"),
@@ -394,9 +475,11 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
 		async signOut() {
 			epoch += 1;
 			controller?.abort();
-			const token = state.session?.token || read()?.token;
+			const token = currentToken();
 			forget();
+			resolved = true;
 			set({ session: null, isLoading: false });
+			sync.post("signed-out");
 			try {
 				const res = await doFetch(`${base}/auth/sign-out`, {
 					method: "POST",

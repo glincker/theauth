@@ -1,3 +1,4 @@
+export type { RefreshSessionResult, SignInOptions, TabOptions } from "@glinr/theauth-client";
 export type { AuthProviderProps, TheAuthProviderProps } from "./context.js";
 export {
 	AuthContext,
@@ -18,6 +19,8 @@ export {
 	useSignUp,
 	useUser,
 } from "./hooks.js";
+export type { PersistentSessionStatus } from "./persistent.js";
+export { usePersistentSession } from "./persistent.js";
 
 export type {
 	ActionResult,

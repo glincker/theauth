@@ -42,9 +42,10 @@ export async function tryEndRememberedDevices(
 	db: Database,
 	userId: string,
 	reason: string,
+	options?: EndDevicesOptions,
 ): Promise<{ error: unknown } | null> {
 	try {
-		await endRememberedDevices(db, userId, reason);
+		await endRememberedDevices(db, userId, reason, options);
 		return null;
 	} catch (error) {
 		enders.get(db)?.logger.warn("theauth: could not end remembered devices", {
