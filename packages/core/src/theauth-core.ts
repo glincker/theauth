@@ -155,6 +155,7 @@ export async function createTheAuthWith(config: TheAuthConfig, openDatabase: Dat
 	const policyModule = createPolicyModule(db);
 	const trustModule = createTrustModule({}, db);
 	const didModule = createDidModule(db, config.did);
+	const humanModules = createHumanAuthModules(config, db, sessionManager, signInGate, revocations);
 	const {
 		magicLinkModule,
 		emailOtpModule,
@@ -172,12 +173,8 @@ export async function createTheAuthWith(config: TheAuthConfig, openDatabase: Dat
 		phoneModule,
 		captchaModule,
 		webhookModule,
-	} = createHumanAuthModules(config, db, sessionManager, signInGate, revocations);
-	persistence?.endDevicesOnCredentialChange({
-		emailPassword: emailPasswordModule,
-		username: usernameModule,
-		totp: totpModule,
-	});
+	} = humanModules;
+	persistence?.attachModules(humanModules);
 
 	const redirectChain: RedirectChainManager = createRedirectChain(config.redirects);
 	// Runs after core modules so plugins can depend on them.

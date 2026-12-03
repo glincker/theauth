@@ -4,30 +4,19 @@ import { expect } from "vitest";
 import { passkeyCredentials } from "../../src/db/schema.js";
 import { makeAuthenticator, totpCode } from "./authenticator.js";
 import type { Harness, Saved } from "./state.js";
-import { devices, ensureTotp, keep, need, userOf } from "./state.js";
+import { ensureTotp, keep, need, userOf } from "./state.js";
 import type { Reply } from "./world.js";
 import { call, INTENT_COOKIE, passwordSignIn } from "./world.js";
 
 const intentOf = (reply: Reply) => ({ [INTENT_COOKIE]: reply.cookies[INTENT_COOKIE] });
 
-/** Built-in flows that answer with the session token in JSON are remembered through `remember()`. */
-async function rememberJson(
-	h: Harness,
-	name: string,
-	reply: Reply,
-	remember: boolean,
-	method: "magic_link" | "email_code",
-): Promise<Saved> {
+/** Built-in flows that answer with the session token in JSON set only the remember cookie. */
+function keepJson(h: Harness, name: string, reply: Reply): Saved {
 	expect(reply.status).toBe(200);
 	const token = (reply.body.session as { token: string }).token;
 	const saved = keep(h, name, reply);
 	saved.session = token;
 	h.issued.push(token);
-	if (!remember) return saved;
-	const grant = await devices(h).remember(token, { method });
-	if (!grant.success) throw new Error(grant.error.message);
-	saved.remember = grant.data.rememberToken;
-	h.issued.push(saved.remember);
 	return saved;
 }
 
@@ -112,7 +101,7 @@ export const SIGN_IN: Record<
 				cookies: intentOf(sent),
 			},
 		);
-		return rememberJson(h, name, reply, remember, "magic_link");
+		return keepJson(h, name, reply);
 	},
 	async email_code(h, name, remember) {
 		const { email } = userOf(h, name);
@@ -123,6 +112,6 @@ export const SIGN_IN: Record<
 			body: { email, code },
 			cookies: intentOf(sent),
 		});
-		return rememberJson(h, name, reply, remember, "email_code");
+		return keepJson(h, name, reply);
 	},
 };

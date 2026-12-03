@@ -1,6 +1,9 @@
 /** Builds persistent sessions for one instance and attaches it to the session manager and routes. */
 
+import type { EmailOtpModule } from "../../auth/email-otp.js";
 import type { EmailPasswordModule } from "../../auth/email-password.js";
+import type { MagicLinkModule } from "../../auth/magic-link.js";
+import type { PhoneAuthModule } from "../../auth/phone.js";
 import type { TotpModule } from "../../auth/totp.js";
 import type { UsernameAuthModule } from "../../auth/username.js";
 import type { Database } from "../../db/database.js";
@@ -21,6 +24,7 @@ import { resolvePersistentConfig } from "./config.js";
 import type { PersistContext } from "./context.js";
 import { revokeUserFamilies } from "./manage.js";
 import { cascadeRevocations, createSessionObserver } from "./manager.js";
+import { captureModuleRoutes } from "./module-routes.js";
 import { persistentEndpoints } from "./routes.js";
 import { carryStamps } from "./stamp.js";
 import { createFamilyStore } from "./store.js";
@@ -35,10 +39,13 @@ export interface PersistenceDeps {
 	logger: TheAuthLogger;
 }
 
-export interface PasswordModules {
-	emailPassword: EmailPasswordModule | null;
-	username: UsernameAuthModule | null;
-	totp: TotpModule | null;
+export interface AttachedModules {
+	emailPasswordModule: EmailPasswordModule | null;
+	usernameModule: UsernameAuthModule | null;
+	totpModule: TotpModule | null;
+	magicLinkModule: MagicLinkModule | null;
+	emailOtpModule: EmailOtpModule | null;
+	phoneModule: PhoneAuthModule | null;
 }
 
 export interface Persistence {
@@ -46,7 +53,8 @@ export interface Persistence {
 	/** Takes the plain manager and returns the one the rest of the instance must use. */
 	attach(base: SessionManager): SessionManager;
 	api(): PersistentSessions;
-	endDevicesOnCredentialChange(modules: PasswordModules): void;
+	/** Ends devices on a credential change and remembers sign-ins on the modules' own routes. */
+	attachModules(modules: AttachedModules): void;
 	mount(
 		registry: Pick<PluginRegistry, "endpoints">,
 		endpointContext: EndpointContext,
@@ -117,9 +125,21 @@ export function createPersistence(
 			return cascadeRevocations(ctx, manager);
 		},
 		api: () => createPersistentApi(web),
-		endDevicesOnCredentialChange({ emailPassword, username, totp }) {
+		attachModules(modules) {
+			const { emailPasswordModule, usernameModule, totpModule, magicLinkModule } = modules;
+			const callbackPath = config.magicLink?.callbackPath;
+			for (const module of [usernameModule, modules.emailOtpModule, modules.phoneModule]) {
+				if (module) module.handleRequest = captureModuleRoutes(web, module.handleRequest);
+			}
+			if (magicLinkModule) {
+				magicLinkModule.handleRequest = captureModuleRoutes(
+					web,
+					magicLinkModule.handleRequest,
+					(path) => (path === callbackPath ? "/auth/magic-link/verify" : path),
+				);
+			}
 			// Wrapped in place, so the password and TOTP modules stay unaware of devices.
-			for (const module of [emailPassword, username]) {
+			for (const module of [emailPasswordModule, usernameModule]) {
 				if (!module) continue;
 				const change = module.changePassword;
 				module.changePassword = async (userId, current, next, context) => {
@@ -128,9 +148,9 @@ export function createPersistence(
 					return result;
 				};
 			}
-			if (!totp) return;
-			const disable = totp.disable;
-			totp.disable = async (userId, code) => {
+			if (!totpModule) return;
+			const disable = totpModule.disable;
+			totpModule.disable = async (userId, code) => {
 				const result = await disable(userId, code);
 				if (result.disabled) await endDevices(userId, "mfa_reset", true);
 				return result;

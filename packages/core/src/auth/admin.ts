@@ -289,7 +289,7 @@ export function createAdminModule(
 				.set({ ...hooked, forcePasswordReset: 1, updatedAt: new Date() })
 				.where(eq(users.id, userId));
 		});
-		await endRememberedDevices(db, userId, "password_change_required", { keepSessions: true });
+		await tryEndRememberedDevices(db, userId, "password_change_required", { keepSessions: true });
 
 		await logAdminAction("system", "force_password_reset", userId);
 	}
