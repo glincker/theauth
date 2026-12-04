@@ -18,7 +18,21 @@ import { sessionUserId } from "./request-session.js";
 
 // Public types
 
+/** A direct attach asked for over HTTP, after the permission and rank checks passed. */
+export interface MemberAttachRequest {
+	orgId: string;
+	userId: string;
+	role: string;
+	/** The signed-in user who asked. */
+	actorId: string;
+}
+
 export interface OrgConfig {
+	/**
+	 * Approves adding an existing user directly through `POST /auth/org/:orgId/members`. Without it
+	 * the route answers 403 and callers use invitations, which the invited user accepts.
+	 */
+	authorizeMemberAttach?: (input: MemberAttachRequest) => boolean | Promise<boolean>;
 	/**
 	 * Let a signed-in account accept an invitation over HTTP before it has verified its address.
 	 * Default false: anyone can register an address they do not control.
@@ -156,6 +170,7 @@ const DEFAULT_ROLES: OrgRole[] = [
 	},
 ];
 
+const ATTACH_REFUSED = "Adding an existing user needs their consent: send an invitation instead";
 const DEFAULT_MAX_MEMBERS = 100;
 const DEFAULT_MAX_ORGS_PER_USER = 5;
 const INVITATION_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -898,6 +913,10 @@ export function createOrgModule(
 				try {
 					const body = (await request.json()) as { userId: string; role: string };
 					if (!(await mayGrant(orgId, actorId, body.role))) return forbidden();
+					const attach = { orgId, userId: body.userId, role: body.role, actorId };
+					if ((await config.authorizeMemberAttach?.(attach)) !== true) {
+						return errorResponse(ATTACH_REFUSED, 403);
+					}
 					const member = await addMember(orgId, body.userId, body.role);
 					return jsonResponse(member, 201);
 				} catch (err) {

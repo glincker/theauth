@@ -105,7 +105,7 @@ describe("headless organization routes", () => {
 	async function setup() {
 		const fx = await sessionFixture(["owner", "boss", "member", "outsider", "invitee"]);
 		await fx.db.update(users).set({ emailVerified: 1 }).where(eq(users.id, "invitee"));
-		const org = createOrgModule({}, fx.db, fx.sessions);
+		const org = createOrgModule({ authorizeMemberAttach: () => true }, fx.db, fx.sessions);
 		const { id } = await org.create({ name: "Acme", slug: "acme", ownerId: "owner" });
 		await org.addMember(id, "boss", "admin");
 		await org.addMember(id, "member", "member");

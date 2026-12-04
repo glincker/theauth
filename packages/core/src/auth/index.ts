@@ -289,6 +289,7 @@ export type {
 export { createOpenApiModule } from "./openapi.js";
 // Organizations + RBAC
 export type {
+	MemberAttachRequest,
 	Organization,
 	OrgConfig,
 	OrgInvitation,

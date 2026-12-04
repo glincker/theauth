@@ -121,8 +121,21 @@ await theauth.org!.createRole(org.id, {
   Set `allowCustomRoles: false` in the `org` config (or the plugin options) to restrict orgs to the built-in roles only.
 </Note>
 
+## Adding members
+
+Invitations are the way to add someone over HTTP: the invited user accepts. Adding an existing user directly would put them in an organization without asking, so the route is closed by default. Open it for the cases your app can justify, for example a user who belongs to the same verified domain:
+
+```ts
+org: {
+  authorizeMemberAttach: ({ actorId }) => platformStaff.has(actorId),
+}
+```
+
 ## Configuration reference
 
+<ParamField path="authorizeMemberAttach" type="(input) => boolean | Promise<boolean>">
+  Approves `POST /auth/org/:orgId/members`, which adds a user who has not agreed to join. Receives `{ orgId, userId, role, actorId }`. Without it the route answers 403. `addMember` called from your own server code is not affected.
+</ParamField>
 <ParamField path="defaultRoles" type="OrgRole[]">Roles created for new organizations. Defaults to the four built-in roles.</ParamField>
 <ParamField path="maxMembers" type="number" default={100}>Maximum members per organization.</ParamField>
 <ParamField path="maxOrgsPerUser" type="number" default={5}>Maximum organizations a user can create.</ParamField>
@@ -157,7 +170,7 @@ The module's own handler serves a larger set of paths for the signed-in user and
 | PATCH | `/auth/org/:orgId` | Update organization |
 | DELETE | `/auth/org/:orgId` | Delete organization |
 | GET | `/auth/org/:orgId/members` | List members |
-| POST | `/auth/org/:orgId/members` | Add member |
+| POST | `/auth/org/:orgId/members` | Add an existing user. Refused unless `authorizeMemberAttach` approves |
 | PATCH | `/auth/org/:orgId/members/:userId` | Update member role |
 | DELETE | `/auth/org/:orgId/members/:userId` | Remove member |
 | POST | `/auth/org/:orgId/invite` | Send invitation |
