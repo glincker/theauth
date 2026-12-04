@@ -101,6 +101,8 @@ The handler does not set a cookie, so your app stores the session token.
 <ParamField path="codeLength" type="number" default={6}>Number of digits in the generated code.</ParamField>
 <ParamField path="codeExpiry" type="number" default="300 (5 min)">Code validity window in seconds.</ParamField>
 <ParamField path="maxAttempts" type="number" default={5}>Verification attempts allowed per code before it stops being accepted.</ParamField>
+<ParamField path="attemptLimit" type="{ max: number; window: number }" default="{ max: 10, window: 3600 }">Wrong guesses allowed for one phone number across all codes sent to it, in `window` seconds. A correct code clears the count.</ParamField>
+<ParamField path="attemptStorage" type="SecondaryStorage">Where that count lives. `createTheAuth` passes its `rateLimit` storage; a module you build yourself keeps it in memory.</ParamField>
 
 ## Related
 
