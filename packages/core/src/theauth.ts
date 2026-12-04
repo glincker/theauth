@@ -297,7 +297,12 @@ export async function createTheAuth(config: TheAuthConfig) {
 	// Phone auth — only created when the caller provides config.phone.
 	const phoneModule: PhoneAuthModule | null =
 		config.phone && sessionManager
-			? createPhoneAuthModule(config.phone, db, sessionManager, signInGate)
+			? createPhoneAuthModule(
+					{ attemptStorage: secondaryStorage.for("rateLimit"), ...config.phone },
+					db,
+					sessionManager,
+					signInGate,
+				)
 			: null;
 
 	// Captcha — only created when the caller provides config.captcha.

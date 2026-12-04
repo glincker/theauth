@@ -31,8 +31,10 @@ export interface TotpAttempts {
 export function createTotpAttempts(
 	storage: SecondaryStorage,
 	limit: TotpAttemptLimit = DEFAULT_LIMIT,
+	/** Namespace, so other code checks can spend their own budget on the same storage. */
+	prefix = "totp-code",
 ): TotpAttempts {
-	const key = (userId: string): string => `totp-code:${userId}`;
+	const key = (userId: string): string => `${prefix}:${userId}`;
 	const clear = (userId: string): Promise<void> => storage.delete(key(userId));
 
 	return {

@@ -19,13 +19,18 @@
  * ```
  */
 
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { constantTimeEqual, fromHex, generateId, sha256 } from "../crypto/web-crypto.js";
+import { claimCount } from "../db/claim.js";
 import type { Database } from "../db/database.js";
 import { phoneVerifications, users } from "../db/schema.js";
 import type { SessionManager } from "../session/session.js";
+import { memoryStorage } from "../storage/memory.js";
+import type { SecondaryStorage } from "../storage/types.js";
 import type { SignInGate } from "./sign-in-gate.js";
 import { createSignInGate, SignInGateError, signInGateResponse } from "./sign-in-gate.js";
+import type { TotpAttemptLimit } from "./totp-attempts.js";
+import { createTotpAttempts } from "./totp-attempts.js";
 
 // Public types
 
@@ -38,6 +43,13 @@ export interface PhoneAuthConfig {
 	codeExpiry?: number;
 	/** Max verification attempts before code is invalidated (default: 5) */
 	maxAttempts?: number;
+	/**
+	 * Guesses allowed per phone number across all codes sent to it, until a correct one.
+	 * Default: 10 in 3600 seconds.
+	 */
+	attemptLimit?: TotpAttemptLimit;
+	/** Where the per number count lives. `createTheAuth` passes its `rateLimit` storage. */
+	attemptStorage?: SecondaryStorage;
 	/**
 	 * Minimum seconds between sends to the same number (default: 0, disabled).
 	 * A send inside the window returns `{ sent: false, retryAfter }`.
@@ -79,6 +91,7 @@ export interface PhoneAuthModule {
 const DEFAULT_CODE_LENGTH = 6;
 const DEFAULT_CODE_EXPIRY_SECONDS = 300;
 const DEFAULT_MAX_ATTEMPTS = 5;
+const DEFAULT_PHONE_LIMIT: TotpAttemptLimit = { max: 10, window: 3600 };
 
 // Helpers
 
@@ -131,6 +144,11 @@ export function createPhoneAuthModule(
 	const codeExpiry = config.codeExpiry ?? DEFAULT_CODE_EXPIRY_SECONDS;
 	const maxAttempts = config.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
 	const resendCooldown = config.resendCooldownSeconds ?? 0;
+	const phoneBudget = createTotpAttempts(
+		config.attemptStorage ?? memoryStorage(),
+		config.attemptLimit ?? DEFAULT_PHONE_LIMIT,
+		"phone-code",
+	);
 
 	async function findOrCreateUser(phone: string): Promise<{ id: string; phone: string }> {
 		// Look up user by phone number stored in metadata
@@ -193,6 +211,27 @@ export function createPhoneAuthModule(
 		return { sent: true };
 	}
 
+	/** One guess against a stored code. True for exactly one caller with the right code. */
+	async function spendCode(
+		record: { id: string; codeHash: string },
+		code: string,
+	): Promise<boolean> {
+		// Conditional increment before the comparison, so parallel guesses cannot pass the cap.
+		const reserved = await claimCount(
+			db
+				.update(phoneVerifications)
+				.set({ attempts: sql`${phoneVerifications.attempts} + 1` })
+				.where(
+					and(eq(phoneVerifications.id, record.id), lt(phoneVerifications.attempts, maxAttempts)),
+				),
+		);
+		if (reserved === 0 || !(await codesEqual(record.codeHash, code))) return false;
+		const consumed = await claimCount(
+			db.delete(phoneVerifications).where(eq(phoneVerifications.id, record.id)),
+		);
+		return consumed > 0;
+	}
+
 	async function verifyCode(
 		phoneNumber: string,
 		code: string,
@@ -212,18 +251,12 @@ export function createPhoneAuthModule(
 		const record = rows[0];
 		if (!record) return null;
 
-		if (record.attempts >= maxAttempts) return null;
-
-		// Increment attempts before checking — prevents timing probes
-		await db
-			.update(phoneVerifications)
-			.set({ attempts: record.attempts + 1 })
-			.where(eq(phoneVerifications.id, record.id));
-
-		if (!(await codesEqual(record.codeHash, code))) return null;
-
-		// Code verified — remove record to prevent re-use
-		await db.delete(phoneVerifications).where(eq(phoneVerifications.id, record.id));
+		const spent = await phoneBudget.guard(
+			phone,
+			() => spendCode(record, code),
+			(passed) => passed,
+		);
+		if (spent.limited || !spent.result) return null;
 
 		const user = await findOrCreateUser(phone);
 		const decision = await gate.evaluate({
