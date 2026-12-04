@@ -16,6 +16,7 @@ import {
 	agents,
 	apiKeys,
 	jwtRefreshTokens,
+	oauthAccessTokens,
 	oauthAuthorizationCodes,
 	oidcAuthCodes,
 	oidcRefreshTokens,
@@ -29,6 +30,7 @@ import {
 	usernameAccounts,
 	users,
 } from "../db/schema.js";
+import { vaultConnections, vaultConsents } from "../vault/schema.js";
 import { MOBILE_EXCHANGE } from "./oauth/mobile.js";
 import { oauthAccounts } from "./oauth/schema.js";
 
@@ -46,8 +48,8 @@ export interface ClaimOptions {
 	/**
 	 * When the owner first proves the mailbox of an account that was unverified until
 	 * then, remove the passwords, linked providers, passkeys, second factor, API keys,
-	 * refresh tokens, trusted devices and sessions on it, and revoke its agents. Access
-	 * tokens already issued by the OIDC or MCP servers are not covered. Default false, because deleting credentials in a patch release would surprise
+	 * refresh tokens, trusted devices, stored OAuth token rows, vault connections and sessions on
+	 * it, and revoke its agents. Signed access tokens already issued stay valid until they expire. Default false, because deleting credentials in a patch release would surprise
 	 * apps whose users sign up unverified and use a password. Turn it on when your app
 	 * has any path that creates credentials before the address is verified.
 	 */
@@ -125,6 +127,7 @@ async function clearCredentials(
 		() => dropPendingMobileCodes(db, userId),
 		() => db.delete(oauthAuthorizationCodes).where(eq(oauthAuthorizationCodes.userId, userId)),
 		() => db.delete(oidcAuthCodes).where(eq(oidcAuthCodes.userId, userId)),
+		() => db.delete(oauthAccessTokens).where(eq(oauthAccessTokens.userId, userId)),
 	];
 	const endSessions = async () => {
 		// The session manager goes first: its revocation fan-out only sees rows that still exist.
@@ -144,6 +147,8 @@ async function clearCredentials(
 		() => db.delete(refreshTokens).where(inArray(refreshTokens.familyId, families)),
 		() => db.delete(refreshTokenFamilies).where(eq(refreshTokenFamilies.userId, userId)),
 		() => db.update(agents).set({ status: "revoked" }).where(eq(agents.ownerId, userId)),
+		() => db.delete(vaultConsents).where(eq(vaultConsents.userId, userId)),
+		() => db.delete(vaultConnections).where(eq(vaultConnections.userId, userId)),
 	];
 	// A request already authenticated when the claim began can write after its table was cleared,
 	// so sweep twice. Not a transaction: a request slower than the whole claim can still land.
