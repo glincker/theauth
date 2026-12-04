@@ -1,5 +1,11 @@
 # @glinr/theauth-plugin-discovery
 
+## 4.0.2
+
+### Patch Changes
+
+- c8fd7e5: Republished so the `@glinr/theauth` peer range on npm accepts core 1.x. The versions published before declare ranges that exclude it. No code changes.
+
 ## 4.0.1
 
 ### Patch Changes

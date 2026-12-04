@@ -1,5 +1,88 @@
 # theauth
 
+## 1.3.0
+
+### Minor Changes
+
+- 2883e76: Security fix, breaking over HTTP: a signed-in user can no longer put arbitrary permissions on their own API key through `apiKeys.handleRequest` or the `apiKeys()` plugin. Set `grantablePermissions` (what each user holds) or `adminOverride`; without them only an empty permission list is accepted and anything else answers 403 `permissions_not_grantable`. `theauth.apiKeys.create()` from server code is unchanged. Existing keys keep their permissions, so review keys users created over HTTP.
+- b4056f6: Security fixes:
+
+  - The `organization()` plugin no longer lets an admin hand out, change or remove a role holding permissions the admin lacks. Revoking an invitation over HTTP needs the same rank.
+  - Breaking over HTTP: accepting an organization invitation needs a verified address. `allowUnverifiedInvitationAccept: true` restores the old behaviour.
+  - An email verification token only verifies the account while its address is still the account's own.
+  - The mailbox claim leaves accounts the email package already verified untouched, also removes pending mobile sign-in codes and OAuth authorization codes, and sweeps twice so credentials written while it runs do not survive.
+
+- 7afa926: Security fix, breaking over HTTP: the built-in management handlers now authorize the signed-in user. Without a session (Bearer token or session cookie) they answer 401. Ids in the request that name the caller are ignored. The module functions are unchanged.
+
+  - `admin.handleRequest`: every route except stop-impersonation needs a session of an `adminUserIds` member. Impersonation sends no `adminUserId`.
+  - `apiKeys.handleRequest`: keys are created, listed, rotated and revoked for the session user only.
+  - `org.handleRequest`: the session user is the owner on create, the inviter on invite and the member on accept (the invitation email must match). Other routes need membership or the matching role permission. Only an owner can grant or change the `owner` role, and nobody can grant more than they hold.
+  - `sso.handleRequest`: the `/auth/sso/connections` routes need an `adminUserIds` member, or approval from the new `sso.authorizeManagement` option.
+  - `organization()` plugin: only an owner can grant the `owner` role, or change or remove an owner.
+  - Impersonation sessions are refused by the admin routes, SSO connection management and device approval.
+  - The event stream refuses every connection when `requireAuth` is on and no `validateToken` is configured.
+
+  `createOrgModule` and `createApiKeyManagerModule` take a session manager as a third argument, `createSsoModule` takes `{ sessionManager, isAdmin }`. `createTheAuth` supplies them when `auth.session` is configured.
+
+- eaae8ed: - Breaking over HTTP: `POST /auth/org/:orgId/members` no longer adds any existing user. It answers 403 unless the new `org.authorizeMemberAttach` hook returns `true`. Use invitations, or call `addMember` from your own server code, which is unchanged.
+- a4bfb66: Changing a password now ends all of the user's sessions, including the one that made the change. This covers username change-password and the forced change through the sign-in gate.
+
+  - A caller who presented a session gets a replacement in `result.session`, and the HTTP handler sets its cookie. It expires no later than the session it replaces. The HTTP body includes `session.token` only for `Authorization: Bearer` requests, and those clients must switch to it. Cookie callers get the token in the cookie only.
+  - Direct callers of `changePassword` must pass `{ request }` and use `result.session`. Without a session on the request `session` is `null`, and the HTTP handler clears the cookie.
+  - Sessions are revoked before and after the new password is stored. If revocation fails, the call throws.
+  - Set `username.revokeSessionsOnPasswordChange` to `false` to keep existing sessions.
+  - `session.create` accepts a `notAfter` option that caps the new session's expiry.
+
+  When `baseUrl` is unset, the `Secure` attribute on cookies from the username, sign-in gate, passkey and OAuth handlers is now decided from the request and `trustedProxy`. It is left off only for plain http on a loopback host, so plain http on a non loopback host without `baseUrl` now gets `Secure` cookies, which browsers will not store. Serve over https, or set an explicit `http://` `baseUrl` to keep cookies without `Secure`.
+
+- 4fc6413: Security fix: authenticator and backup code guesses are now limited per user (default 5 per 300 seconds, `attemptLimit` to change it) on the headless TOTP routes, the `twoFactor()` plugin and the sign-in gate challenge. Over the limit the routes answer 429 `TOTP_RATE_LIMITED` with `Retry-After`. A correct code clears the count. Counts use the `rateLimit` secondary storage; configure a shared one when running several instances.
+
+### Patch Changes
+
+- 53bc9e3: - `clearUnverifiedCredentials` now also deletes the account's stored OAuth access and refresh token rows and its token vault connections and consents. Signed access tokens already issued stay valid until they expire.
+- a1cd622: Security fix: `databaseStorage().incr` now counts every call when several callers open a new window at the same time. Rate limits, lockouts and single-use replay checks backed by the database store could otherwise let more than one caller through.
+- 6c32fcf: - Device authorization: wrong user codes are counted before the lookup, so parallel guesses cannot pass the limit. A fast poll no longer rewrites the grant, and only one of an approval and a denial wins.
+  - Behaviour change: when the code request named a `client_id`, `POST /auth/device/token` now needs the same `client_id` and answers `invalid_grant` otherwise.
+- 5f0da37: Security fix: impersonation sessions lasted for the normal session `maxAge` and not for `impersonationTtlSeconds` (default one hour). `admin.impersonate` now creates them with that deadline, capped by `maxAge`, and returns the real `expiresAt`. Impersonation sessions issued before the upgrade are rejected once their recorded deadline has passed.
+- 8495639: Security fix, breaking over HTTP: on `theauth.passkey.handleRequest` the routes `POST /auth/passkey/register/options`, `POST /auth/passkey/register/verify`, `GET /auth/passkey/credentials` and `DELETE /auth/passkey/credentials/:id` now require a session (Bearer token or session cookie) and act on its user. A `userId` in the body or query is ignored, and without a session the answer is 401. `userName` is still read from the body. `createPasskeyModule` takes an optional third argument, the session manager, which `createTheAuth` supplies when `auth.session` is configured. The login routes and the module functions are unchanged.
+- 34a7a02: Security fix: the `additionalFields()` routes `GET /auth/users/fields` and `PUT /auth/users/fields` read and wrote the fields of any `userId` in the query or body. They now serve only the signed-in user and answer 403 for another user id. Sending your own id still works.
+- 82f2e38: Fix audit chain rows that contain a NUL character (U+0000), for example in a resource name, a reason or a parameter. Postgres refuses NUL in text and JSONB, and some SQLite builds cut a string at the first one, so the row read back no longer matched the hash computed before the insert and the chain failed verification for good. Audit text is now scrubbed before it is hashed: each NUL becomes U+FFFD, so the hashed text is what every backend stores.
+- 67f0ad8: Fix the delegation subset check so an agent holding an exact resource such as `tool:db` can no longer delegate a deeper resource such as `tool:db:secrets`. The subset check now agrees with the runtime matcher. Use a wildcard grant (`tool:db:*`) when an agent should be able to delegate everything below a resource.
+- bf8a3d8: Security fix: `theauth.emailVerification.handleRequest` served `POST /auth/verify-email/send` for the `userId` and `email` in the request body, so anyone could trigger verification mail for any user id or point the token at an address they control. The route now needs a session, acts on the session user (a body `userId` is ignored) and refuses an email that is not the one on that account. `createEmailVerificationModule` takes an optional fourth argument, the session manager, which `createTheAuth` supplies when `auth.session` is configured; without one the route answers 401. `POST /auth/verify-email/confirm` is unchanged.
+- 7575768: Magic link and email OTP now mark the address verified when the link or code is redeemed. Before, an existing account that was created unverified stayed unverified after its owner proved the mailbox, so a squatter who registered the address first kept whatever credentials they had planted.
+
+  New option `clearUnverifiedCredentials` on `magicLink` and `emailOtp` (default `false`). When it is on and the account was unverified until the proof, the passwords, linked providers, passkeys and sessions on it are deleted first, which closes account pre-hijacking. It is off by default in this patch because deleting credentials would surprise 1.x apps whose users sign up unverified and use a password; turn it on if any of your sign-up paths creates credentials before the address is verified. Version 2 clears them by default.
+
+- eac87b1: Revoke the user's refresh tokens for the same client when an already rotated OIDC provider refresh token is presented again (RFC 9700 section 4.14.2). Before, the replayed token was refused but a newer token from the same chain stayed valid. Because 1.x has no family id column, the family is every refresh token of that user and client, so a replay also signs that user out of the client's other devices.
+- 7f05eff: Security fix: Google One Tap signed in to any existing local account with the same email, ignoring Google's `email_verified` claim and the local verification state, and compared the address without lowercasing. Anyone who registered a victim's address first (through a path that does not verify it) could keep access after the victim later signed in with Google. One Tap now links only when Google says `email_verified` and the local address is verified, matches the address case-insensitively, and otherwise answers 409 `ACCOUNT_EXISTS`. New users are stored as verified only when Google says so.
+
+  This changes behavior for 1.x apps whose existing users have unverified emails: they now get 409 on One Tap until they sign in with their existing method and verify the address. The old behavior is the vulnerability, so the safe path is the default. To keep it anyway, set `unsafeAllowUnverifiedEmailLinking: true` on `oneTap()`.
+
+- 808e685: Security fix: the `passkey()` plugin routes `POST /auth/passkey/register/options` and `POST /auth/passkey/register/verify` preferred a `userId` from the request body over the signed-in user, so any signed-in user could register a passkey on another account. They now register only on the session user and answer 403 when the body names someone else. Sending your own id still works.
+- b76af94: Fix the hourly call budget (`maxCallsPerHour`, table `theauth_rate_limits`). It read the counters and then wrote one back, so parallel calls could all see room and pass the limit. The count is now reserved first with one guarded increment (or an insert on a deterministic bucket id), then summed, and a call over the limit hands its slot back. A call may be refused when it would just have fit, but the budget is never exceeded.
+- edf0763: Security fix for SAML sign-in (`sso.saml`): the signature check skipped the digest comparison whenever the signed `Reference` pointed at nothing in the document or lacked digest elements, and it did not tie the signature to the assertion the login is read from. A signature that was valid over unrelated content, or a signed assertion placed next to an attacker's unsigned one (signature wrapping), could authenticate a user chosen by the attacker. The check now fails closed: exactly one `Reference` with a digest, a unique referenced element, a signature that sits inside the element it covers, exactly one assertion in the document, and a signature that covers that assertion (directly or through the Response).
+
+  This patch is a targeted fix. It does not add exclusive canonicalization, X.509 certificate parsing (the `cert` option still has to be a PEM public key), issuer pinning, `InResponseTo` enforcement or a replay cache, and `wantAuthnResponseSigned: false` still disables the check. Those arrive with the rewritten verifier in version 2. If you rely on SAML, do not set `wantAuthnResponseSigned: false`, or terminate SAML in a dedicated SAML library or identity broker until you can upgrade.
+
+- 52c5748: Fix four single use values that could be spent twice by concurrent requests: the OIDC provider authorization code, the OIDC provider refresh token, the JWT session refresh token and the passkey challenge. Each claim is now one conditional update or delete whose changed row count decides the winner, so the losing request gets `CODE_ALREADY_USED`, `REFRESH_TOKEN_REVOKED`, `REFRESH_TOKEN_USED` or `CHALLENGE_NOT_FOUND`.
+- 650c660: Security fix: the headless `theauth.totp.handleRequest` routes (`/auth/2fa/setup`, `enable`, `verify`, `disable` and `backup-codes`) acted on the `userId` in the request body, so a caller could start two-factor setup for another user and try codes against another user's second factor. They now act on the user of the validated session (Bearer token or cookie) and answer 401 without one. A body `userId` is ignored. `createTotpModule` takes an optional third argument, the session manager, which `createTheAuth` supplies when `auth.session` is configured; without one the routes answer 401.
+- ad6f826: Security fix: `theauth.username.handleRequest` served `POST /auth/username/change-username` and `POST /auth/username/change-password` for the `userId` sent in the request body and never checked a session, so anyone who knew a user id could rename that account or probe its password. Both routes now act only on the user of the validated session (Bearer token or session cookie) and answer 401 without one. A `userId` in the body is ignored. Clients that called these routes without a session must now send the session token. `SessionManager` also exposes its `cookieName`.
+- 289d1e3: - Phone sign-in: the per code attempt cap is now a single conditional write, a code signs in once, and a number gets 10 wrong guesses per hour across resent codes (`phone.attemptLimit`, `phone.attemptStorage`).
+- a98e0d7: - A SCIM replace or patch that moves a user to a different email address now resets `emailVerified`. A change of letter case keeps it.
+- e9d5606: - After SCIM changes the address of a proven account, invitation acceptance waits until the new address is proven, and that proof keeps the account's credentials.
+  - Password reset and verification links mailed to the previous address stop working, from core and from the email package.
+- b2278b0: Security hardening of sessions and credentials:
+
+  - `clearUnverifiedCredentials` now also removes the email package password, TOTP records, API keys, OIDC provider codes and refresh tokens, JWT and rotating refresh tokens and trusted devices, and revokes the account's agents. Access tokens already issued by the OIDC or MCP servers still run out on their own.
+  - Revocation fan-out (`onRevoke`) now sees the sessions ended by a mailbox claim and by an email package password reset.
+  - The replacement session after a password change keeps the old session's metadata, such as `sid`. Core change password no longer sets a cookie for `Authorization: Bearer` callers, who read the token from the body.
+  - A custom `session.cookieName` is now used by plugin authentication, `/auth/session`, `/auth/sign-out`, adapter guards, OIDC logout and the passkey and OAuth plugin cookies.
+  - A forced password change rewrites every password store that has an account, and stays forced when one of them refuses the new password.
+
+- e9d5606: - Core and the email package now read each other's record of a repeated sign-up. Settling it in the email package also clears the account's core credentials, so upgrade both packages together.
+  - `createEmailAuth` refuses Postgres, MySQL and D1 databases with a clear error. It needs a synchronous SQLite driver.
+- c94a7f5: Security fix, breaking over HTTP: starting TOTP enrolment on an account that already has two-factor authentication enabled (`POST /auth/2fa/setup` on `theauth.totp.handleRequest`, and `POST /auth/2fa/enroll` on the `twoFactor()` plugin) now needs a current TOTP code or an unused backup code as `code` in the body, and answers 403 `TOTP_ALREADY_ENABLED` without one. Restarting an enrolment that was never activated needs no code. The `totp.setup(userId)` function is unchanged: server code that calls it must check its own caller.
+
 ## 1.2.0
 
 ### Minor Changes
