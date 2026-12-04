@@ -17,7 +17,7 @@ export function createContests(db: Database) {
 	/** Records a repeated sign-up. Reads on both outcomes, so a matching password costs the same. */
 	function note(userId: string, samePassword: boolean): void {
 		if (isContested(userId) || samePassword) return;
-		runRaw(db, `INSERT INTO theauth_email_contests (user_id, created_at) VALUES (?, ?)`, [
+		runRaw(db, `INSERT OR IGNORE INTO theauth_email_contests (user_id, created_at) VALUES (?, ?)`, [
 			userId,
 			Date.now(),
 		]);
