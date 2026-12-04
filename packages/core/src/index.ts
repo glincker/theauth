@@ -24,7 +24,11 @@ export * from "./agent-tools/index.js";
 export * from "./analyzer/index.js";
 export * from "./approval/index.js";
 export * from "./audit/index.js";
-export { confirmChangedAddress, settleContestedAccount } from "./auth/email-claim.js";
+export {
+	confirmChangedAddress,
+	settleContestedAccount,
+	settleUnprovenAccount,
+} from "./auth/email-claim.js";
 export * from "./auth/index.js";
 export * from "./crypto/web-crypto.js";
 // db/index re-exports schema.js which contains an `apiKeys` table that would

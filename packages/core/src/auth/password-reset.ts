@@ -46,6 +46,7 @@ import type { Database } from "../db/database.js";
 import { usernameAccounts, users } from "../db/schema.js";
 import type { AuthError, Result, TheAuthError } from "../mcp/types.js";
 import type { SessionManager } from "../session/session.js";
+import { settleUnprovenAccount } from "./email-claim.js";
 import { normalizeEmail } from "./normalize-email.js";
 import type { OneTimeTokenModule } from "./one-time-token.js";
 import type { OtpService } from "./otp.js";
@@ -354,6 +355,20 @@ export function createPasswordResetModule(
 					"This account does not use password authentication",
 				),
 			};
+		}
+
+		// A token proves only the address it was mailed to, so an account that has moved is skipped.
+		const [owner] = await db
+			.select({ email: users.email })
+			.from(users)
+			.where(eq(users.id, accountUserId));
+		if (owner && normalizeEmail(owner.email) === normalizeEmail(email)) {
+			const swept = await settleUnprovenAccount(db, accountUserId, {
+				revokeSessions: (id) => sessionManager.revokeAll(id),
+			});
+			if (swept) {
+				await db.update(users).set({ emailVerified: 1 }).where(eq(users.id, accountUserId));
+			}
 		}
 
 		// Hash the new password and update

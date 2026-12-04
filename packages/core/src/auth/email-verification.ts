@@ -103,6 +103,8 @@ export interface EmailVerificationModule {
 	 *
 	 * The token is consumed on success. All outstanding verify tokens for
 	 * the address are revoked after successful verification.
+	 *
+	 * Never removes credentials: passwords, passkeys, links and sessions on the account stay.
 	 */
 	verify(token: string): Promise<Result<{ userId: string; email: string }>>;
 

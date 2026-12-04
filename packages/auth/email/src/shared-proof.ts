@@ -20,9 +20,17 @@ export function createSharedProof(db: Database, config: EmailAuthConfig) {
 		throw new Error("TheAuth email: upgrade @glinr/theauth to settle a repeated sign-up.");
 	}
 
+	/** Clears core credentials of a never proven account. An older core only settles contests. */
+	async function settleUnproven(userId: string, contestedHere: boolean): Promise<boolean> {
+		if (typeof core.settleUnprovenAccount === "function") {
+			return core.settleUnprovenAccount(db, userId, effects);
+		}
+		return settle(userId, contestedHere);
+	}
+
 	async function confirmAddress(userId: string): Promise<void> {
 		await core.confirmChangedAddress?.(db, userId);
 	}
 
-	return { settle, confirmAddress };
+	return { settle, settleUnproven, confirmAddress };
 }

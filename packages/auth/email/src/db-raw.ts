@@ -15,10 +15,17 @@ export function execRaw(db: Database, sql: string): void {
 const UNSUPPORTED =
 	"TheAuth email: this package needs a synchronous SQLite driver (sqlite or sqlite-native).";
 
+interface ProbeStatement {
+	getAsObject?: unknown;
+	free?: () => void;
+	all?: () => unknown;
+}
+
+type Probed = { session?: { client?: { prepare?: (sql: string) => ProbeStatement } } };
+
 /** Postgres, MySQL and D1 cannot answer these queries, so they are refused up front. */
 export function assertSyncSqlite(db: Database): void {
-	// biome-ignore lint/suspicious/noExplicitAny: accessing internal drizzle session for raw queries
-	const client = (db as any).session?.client;
+	const client = (db as unknown as Probed).session?.client;
 	if (!client?.prepare) throw new Error(UNSUPPORTED);
 	const probe = client.prepare("SELECT 1");
 	if (typeof probe.getAsObject === "function") {

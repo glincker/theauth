@@ -281,11 +281,9 @@ const dropContest = dropEmailPackageContest;
 
 /**
  * Call before an administrator moves an account to another address. A proven account keeps
- * its credentials when the new address is proven. An unproven one is left as it was.
+ * its credentials when the new address is proven. Mailed links stop working either way.
  */
 export async function holdProofForNewAddress(db: Database, userId: string): Promise<void> {
-	const held = await isAddressChanged(db, userId);
-	if (!held && !(await isMailboxProven(db, userId))) return;
 	// Links already mailed went to the old address and must not prove the new one.
 	await clearIfPresent(async () => {
 		await db
@@ -293,6 +291,8 @@ export async function holdProofForNewAddress(db: Database, userId: string): Prom
 			.set({ verificationToken: null, resetToken: null, updatedAt: Date.now() })
 			.where(eq(emailAccounts.userId, userId));
 	});
+	const held = await isAddressChanged(db, userId);
+	if (!held && !(await isMailboxProven(db, userId))) return;
 	// A record left from before the account was proven must not apply to it now.
 	await dropContest(db, userId);
 	if (!held) await writeMarker(db, addressKey(userId), "readdressed");
@@ -332,4 +332,20 @@ export async function settleContestedAccount(
 	// Last, so a failed sweep is retried by the next proof.
 	await dropContest(db, userId);
 	return clear;
+}
+
+/**
+ * Call when a password is reset through a mailed token. On an address nobody had shown
+ * control of, every other credential and session is removed. Returns true then.
+ * The password row is kept, unusable, so the new password can fill it.
+ */
+export async function settleUnprovenAccount(
+	db: Database,
+	userId: string,
+	effects: ClaimEffects = {},
+): Promise<boolean> {
+	if ((await isAddressChanged(db, userId)) || (await isMailboxProven(db, userId))) return false;
+	await clearCredentials(db, userId, effects.revokeSessions, true);
+	await dropContest(db, userId);
+	return true;
 }
