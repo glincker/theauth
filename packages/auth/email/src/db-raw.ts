@@ -91,6 +91,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_email_accounts_verification_token
 CREATE UNIQUE INDEX IF NOT EXISTS idx_email_accounts_reset_token
   ON theauth_email_accounts(reset_token)
   WHERE reset_token IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS theauth_email_contests (
+  user_id TEXT PRIMARY KEY REFERENCES theauth_users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL
+);
 `,
 	);
 }

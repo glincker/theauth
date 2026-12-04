@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Database } from "@glinr/theauth";
 import { createAccountLookups, rowToEmailUser } from "./account-rows.js";
+import { createContests } from "./contests.js";
 import { initTables, queryRaw, runRaw } from "./db-raw.js";
 import { EmailAuthError, ErrorCodes } from "./errors.js";
 import { createRequestHandler } from "./http.js";
@@ -79,6 +80,7 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 	const records = createSessionRecords(db, config);
 	const { createSessionRecord } = records;
 	const passwordSessions = createPasswordChangeSessions(config, records);
+	const contests = createContests(db);
 
 	async function signUp(input: SignUpInput): Promise<{ user: EmailUser; token: string }> {
 		if (!isValidEmail(input.email)) {
@@ -95,6 +97,10 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 
 		const existing = findUserByEmail(input.email);
 		if (existing) {
+			if (existing.account.email_verified !== 1) {
+				const same = await verifyPassword(input.password, existing.account.password_hash);
+				contests.note(existing.user.id, same);
+			}
 			throw new EmailAuthError(
 				ErrorCodes.DUPLICATE_EMAIL,
 				"An account with this email already exists.",
@@ -199,7 +205,7 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 		};
 	}
 
-	async function verifyEmail(token: string): Promise<{ verified: boolean }> {
+	async function verifyEmail(token: string): ReturnType<EmailAuthModule["verifyEmail"]> {
 		const rows = queryRaw(
 			db,
 			`SELECT id, user_id, verification_expires
@@ -218,16 +224,29 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 			throw new EmailAuthError(ErrorCodes.TOKEN_EXPIRED, "Verification token has expired.");
 		}
 
-		const now = Date.now();
+		const userId = row.user_id as string;
+		const contested = contests.isContested(userId);
+		// Neither password can be trusted, so the owner sets one through the reset flow.
+		if (contested) await dropCredentials(userId);
+
 		runRaw(
 			db,
 			`UPDATE theauth_email_accounts
 			 SET email_verified = 1, verification_token = NULL, verification_expires = NULL, updated_at = ?
 			 WHERE id = ?`,
-			[now, row.id as string],
+			[Date.now(), row.id as string],
 		);
+		if (!contested) return { verified: true };
+		contests.settle(userId);
+		return { verified: true, passwordResetRequired: true };
+	}
 
-		return { verified: true };
+	/** Revokes on both sides of the write, whatever `revokeSessionsOnPasswordChange` says. */
+	async function dropCredentials(userId: string): Promise<void> {
+		await passwordSessions.revokeAll(userId);
+		storeHash(userId, "cleared");
+		if (config.signInGate) await config.signInGate.onPasswordChanged(userId);
+		await passwordSessions.revokeAll(userId);
 	}
 
 	async function requestReset(email: string): Promise<void> {
@@ -291,6 +310,18 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 			 WHERE id = ?`,
 			[passwordHash, now, row.id as string],
 		);
+
+		// A reset token proves the mailbox, so it settles a contested account.
+		if (contests.isContested(userId)) {
+			runRaw(
+				db,
+				`UPDATE theauth_email_accounts
+				 SET email_verified = 1, verification_token = NULL, verification_expires = NULL
+				 WHERE id = ?`,
+				[row.id as string],
+			);
+			contests.settle(userId);
+		}
 
 		// A completed reset satisfies an admin-forced password change.
 		try {

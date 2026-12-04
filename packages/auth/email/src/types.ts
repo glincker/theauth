@@ -124,7 +124,8 @@ export interface EmailAuthModule {
 		input: SignInInput,
 		context?: { request?: Request },
 	) => Promise<{ user: EmailUser; session: { token: string; expiresAt: Date } }>;
-	verifyEmail: (token: string) => Promise<{ verified: boolean }>;
+	/** `passwordResetRequired` means a repeated sign-up used another password, so it was removed. */
+	verifyEmail: (token: string) => Promise<{ verified: boolean; passwordResetRequired?: boolean }>;
 	requestReset: (email: string) => Promise<void>;
 	resetPassword: (token: string, newPassword: string) => Promise<{ success: boolean }>;
 	changePassword: (
