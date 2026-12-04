@@ -1,6 +1,6 @@
 /**
  * The proof records core keeps beside this package's tables. Looked up at call time,
- * because an older core release in the peer range does not export them.
+ * so a core forced in below the peer range does not break the import.
  */
 
 import type { Database } from "@glinr/theauth";
