@@ -1,4 +1,4 @@
-/** A reset on a never verified address leaves only the new password. A verification link keeps everything. */
+/** A reset clears credentials on a contested account only. A verification link keeps everything. */
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { holdProofForNewAddress, isMailboxProven } from "../src/auth/email-claim.js";
@@ -9,6 +9,7 @@ import { createOneTimeTokenModule } from "../src/auth/one-time-token.js";
 import { createPasswordResetModule } from "../src/auth/password-reset.js";
 import { createScimModule } from "../src/auth/scim.js";
 import { createSignInGate } from "../src/auth/sign-in-gate.js";
+import { createTotpModule } from "../src/auth/totp.js";
 import { pbkdf2Hash, pbkdf2Verify } from "../src/crypto/web-crypto.js";
 import {
 	agents,
@@ -31,7 +32,7 @@ const BEARER = "test-scim-token-secret";
 // Magic link claims in this file run with credential clearing in force.
 const CLEARING = { clearUnverifiedCredentials: true };
 
-async function setup(emailVerified: 0 | 1, clear = false) {
+async function setup(emailVerified: 0 | 1) {
 	const { db } = await sessionFixture(["owner"]);
 	await db.update(users).set({ email: EMAIL, emailVerified }).where(eq(users.id, "owner"));
 	const userId = "owner";
@@ -108,7 +109,6 @@ async function setup(emailVerified: 0 | 1, clear = false) {
 				mailed = token;
 			},
 			revokeSessionsOnReset: false,
-			clearUnverifiedCredentials: clear,
 		},
 		db,
 		sm,
@@ -152,6 +152,16 @@ async function setup(emailVerified: 0 | 1, clear = false) {
 				method: "password",
 			})
 		).action;
+	const challenge = async () => {
+		await db.delete(totpRecords);
+		const { backupCodes } = await createTotpModule({}, db).setup(userId);
+		await db.update(totpRecords).set({ enabled: true });
+		const gate = createSignInGate({ db, sessionSecret: TEST_SESSION_SECRET, config: {} });
+		const decision = await gate.evaluate({ userId, method: "password" });
+		if (decision.action !== "two_factor_required") throw new Error(decision.action);
+		return (code = backupCodes[0] ?? "") =>
+			gate.completeTwoFactor({ challenge: decision.challenge, code });
+	};
 	const markers = async () =>
 		(
 			await db
@@ -199,15 +209,16 @@ async function setup(emailVerified: 0 | 1, clear = false) {
 		reset,
 		state,
 		secondStep,
+		challenge,
 		markers,
 		rename,
 		contest,
 	};
 }
 
-const SECOND = { totp: 1, backupCodes: ["code-hash"] };
 const KEPT = {
-	...SECOND,
+	totp: 1,
+	backupCodes: ["code-hash"],
 	trusted: 1,
 	passkeys: 1,
 	links: 1,
@@ -216,7 +227,7 @@ const KEPT = {
 	sessions: 1,
 };
 const SWEPT = {
-	...SECOND,
+	totp: 0,
 	trusted: 0,
 	passkeys: 0,
 	links: 0,
@@ -226,38 +237,47 @@ const SWEPT = {
 };
 
 describe("password reset on a never verified address", () => {
-	it("removes other sign-in methods and trusted devices but keeps the authenticator", async () => {
-		const t = await setup(0, true);
-		await t.reset(await t.requestReset());
-		expect(await t.state()).toMatchObject({ ...SWEPT, verified: 1, newPassword: true });
-		expect(await t.secondStep()).toBe("two_factor_required");
-		expect(await isMailboxProven(t.db, "owner")).toBe(true);
-	});
-
-	it("removes nothing extra and leaves the flag without clearUnverifiedCredentials", async () => {
+	it("keeps sign-in methods, API keys and the authenticator when uncontested", async () => {
 		const t = await setup(0);
 		await t.reset(await t.requestReset());
 		expect(await t.state()).toMatchObject({ ...KEPT, verified: 0, newPassword: true });
+		expect(await t.secondStep()).toBe("two_factor_required");
 	});
 
-	for (const clear of [false, true]) {
-		it(`sweeps a contested account, clearUnverifiedCredentials ${clear}`, async () => {
-			const t = await setup(0, clear);
-			await t.contest();
-			await t.reset(await t.requestReset());
-			expect(await t.state()).toMatchObject({ ...SWEPT, verified: 1, newPassword: true });
-			expect(await t.secondStep()).toBe("two_factor_required");
-		});
+	it("sweeps a contested account, the authenticator included", async () => {
+		const t = await setup(0);
+		await t.contest();
+		await t.reset(await t.requestReset());
+		expect(await t.state()).toMatchObject({ ...SWEPT, verified: 1, newPassword: true });
+		expect(await t.secondStep()).toBe("allow");
+		expect(await isMailboxProven(t.db, "owner")).toBe(true);
+	});
 
-		it(`keeps everything on a verified account, clearUnverifiedCredentials ${clear}`, async () => {
-			const t = await setup(1, clear);
-			await t.reset(await t.requestReset());
-			expect(await t.state()).toMatchObject({ ...KEPT, verified: 1, newPassword: true });
-		});
-	}
+	it("keeps everything on a verified account", async () => {
+		const t = await setup(1);
+		await t.reset(await t.requestReset());
+		expect(await t.state()).toMatchObject({ ...KEPT, verified: 1, newPassword: true });
+	});
+
+	it("refuses a two factor challenge issued before a contested sweep", async () => {
+		const t = await setup(0);
+		const complete = await t.challenge();
+		await t.contest();
+		await t.reset(await t.requestReset());
+		expect(await complete()).toEqual({ ok: false, reason: "invalid_code" });
+	});
+
+	it("still asks for a valid factor on a challenge issued before a plain reset", async () => {
+		const t = await setup(0);
+		const complete = await t.challenge();
+		await t.reset(await t.requestReset());
+		expect(await complete("wrong-code")).toEqual({ ok: false, reason: "invalid_code" });
+		expect(await complete()).toMatchObject({ ok: true, userId: "owner" });
+	});
 
 	it("keeps the new password through a later magic link", async () => {
-		const t = await setup(0, true);
+		const t = await setup(0);
+		await t.contest();
 		await t.reset(await t.requestReset());
 		let token = "";
 		const magic = createMagicLinkModule(
@@ -277,7 +297,7 @@ describe("password reset on a never verified address", () => {
 	});
 
 	it("keeps everything on a proven account that was moved to a new address", async () => {
-		const t = await setup(0, true);
+		const t = await setup(0);
 		await t.db.update(users).set({ emailVerified: 1 }).where(eq(users.id, "owner"));
 		await holdProofForNewAddress(t.db, "owner");
 		await t.db.update(users).set({ emailVerified: 0 }).where(eq(users.id, "owner"));
@@ -287,7 +307,8 @@ describe("password reset on a never verified address", () => {
 	});
 
 	it("proves nothing with a link mailed to an address the account has left", async () => {
-		const t = await setup(0, true);
+		const t = await setup(0);
+		await t.contest();
 		const token = await t.requestReset();
 		await t.db.update(users).set({ email: NEXT }).where(eq(users.id, "owner"));
 		await t.reset(token);
@@ -354,7 +375,8 @@ describe("host tokens that reuse a record's name", () => {
 	const names = ["account-readdressed:owner"];
 
 	it("are not read as account records", async () => {
-		const t = await setup(0, true);
+		const t = await setup(0);
+		await t.contest();
 		for (const identifier of names) {
 			await t.tokens.createToken({ purpose: "custom", identifier });
 		}

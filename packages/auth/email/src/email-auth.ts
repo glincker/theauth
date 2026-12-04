@@ -283,7 +283,7 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 	async function resetPassword(token: string, newPassword: string): Promise<{ success: boolean }> {
 		const rows = queryRaw(
 			db,
-			`SELECT id, user_id, reset_expires, email_verified
+			`SELECT id, user_id, reset_expires
 			 FROM theauth_email_accounts
 			 WHERE reset_token = ?`,
 			[token],
@@ -313,12 +313,9 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 
 		// Before the write: clearing core credentials also empties this password row.
 		const contestedHere = contests.isContested(userId);
-		const sweep = config.clearUnverifiedCredentials === true && row.email_verified !== 1;
-		// Dead at once, so a failure below cannot leave an untrusted password usable.
-		if (contestedHere || sweep) storeHash(userId, "cleared");
-		const contested =
-			(await shared.settle(userId, contestedHere, { keepSecondFactors: true })) || contestedHere;
-		if (sweep) await shared.settleUnproven(userId, contestedHere);
+		// Dead at once, so a failure below cannot leave a contested password usable.
+		if (contestedHere) storeHash(userId, "cleared");
+		const contested = (await shared.settle(userId, contestedHere)) || contestedHere;
 
 		runRaw(
 			db,
@@ -328,8 +325,8 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 			[passwordHash, now, row.id as string],
 		);
 
-		// A reset token proves the mailbox.
-		if (contested || sweep) {
+		// A reset token proves the mailbox, so it settles a contested account.
+		if (contested) {
 			runRaw(
 				db,
 				`UPDATE theauth_email_accounts

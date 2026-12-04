@@ -101,19 +101,11 @@ async function dropPendingMobileCodes(db: Database, userId: string): Promise<voi
 	if (ids.length > 0) await db.delete(oneTimeTokens).where(inArray(oneTimeTokens.id, ids));
 }
 
-/** What a sweep leaves in place. */
-export interface KeepOptions {
-	/** Leaves the password rows, unusable, so a new password can fill them. */
-	keepPasswordRows?: boolean;
-	/** Leaves authenticator enrolment and backup codes, so sign-in still asks for them. */
-	keepSecondFactors?: boolean;
-}
-
 async function clearCredentials(
 	db: Database,
 	userId: string,
 	revokeSessions?: (userId: string) => Promise<unknown>,
-	{ keepPasswordRows = false, keepSecondFactors = false }: KeepOptions = {},
+	keepPasswordRows = false,
 ): Promise<void> {
 	const run = async (steps: (() => Promise<unknown>)[]) => {
 		for (const step of steps) await clearIfPresent(step);
@@ -159,9 +151,7 @@ async function clearCredentials(
 		}
 	};
 	const held: (() => Promise<unknown>)[] = [
-		...(keepSecondFactors
-			? []
-			: [() => db.delete(totpRecords).where(eq(totpRecords.userId, userId))]),
+		() => db.delete(totpRecords).where(eq(totpRecords.userId, userId)),
 		() => db.delete(trustedDevices).where(eq(trustedDevices.userId, userId)),
 		() => db.delete(apiKeys).where(eq(apiKeys.userId, userId)),
 		() => db.delete(oidcRefreshTokens).where(eq(oidcRefreshTokens.userId, userId)),
@@ -368,33 +358,11 @@ export async function settleContestedAccount(
 	db: Database,
 	userId: string,
 	effects: ClaimEffects = {},
-	keep: Pick<KeepOptions, "keepSecondFactors"> = {},
 ): Promise<boolean> {
 	if (!(await isEmailPackageContested(db, userId))) return false;
 	const clear = !(await isAddressChanged(db, userId)) && !(await isMailboxProven(db, userId));
-	if (clear)
-		await clearCredentials(db, userId, effects.revokeSessions, { ...keep, keepPasswordRows: true });
+	if (clear) await clearCredentials(db, userId, effects.revokeSessions, true);
 	// Last, so a failed sweep is retried by the next proof.
 	await dropContest(db, userId);
 	return clear;
-}
-
-/**
- * Call when a password is reset through a mailed token. On an address nobody had shown
- * control of, other sign-in methods, credentials, trusted devices and sessions are removed.
- * Authenticator enrolment and backup codes stay. Returns true then.
- * The password row is kept, unusable, so the new password can fill it.
- */
-export async function settleUnprovenAccount(
-	db: Database,
-	userId: string,
-	effects: ClaimEffects = {},
-): Promise<boolean> {
-	if ((await isAddressChanged(db, userId)) || (await isMailboxProven(db, userId))) return false;
-	await clearCredentials(db, userId, effects.revokeSessions, {
-		keepPasswordRows: true,
-		keepSecondFactors: true,
-	});
-	await dropContest(db, userId);
-	return true;
 }

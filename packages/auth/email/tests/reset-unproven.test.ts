@@ -1,10 +1,15 @@
-/** A reset on an address never verified here removes core credentials as well. */
+/** A reset through the email package clears core credentials on a contested account only. */
 import { describe, expect, it } from "vitest";
 import { oauthAccounts } from "../../../core/src/auth/oauth/schema.js";
 import { createScimModule } from "../../../core/src/auth/scim.js";
 import { createDatabase } from "../../../core/src/db/database.js";
 import { createTables } from "../../../core/src/db/migrations.js";
-import { passkeyCredentials, totpRecords, trustedDevices } from "../../../core/src/db/schema.js";
+import {
+	apiKeys,
+	passkeyCredentials,
+	totpRecords,
+	trustedDevices,
+} from "../../../core/src/db/schema.js";
 import { queryRaw } from "../src/db-raw.js";
 import { createEmailAuth } from "../src/email-auth.js";
 import { ErrorCodes } from "../src/errors.js";
@@ -15,7 +20,7 @@ const FIRST = "FirstCaller123";
 const CHOSEN = "OwnerChosen123";
 const BEARER = "test-scim-token-secret";
 
-async function setup(option = false) {
+async function setup() {
 	const verifications: string[] = [];
 	const resets: string[] = [];
 	const db = await createDatabase({ provider: "sqlite", url: ":memory:" });
@@ -30,7 +35,6 @@ async function setup(option = false) {
 				resets.push(token);
 			},
 			requireVerification: false,
-			clearUnverifiedCredentials: option,
 		},
 		db,
 	);
@@ -52,6 +56,15 @@ async function setup(option = false) {
 		accessToken: "t",
 		createdAt: now,
 		updatedAt: now,
+	});
+	await db.insert(apiKeys).values({
+		id: "k",
+		userId: user.id,
+		name: "n",
+		keyHash: "h",
+		keyPrefix: "p",
+		permissions: [],
+		createdAt: now,
 	});
 	await db.insert(totpRecords).values({
 		userId: user.id,
@@ -86,6 +99,7 @@ async function setup(option = false) {
 	const core = async () => ({
 		passkeys: (await db.select().from(passkeyCredentials)).length,
 		links: (await db.select().from(oauthAccounts)).length,
+		keys: (await db.select().from(apiKeys)).length,
 	});
 	const sessionAlive = () =>
 		queryRaw(db, `SELECT id FROM theauth_sessions WHERE id = ?`, [session]).length === 1;
@@ -115,65 +129,52 @@ async function setup(option = false) {
 	};
 }
 
-const SECOND = ["code-hash"];
-const SWEPT = { passkeys: 0, links: 0 };
-const KEPT = { passkeys: 1, links: 1 };
+const KEPT = { passkeys: 1, links: 1, keys: 1 };
+const FACTOR = { backupCodes: ["code-hash"], trusted: 1 };
 
 describe("reset through the email package", () => {
-	it("removes core credentials with clearUnverifiedCredentials and verifies the address", async () => {
-		const t = await setup(true);
+	it("keeps core credentials and the authenticator on an uncontested account", async () => {
+		const t = await setup();
 		await t.auth.resetPassword(await t.requestReset(), CHOSEN);
-		expect(await t.core()).toEqual(SWEPT);
-		expect(await t.secondFactor()).toEqual({ backupCodes: SECOND, trusted: 0 });
+		expect(await t.core()).toEqual(KEPT);
+		expect(await t.secondFactor()).toEqual(FACTOR);
+		expect(await t.verified()).toBe(false);
+		await expect(t.auth.signIn({ email: EMAIL, password: CHOSEN })).resolves.toBeDefined();
+	});
+
+	it("sweeps a contested account, the authenticator included", async () => {
+		const t = await setup();
+		await t.contest();
+		await t.auth.resetPassword(await t.requestReset(), CHOSEN);
+		expect(await t.core()).toEqual({ passkeys: 0, links: 0, keys: 0 });
+		expect(await t.secondFactor()).toEqual({ backupCodes: undefined, trusted: 0 });
 		expect(t.sessionAlive()).toBe(false);
 		await expect(t.auth.signIn({ email: EMAIL, password: CHOSEN })).resolves.toMatchObject({
 			user: { emailVerified: true },
 		});
 	});
 
-	it("removes nothing extra and leaves the flag without clearUnverifiedCredentials", async () => {
-		const t = await setup(false);
+	it("keeps core credentials on a verified address", async () => {
+		const t = await setup();
+		await t.verify();
 		await t.auth.resetPassword(await t.requestReset(), CHOSEN);
 		expect(await t.core()).toEqual(KEPT);
-		expect(await t.secondFactor()).toEqual({ backupCodes: SECOND, trusted: 1 });
-		expect(await t.verified()).toBe(false);
-		await expect(t.auth.signIn({ email: EMAIL, password: CHOSEN })).resolves.toBeDefined();
+		expect(await t.secondFactor()).toEqual(FACTOR);
 	});
 
-	for (const option of [false, true]) {
-		it(`sweeps a contested account, option ${option}`, async () => {
-			const t = await setup(option);
-			await t.contest();
-			await t.auth.resetPassword(await t.requestReset(), CHOSEN);
-			expect(await t.core()).toEqual(SWEPT);
-			expect(await t.secondFactor()).toEqual({ backupCodes: SECOND, trusted: 0 });
-			expect(await t.verified()).toBe(true);
-		});
-
-		it(`keeps core credentials on a verified address, option ${option}`, async () => {
-			const t = await setup(option);
-			await t.verify();
-			await t.auth.resetPassword(await t.requestReset(), CHOSEN);
-			expect(await t.core()).toEqual(KEPT);
-			expect(await t.secondFactor()).toEqual({ backupCodes: SECOND, trusted: 1 });
-		});
-	}
-
-	for (const option of [false, true]) {
-		it(`keeps core credentials on a proven account that moved, option ${option}`, async () => {
-			const t = await setup(option);
-			await t.verify();
-			await t.rename();
-			await t.auth.resetPassword(await t.requestReset(NEXT), CHOSEN);
-			expect(await t.core()).toEqual(KEPT);
-			expect(await t.secondFactor()).toEqual({ backupCodes: SECOND, trusted: 1 });
-		});
-	}
+	it("keeps core credentials on a proven account that moved", async () => {
+		const t = await setup();
+		await t.verify();
+		await t.rename();
+		await t.auth.resetPassword(await t.requestReset(NEXT), CHOSEN);
+		expect(await t.core()).toEqual(KEPT);
+		expect(await t.secondFactor()).toEqual(FACTOR);
+	});
 
 	it("keeps the password and core credentials on a verification link", async () => {
 		const t = await setup();
 		await expect(t.verify()).resolves.toEqual({ verified: true });
-		expect(await t.core()).toEqual({ passkeys: 1, links: 1 });
+		expect(await t.core()).toEqual(KEPT);
 		await expect(t.auth.signIn({ email: EMAIL, password: FIRST })).resolves.toBeDefined();
 	});
 
