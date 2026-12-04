@@ -313,11 +313,12 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 
 		// Before the write: clearing core credentials also empties this password row.
 		const contestedHere = contests.isContested(userId);
-		const unverified = row.email_verified !== 1;
+		const sweep = config.clearUnverifiedCredentials === true && row.email_verified !== 1;
 		// Dead at once, so a failure below cannot leave an untrusted password usable.
-		if (contestedHere || unverified) storeHash(userId, "cleared");
-		const contested = (await shared.settle(userId, contestedHere)) || contestedHere;
-		if (unverified) await shared.settleUnproven(userId, contestedHere);
+		if (contestedHere || sweep) storeHash(userId, "cleared");
+		const contested =
+			(await shared.settle(userId, contestedHere, { keepSecondFactors: true })) || contestedHere;
+		if (sweep) await shared.settleUnproven(userId, contestedHere);
 
 		runRaw(
 			db,
@@ -328,7 +329,7 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 		);
 
 		// A reset token proves the mailbox.
-		if (contested || unverified) {
+		if (contested || sweep) {
 			runRaw(
 				db,
 				`UPDATE theauth_email_accounts

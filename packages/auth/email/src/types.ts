@@ -88,6 +88,12 @@ export interface EmailAuthConfig {
 	resetExpiry?: number;
 	/** Whether email verification is required before login (default: true) */
 	requireVerification?: boolean;
+	/**
+	 * On a reset of an address never verified before, remove the account's other core sign-in
+	 * methods, API keys, agents, trusted devices and sessions. Authenticator apps and backup
+	 * codes stay. Default: false.
+	 */
+	clearUnverifiedCredentials?: boolean;
 }
 
 export interface PasswordConfig {

@@ -46,7 +46,11 @@ import type { Database } from "../db/database.js";
 import { usernameAccounts, users } from "../db/schema.js";
 import type { AuthError, Result, TheAuthError } from "../mcp/types.js";
 import type { SessionManager } from "../session/session.js";
-import { settleUnprovenAccount } from "./email-claim.js";
+import {
+	confirmChangedAddress,
+	settleContestedAccount,
+	settleUnprovenAccount,
+} from "./email-claim.js";
 import { normalizeEmail } from "./normalize-email.js";
 import type { OneTimeTokenModule } from "./one-time-token.js";
 import type { OtpService } from "./otp.js";
@@ -95,6 +99,13 @@ export interface PasswordResetConfig {
 	 * attacker's sessions too.
 	 */
 	revokeSessionsOnReset?: boolean;
+
+	/**
+	 * On an address never verified before, remove the other sign-in methods, API keys, agents,
+	 * trusted devices and sessions, and mark it verified. Authenticator apps and backup codes
+	 * stay. Default false. Accounts signed up for again are cleared either way.
+	 */
+	clearUnverifiedCredentials?: boolean;
 
 	/**
 	 * Called after a password was changed by a reset. Used to emit a Shared
@@ -363,12 +374,18 @@ export function createPasswordResetModule(
 			.from(users)
 			.where(eq(users.id, accountUserId));
 		if (owner && normalizeEmail(owner.email) === normalizeEmail(email)) {
-			const swept = await settleUnprovenAccount(db, accountUserId, {
-				revokeSessions: (id) => sessionManager.revokeAll(id),
+			const effects = { revokeSessions: (id: string) => sessionManager.revokeAll(id) };
+			const contested = await settleContestedAccount(db, accountUserId, effects, {
+				keepSecondFactors: true,
 			});
-			if (swept) {
+			const swept =
+				config.clearUnverifiedCredentials === true &&
+				(await settleUnprovenAccount(db, accountUserId, effects));
+			if (contested || swept) {
 				await db.update(users).set({ emailVerified: 1 }).where(eq(users.id, accountUserId));
 			}
+			// A token mailed to the new address of a moved account proves it.
+			await confirmChangedAddress(db, accountUserId);
 		}
 
 		// Hash the new password and update

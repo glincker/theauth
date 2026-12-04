@@ -31,6 +31,7 @@ import {
 	users,
 } from "../db/schema.js";
 import { vaultConnections, vaultConsents } from "../vault/schema.js";
+import { normalizeEmail } from "./normalize-email.js";
 import { MOBILE_EXCHANGE } from "./oauth/mobile.js";
 import { oauthAccounts } from "./oauth/schema.js";
 
@@ -100,11 +101,19 @@ async function dropPendingMobileCodes(db: Database, userId: string): Promise<voi
 	if (ids.length > 0) await db.delete(oneTimeTokens).where(inArray(oneTimeTokens.id, ids));
 }
 
+/** What a sweep leaves in place. */
+export interface KeepOptions {
+	/** Leaves the password rows, unusable, so a new password can fill them. */
+	keepPasswordRows?: boolean;
+	/** Leaves authenticator enrolment and backup codes, so sign-in still asks for them. */
+	keepSecondFactors?: boolean;
+}
+
 async function clearCredentials(
 	db: Database,
 	userId: string,
 	revokeSessions?: (userId: string) => Promise<unknown>,
-	keepPasswordRows = false,
+	{ keepPasswordRows = false, keepSecondFactors = false }: KeepOptions = {},
 ): Promise<void> {
 	const run = async (steps: (() => Promise<unknown>)[]) => {
 		for (const step of steps) await clearIfPresent(step);
@@ -150,7 +159,9 @@ async function clearCredentials(
 		}
 	};
 	const held: (() => Promise<unknown>)[] = [
-		() => db.delete(totpRecords).where(eq(totpRecords.userId, userId)),
+		...(keepSecondFactors
+			? []
+			: [() => db.delete(totpRecords).where(eq(totpRecords.userId, userId))]),
 		() => db.delete(trustedDevices).where(eq(trustedDevices.userId, userId)),
 		() => db.delete(apiKeys).where(eq(apiKeys.userId, userId)),
 		() => db.delete(oidcRefreshTokens).where(eq(oidcRefreshTokens.userId, userId)),
@@ -227,12 +238,17 @@ export async function claimVerifiedMailbox(
 // Markers are never expiry checked. The date still has to fit a 32-bit epoch column.
 const MARKER_EXPIRY = new Date(Date.UTC(2038, 0, 1));
 
-async function hasMarker(db: Database, identifier: string): Promise<boolean> {
+/** Host code can create tokens under any identifier, so a record also needs its purpose and hash prefix. */
+async function markerIds(db: Database, identifier: string, kind: string): Promise<string[]> {
 	const rows = await db
-		.select({ id: oneTimeTokens.id })
+		.select({ id: oneTimeTokens.id, tokenHash: oneTimeTokens.tokenHash })
 		.from(oneTimeTokens)
-		.where(eq(oneTimeTokens.identifier, identifier));
-	return rows.length > 0;
+		.where(and(eq(oneTimeTokens.identifier, identifier), eq(oneTimeTokens.purpose, "custom")));
+	return rows.filter((row) => row.tokenHash.startsWith(`${kind}:`)).map((row) => row.id);
+}
+
+async function hasMarker(db: Database, identifier: string, kind: string): Promise<boolean> {
+	return (await markerIds(db, identifier, kind)).length > 0;
 }
 
 async function writeMarker(db: Database, identifier: string, kind: string): Promise<void> {
@@ -248,15 +264,16 @@ async function writeMarker(db: Database, identifier: string, kind: string): Prom
 	});
 }
 
-async function dropMarker(db: Database, identifier: string): Promise<void> {
-	await db.delete(oneTimeTokens).where(eq(oneTimeTokens.identifier, identifier));
+async function dropMarker(db: Database, identifier: string, kind: string): Promise<void> {
+	const ids = await markerIds(db, identifier, kind);
+	if (ids.length > 0) await db.delete(oneTimeTokens).where(inArray(oneTimeTokens.id, ids));
 }
 
 const addressKey = (userId: string) => `account-readdressed:${userId}`;
 
 /** True for an account that was proven, then moved to an address nobody has shown control of. */
 async function isAddressChanged(db: Database, userId: string): Promise<boolean> {
-	return hasMarker(db, addressKey(userId));
+	return hasMarker(db, addressKey(userId), "readdressed");
 }
 
 async function isEmailPackageContested(db: Database, userId: string): Promise<boolean> {
@@ -279,12 +296,38 @@ async function dropEmailPackageContest(db: Database, userId: string): Promise<vo
 
 const dropContest = dropEmailPackageContest;
 
+/** Core reset and verification tokens went to the current address, or an earlier one of this user. */
+async function dropMailedTokens(db: Database, userId: string): Promise<void> {
+	const [owner] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId));
+	const previous = owner ? normalizeEmail(owner.email) : undefined;
+	await clearIfPresent(async () => {
+		const open = await db
+			.select({
+				id: oneTimeTokens.id,
+				identifier: oneTimeTokens.identifier,
+				metadata: oneTimeTokens.metadata,
+			})
+			.from(oneTimeTokens)
+			.where(
+				and(
+					inArray(oneTimeTokens.purpose, ["password-reset", "email-verify"]),
+					eq(oneTimeTokens.used, false),
+				),
+			);
+		const ids = open
+			.filter((row) => row.identifier === previous || row.metadata?.userId === userId)
+			.map((row) => row.id);
+		if (ids.length > 0) await db.delete(oneTimeTokens).where(inArray(oneTimeTokens.id, ids));
+	});
+}
+
 /**
  * Call before an administrator moves an account to another address. A proven account keeps
  * its credentials when the new address is proven. Mailed links stop working either way.
  */
 export async function holdProofForNewAddress(db: Database, userId: string): Promise<void> {
-	// Links already mailed went to the old address and must not prove the new one.
+	// Links already mailed went to the old address and must not work for the new one.
+	await dropMailedTokens(db, userId);
 	await clearIfPresent(async () => {
 		await db
 			.update(emailAccounts)
@@ -308,7 +351,7 @@ export async function confirmChangedAddress(db: Database, userId: string): Promi
 		.update(users)
 		.set({ emailVerified: 1, updatedAt: new Date() })
 		.where(eq(users.id, userId));
-	await dropMarker(db, addressKey(userId));
+	await dropMarker(db, addressKey(userId), "readdressed");
 }
 
 /** What ending a contested account needs from the instance. */
@@ -325,10 +368,12 @@ export async function settleContestedAccount(
 	db: Database,
 	userId: string,
 	effects: ClaimEffects = {},
+	keep: Pick<KeepOptions, "keepSecondFactors"> = {},
 ): Promise<boolean> {
 	if (!(await isEmailPackageContested(db, userId))) return false;
 	const clear = !(await isAddressChanged(db, userId)) && !(await isMailboxProven(db, userId));
-	if (clear) await clearCredentials(db, userId, effects.revokeSessions, true);
+	if (clear)
+		await clearCredentials(db, userId, effects.revokeSessions, { ...keep, keepPasswordRows: true });
 	// Last, so a failed sweep is retried by the next proof.
 	await dropContest(db, userId);
 	return clear;
@@ -336,7 +381,8 @@ export async function settleContestedAccount(
 
 /**
  * Call when a password is reset through a mailed token. On an address nobody had shown
- * control of, every other credential and session is removed. Returns true then.
+ * control of, other sign-in methods, credentials, trusted devices and sessions are removed.
+ * Authenticator enrolment and backup codes stay. Returns true then.
  * The password row is kept, unusable, so the new password can fill it.
  */
 export async function settleUnprovenAccount(
@@ -345,7 +391,10 @@ export async function settleUnprovenAccount(
 	effects: ClaimEffects = {},
 ): Promise<boolean> {
 	if ((await isAddressChanged(db, userId)) || (await isMailboxProven(db, userId))) return false;
-	await clearCredentials(db, userId, effects.revokeSessions, true);
+	await clearCredentials(db, userId, effects.revokeSessions, {
+		keepPasswordRows: true,
+		keepSecondFactors: true,
+	});
 	await dropContest(db, userId);
 	return true;
 }

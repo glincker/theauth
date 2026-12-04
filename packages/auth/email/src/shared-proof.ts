@@ -12,9 +12,13 @@ export function createSharedProof(db: Database, config: EmailAuthConfig) {
 	const effects = manager ? { revokeSessions: (id: string) => manager.revokeAll(id) } : {};
 
 	/** Clears core credentials of a contested account. True when it did. */
-	async function settle(userId: string, contestedHere: boolean): Promise<boolean> {
+	async function settle(
+		userId: string,
+		contestedHere: boolean,
+		keep: { keepSecondFactors?: boolean } = {},
+	): Promise<boolean> {
 		if (typeof core.settleContestedAccount === "function") {
-			return core.settleContestedAccount(db, userId, effects);
+			return core.settleContestedAccount(db, userId, effects, keep);
 		}
 		if (!contestedHere) return false;
 		throw new Error("TheAuth email: upgrade @glinr/theauth to settle a repeated sign-up.");

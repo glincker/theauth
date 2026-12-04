@@ -3,4 +3,4 @@
 "@glinr/theauth-email": patch
 ---
 
-When email verification is optional, completing a password reset on an address that has never been verified now removes every other sign-in method and credential on the account before the new password is set. Confirming the address through a verification link does not remove them. Agent tokens issued before the reset stay valid until they expire.
+New opt-in: with clearUnverifiedCredentials on, a password reset on a never-verified address removes the account's other sign-in methods, API keys, agents, trusted devices and sessions. Authenticator apps and backup codes are kept. Off by default. Turn it on if users can add sign-in methods before verifying.

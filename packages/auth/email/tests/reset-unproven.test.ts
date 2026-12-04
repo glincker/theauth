@@ -4,7 +4,7 @@ import { oauthAccounts } from "../../../core/src/auth/oauth/schema.js";
 import { createScimModule } from "../../../core/src/auth/scim.js";
 import { createDatabase } from "../../../core/src/db/database.js";
 import { createTables } from "../../../core/src/db/migrations.js";
-import { passkeyCredentials } from "../../../core/src/db/schema.js";
+import { passkeyCredentials, totpRecords, trustedDevices } from "../../../core/src/db/schema.js";
 import { queryRaw } from "../src/db-raw.js";
 import { createEmailAuth } from "../src/email-auth.js";
 import { ErrorCodes } from "../src/errors.js";
@@ -15,7 +15,7 @@ const FIRST = "FirstCaller123";
 const CHOSEN = "OwnerChosen123";
 const BEARER = "test-scim-token-secret";
 
-async function setup() {
+async function setup(option = false) {
 	const verifications: string[] = [];
 	const resets: string[] = [];
 	const db = await createDatabase({ provider: "sqlite", url: ":memory:" });
@@ -30,6 +30,7 @@ async function setup() {
 				resets.push(token);
 			},
 			requireVerification: false,
+			clearUnverifiedCredentials: option,
 		},
 		db,
 	);
@@ -51,6 +52,31 @@ async function setup() {
 		accessToken: "t",
 		createdAt: now,
 		updatedAt: now,
+	});
+	await db.insert(totpRecords).values({
+		userId: user.id,
+		secret: "S",
+		enabled: true,
+		backupCodes: ["code-hash"],
+		createdAt: now,
+		updatedAt: now,
+	});
+	await db.insert(trustedDevices).values({
+		id: "td",
+		userId: user.id,
+		fingerprint: "f",
+		label: "Mac",
+		trustedAt: now,
+		expiresAt: new Date(now.getTime() + 60_000),
+	});
+	const contest = () =>
+		expect(auth.signUp({ email: EMAIL, password: "SecondCaller123" })).rejects.toMatchObject({
+			code: ErrorCodes.DUPLICATE_EMAIL,
+		});
+	const verified = async () => (await auth.getUser(user.id))?.emailVerified;
+	const secondFactor = async () => ({
+		backupCodes: (await db.select().from(totpRecords))[0]?.backupCodes,
+		trusted: (await db.select().from(trustedDevices)).length,
 	});
 	const verify = () => auth.verifyEmail(verifications[0] ?? "");
 	const requestReset = async (email = EMAIL) => {
@@ -76,26 +102,73 @@ async function setup() {
 		);
 		expect(res?.status).toBe(200);
 	};
-	return { auth, verify, requestReset, core, sessionAlive, rename };
+	return {
+		auth,
+		verify,
+		requestReset,
+		core,
+		sessionAlive,
+		rename,
+		contest,
+		verified,
+		secondFactor,
+	};
 }
 
+const SECOND = ["code-hash"];
+const SWEPT = { passkeys: 0, links: 0 };
+const KEPT = { passkeys: 1, links: 1 };
+
 describe("reset through the email package", () => {
-	it("removes core credentials on a never verified address and verifies it", async () => {
-		const t = await setup();
+	it("removes core credentials with clearUnverifiedCredentials and verifies the address", async () => {
+		const t = await setup(true);
 		await t.auth.resetPassword(await t.requestReset(), CHOSEN);
-		expect(await t.core()).toEqual({ passkeys: 0, links: 0 });
+		expect(await t.core()).toEqual(SWEPT);
+		expect(await t.secondFactor()).toEqual({ backupCodes: SECOND, trusted: 0 });
 		expect(t.sessionAlive()).toBe(false);
 		await expect(t.auth.signIn({ email: EMAIL, password: CHOSEN })).resolves.toMatchObject({
 			user: { emailVerified: true },
 		});
 	});
 
-	it("keeps core credentials on a verified address", async () => {
-		const t = await setup();
-		await t.verify();
+	it("removes nothing extra and leaves the flag without clearUnverifiedCredentials", async () => {
+		const t = await setup(false);
 		await t.auth.resetPassword(await t.requestReset(), CHOSEN);
-		expect(await t.core()).toEqual({ passkeys: 1, links: 1 });
+		expect(await t.core()).toEqual(KEPT);
+		expect(await t.secondFactor()).toEqual({ backupCodes: SECOND, trusted: 1 });
+		expect(await t.verified()).toBe(false);
+		await expect(t.auth.signIn({ email: EMAIL, password: CHOSEN })).resolves.toBeDefined();
 	});
+
+	for (const option of [false, true]) {
+		it(`sweeps a contested account, option ${option}`, async () => {
+			const t = await setup(option);
+			await t.contest();
+			await t.auth.resetPassword(await t.requestReset(), CHOSEN);
+			expect(await t.core()).toEqual(SWEPT);
+			expect(await t.secondFactor()).toEqual({ backupCodes: SECOND, trusted: 0 });
+			expect(await t.verified()).toBe(true);
+		});
+
+		it(`keeps core credentials on a verified address, option ${option}`, async () => {
+			const t = await setup(option);
+			await t.verify();
+			await t.auth.resetPassword(await t.requestReset(), CHOSEN);
+			expect(await t.core()).toEqual(KEPT);
+			expect(await t.secondFactor()).toEqual({ backupCodes: SECOND, trusted: 1 });
+		});
+	}
+
+	for (const option of [false, true]) {
+		it(`keeps core credentials on a proven account that moved, option ${option}`, async () => {
+			const t = await setup(option);
+			await t.verify();
+			await t.rename();
+			await t.auth.resetPassword(await t.requestReset(NEXT), CHOSEN);
+			expect(await t.core()).toEqual(KEPT);
+			expect(await t.secondFactor()).toEqual({ backupCodes: SECOND, trusted: 1 });
+		});
+	}
 
 	it("keeps the password and core credentials on a verification link", async () => {
 		const t = await setup();

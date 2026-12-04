@@ -44,6 +44,7 @@ import type { Database } from "../db/database.js";
 import { users } from "../db/schema.js";
 import type { AuthError, Result, TheAuthError } from "../mcp/types.js";
 import type { SessionManager } from "../session/session.js";
+import { confirmChangedAddress } from "./email-claim.js";
 import { normalizeEmail } from "./normalize-email.js";
 import type { OneTimeTokenModule } from "./one-time-token.js";
 import { sessionUserId } from "./request-session.js";
@@ -267,6 +268,7 @@ export function createEmailVerificationModule(
 			.update(users)
 			.set({ emailVerified: 1, updatedAt: new Date() })
 			.where(eq(users.id, resolvedUserId));
+		await confirmChangedAddress(db, resolvedUserId);
 
 		// Revoke any remaining verify tokens for this email
 		await tokenModule.revokeTokens(email, TOKEN_PURPOSE);
