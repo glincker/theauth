@@ -12,6 +12,7 @@ import { MOBILE_EXCHANGE } from "../../src/auth/oauth/mobile.js";
 import { oauthAccounts } from "../../src/auth/oauth/schema.js";
 import { createOidcProviderModule } from "../../src/auth/oidc-provider.js";
 import { createPasskeyModule, PASSKEY_ERROR, PasskeyError } from "../../src/auth/passkey.js";
+import { createPhoneAuthModule } from "../../src/auth/phone.js";
 import { createTotpModule } from "../../src/auth/totp.js";
 import { createTotpAttempts } from "../../src/auth/totp-attempts.js";
 import { claimCount } from "../../src/db/claim.js";
@@ -19,6 +20,7 @@ import type { Database } from "../../src/db/database.js";
 import * as schema from "../../src/db/schema.js";
 import { createSessionManager } from "../../src/session/session.js";
 import { databaseStorage } from "../../src/storage/database.js";
+import { vaultConnections } from "../../src/vault/schema.js";
 import { totpCode } from "../totp-code.js";
 import type { Provider } from "./security-writes-db.js";
 import {
@@ -362,6 +364,89 @@ for (const [provider, url] of SERVERS) {
 				await storage.delete(key);
 				expect(await storage.get(key)).toBeNull();
 				expect((await storage.incr(key, 60)).count).toBe(1);
+			});
+		});
+
+		describe("stored access and phone codes", () => {
+			it("removes stored OAuth tokens and vault grants in the claim", async () => {
+				const user = await addUser(db);
+				const client = uid("client");
+				const now = new Date();
+				await db.insert(schema.oauthClients).values({
+					id: `${client}-id`,
+					clientId: client,
+					redirectUris: ["https://app.example.com/cb"],
+					grantTypes: ["authorization_code"],
+					responseTypes: ["code"],
+					createdAt: now,
+					updatedAt: now,
+				});
+				await db.insert(schema.oauthAccessTokens).values({
+					id: `${user}-token`,
+					accessToken: `${user}-access`,
+					refreshToken: `${user}-refresh`,
+					clientId: client,
+					userId: user,
+					scopes: "mcp",
+					accessTokenExpiresAt: new Date(Date.now() + 60_000),
+					createdAt: now,
+				});
+				await db.insert(vaultConnections).values({
+					id: `${user}-vc`,
+					userId: user,
+					provider: "github",
+					providerAccountId: "acct",
+					accessTokenEnc: "enc",
+					keyId: "k1",
+					scopes: [],
+					createdAt: now,
+					updatedAt: now,
+				});
+
+				await claimVerifiedMailbox(db, user, CLEAR_ON_CLAIM);
+
+				const tokens = await db
+					.select({ id: schema.oauthAccessTokens.id })
+					.from(schema.oauthAccessTokens)
+					.where(eq(schema.oauthAccessTokens.userId, user));
+				expect(tokens).toHaveLength(0);
+				const vault = await db
+					.select({ id: vaultConnections.id })
+					.from(vaultConnections)
+					.where(eq(vaultConnections.userId, user));
+				expect(vault).toHaveLength(0);
+			});
+
+			it("caps parallel phone guesses and redeems a code once", async () => {
+				let code = "";
+				const phone = createPhoneAuthModule(
+					{
+						maxAttempts: 5,
+						attemptLimit: { max: 100, window: 300 },
+						sendSms: async (_number, sent) => {
+							code = sent;
+						},
+					},
+					db,
+					createSessionManager({ secret: SECRET }, db),
+				);
+				await phone.sendCode("+14155550001");
+				const wrong = code === "000000" ? "111111" : "000000";
+				await Promise.all(
+					Array.from({ length: PARALLEL }, () => phone.verifyCode("+14155550001", wrong)),
+				);
+				const spent = await db
+					.select({ attempts: schema.phoneVerifications.attempts })
+					.from(schema.phoneVerifications)
+					.where(eq(schema.phoneVerifications.phoneNumber, "+14155550001"));
+				expect(spent[0]?.attempts).toBe(5);
+				expect(await phone.verifyCode("+14155550001", code)).toBeNull();
+
+				await phone.sendCode("+14155550002");
+				const results = await Promise.all(
+					Array.from({ length: 4 }, () => phone.verifyCode("+14155550002", code)),
+				);
+				expect(results.filter((r) => r !== null)).toHaveLength(1);
 			});
 		});
 

@@ -10,6 +10,7 @@ import type { Database } from "../../src/db/database.js";
 import { createDatabase } from "../../src/db/database.js";
 import { createTables } from "../../src/db/migrations.js";
 import * as schema from "../../src/db/schema.js";
+import { vaultConnections, vaultConsents } from "../../src/vault/schema.js";
 
 export type Provider = "postgres" | "mysql";
 
@@ -49,6 +50,10 @@ const TABLES: SQLiteTable[] = [
 	schema.oauthClients,
 	schema.oauthAuthorizationCodes,
 	oauthAccounts,
+	schema.oauthAccessTokens,
+	schema.phoneVerifications,
+	vaultConnections,
+	vaultConsents,
 ];
 
 function literal(value: unknown): string {
