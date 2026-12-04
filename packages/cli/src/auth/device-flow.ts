@@ -122,7 +122,11 @@ export async function loginWithDeviceFlow(opts: DeviceFlowOptions): Promise<Devi
 		const res = await doFetch(`${base}/auth/device/token`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ device_code: code.device_code, grant_type: DEVICE_GRANT_TYPE }),
+			body: JSON.stringify({
+				device_code: code.device_code,
+				grant_type: DEVICE_GRANT_TYPE,
+				client_id: opts.clientId,
+			}),
 			signal: opts.signal,
 		});
 		const body = (await res.json().catch(() => ({}))) as TokenResponse;

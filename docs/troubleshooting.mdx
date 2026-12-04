@@ -184,7 +184,7 @@ These are returned by the code, not invented for the docs. For the complete list
 
 **Management routes:** `401 UNAUTHORIZED` "Authentication required" from the adapter guard when the caller is not signed in or `authenticate` returned `null`.
 
-**Device flow** (`/auth/device/token`): `authorization_pending` (keep polling), `slow_down` (the interval grew by 5 seconds, use the new one), `access_denied`, `expired_token`. `/auth/device/authorize` answers `401 login_required`, `403 access_denied`, `400 invalid_request`, `429`.
+**Device flow** (`/auth/device/token`): `authorization_pending` (keep polling), `slow_down` (the interval grew by 5 seconds, use the new one), `access_denied`, `expired_token`, `invalid_grant` (the poll's `client_id` differs from the code request's). `/auth/device/authorize` answers `401 login_required`, `403 access_denied`, `400 invalid_request`, `429`.
 
 **MCP and OAuth server:**
 

@@ -254,6 +254,7 @@ export function createDeviceAuthModule(config: DeviceAuthConfig): DeviceAuthModu
 
 	const deviceKey = (hash: string) => `device:${hash}`;
 	const userKey = (hash: string) => `user:${hash}`;
+	const slowKey = (hash: string) => `slow:${hash}`;
 
 	async function emit(event: DeviceAuthEvent): Promise<void> {
 		try {
@@ -282,6 +283,7 @@ export function createDeviceAuthModule(config: DeviceAuthConfig): DeviceAuthModu
 	async function destroy(deviceHash: string, grant: StoredGrant): Promise<void> {
 		await storage.delete(deviceKey(deviceHash));
 		await storage.delete(userKey(grant.userCodeHash));
+		await storage.delete(slowKey(deviceHash));
 	}
 
 	/** Find the pending grant for a user code, enforcing the per-user attempt limit. */
@@ -290,8 +292,11 @@ export function createDeviceAuthModule(config: DeviceAuthConfig): DeviceAuthModu
 		actorId: string,
 	): Promise<{ deviceHash: string; grant: StoredGrant }> {
 		const attemptsKey = `attempts:${actorId}`;
-		const used = Number.parseInt((await storage.get(attemptsKey)) ?? "0", 10);
-		if (used >= attemptLimit) {
+		const hitsKey = `attempt-hits:${actorId}`;
+		// Spent before the lookup, so parallel guesses cannot all see a free budget.
+		const spent = await storage.incr(attemptsKey, attemptWindow);
+		const hits = Number.parseInt((await storage.get(hitsKey)) ?? "0", 10);
+		if (spent.count - hits > attemptLimit) {
 			throw new DeviceAuthError("too_many_attempts", "Too many incorrect codes, try again later");
 		}
 
@@ -299,10 +304,11 @@ export function createDeviceAuthModule(config: DeviceAuthConfig): DeviceAuthModu
 		const deviceHash = await storage.get(userKey(userHash));
 		const grant = deviceHash ? await load(deviceHash) : null;
 		if (!deviceHash || !grant) {
-			// Only misses count: a valid code never burns the budget.
-			await storage.incr(attemptsKey, attemptWindow);
 			throw new DeviceAuthError("invalid_user_code", "User code not found or expired");
 		}
+		// A correct code gets its attempt back, for no longer than the window it was spent in.
+		const left = Math.floor((spent.expiresAt - Date.now()) / 1000);
+		await storage.incr(hitsKey, Math.max(left, 1));
 		return { deviceHash, grant };
 	}
 
@@ -354,6 +360,10 @@ export function createDeviceAuthModule(config: DeviceAuthConfig): DeviceAuthModu
 		if (grant.state !== "pending") {
 			throw new DeviceAuthError("already_handled", `Device code already ${grant.state}`);
 		}
+		// One decision wins when an approval and a denial arrive together.
+		if ((await storage.incr(`decision:${deviceHash}`, codeExpirySeconds)).count > 1) {
+			throw new DeviceAuthError("already_handled", "Device code already handled");
+		}
 		grant.state = next;
 		grant.userId = userId;
 		await save(deviceHash, grant);
@@ -402,13 +412,18 @@ export function createDeviceAuthModule(config: DeviceAuthConfig): DeviceAuthModu
 		const grant = await load(deviceHash);
 		if (!grant) return oauthError("expired_token", "The device code has expired");
 
-		// slow_down: more than one poll inside the interval, tracked in storage.
-		const windowSeconds = Math.max(grant.interval - 1, 1);
+		if (grant.clientId && str(body.client_id) !== grant.clientId) {
+			return oauthError("invalid_grant", "client_id does not match this device code");
+		}
+
+		// slow_down lives beside the grant: a poll that rewrote it could undo a decision.
+		const steps = Number.parseInt((await storage.get(slowKey(deviceHash))) ?? "0", 10);
+		const windowSeconds = Math.max(grant.interval + steps * SLOW_DOWN_STEP_SECONDS - 1, 1);
 		const { count } = await storage.incr(`poll:${deviceHash}`, windowSeconds);
 		if (count > 1) {
-			grant.interval += SLOW_DOWN_STEP_SECONDS;
-			await save(deviceHash, grant);
-			return oauthError("slow_down", "Polling too frequently", 400, { interval: grant.interval });
+			const slowed = await storage.incr(slowKey(deviceHash), codeExpirySeconds);
+			const interval = grant.interval + slowed.count * SLOW_DOWN_STEP_SECONDS;
+			return oauthError("slow_down", "Polling too frequently", 400, { interval });
 		}
 
 		if (grant.state === "pending") {

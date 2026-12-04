@@ -30,7 +30,7 @@ This mounts three endpoints under your TheAuth base path:
 | Endpoint | Caller | Purpose |
 | --- | --- | --- |
 | `POST /auth/device/code` | the CLI | Returns `device_code`, `user_code`, `verification_uri`, `verification_uri_complete`, `expires_in`, `interval`. |
-| `POST /auth/device/token` | the CLI | Poll. Returns `authorization_pending`, `slow_down`, `access_denied`, `expired_token`, or the token. |
+| `POST /auth/device/token` | the CLI | Poll, with the same `client_id` as the code request. Returns `authorization_pending`, `slow_down`, `access_denied`, `expired_token`, or the token. |
 | `POST /auth/device/authorize` | your `/device` page | The signed-in user approves or denies. |
 
 Your `/device` page reads `user_code` from the URL, shows who is asking, and posts to the authorize endpoint with the user's session cookie:
