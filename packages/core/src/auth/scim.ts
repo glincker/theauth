@@ -27,6 +27,7 @@ import { and, eq, like, sql } from "drizzle-orm";
 import { recordAuditEvent } from "../audit/record.js";
 import type { Database } from "../db/database.js";
 import { organizations, orgMembers, sessions, users } from "../db/schema.js";
+import { holdProofForNewAddress } from "./email-claim.js";
 import { normalizeEmail } from "./normalize-email.js";
 import type { FilterAst } from "./scim-filter.js";
 import { evaluateFilter, parseFilter, ScimFilterError } from "./scim-filter.js";
@@ -320,8 +321,15 @@ interface PatchBody {
 // Module factory
 
 /** A new address has not been proven by anyone, so the verified flag does not move with the row. */
-function unverifiedIfMoved(previous: string, next: string): { emailVerified?: number } {
-	return normalizeEmail(previous) === normalizeEmail(next) ? {} : { emailVerified: 0 };
+async function unverifiedIfMoved(
+	db: Database,
+	userId: string,
+	previous: string,
+	next: string,
+): Promise<{ emailVerified?: number }> {
+	if (normalizeEmail(previous) === normalizeEmail(next)) return {};
+	await holdProofForNewAddress(db, userId);
+	return { emailVerified: 0 };
 }
 
 export function createScimModule(config: ScimConfig, db: Database): ScimModule {
@@ -728,7 +736,7 @@ export function createScimModule(config: ScimConfig, db: Database): ScimModule {
 			.update(users)
 			.set({
 				email: primaryEmail,
-				...unverifiedIfMoved(existing.email, primaryEmail),
+				...(await unverifiedIfMoved(db, userId, existing.email, primaryEmail)),
 				name: displayName ?? null,
 				username: userName !== primaryEmail ? userName : existing.username,
 				externalId,
@@ -850,7 +858,7 @@ export function createScimModule(config: ScimConfig, db: Database): ScimModule {
 			.update(users)
 			.set({
 				email,
-				...unverifiedIfMoved(current.email, email),
+				...(await unverifiedIfMoved(db, userId, current.email, email)),
 				name,
 				username,
 				banned,

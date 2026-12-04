@@ -44,6 +44,11 @@ const emailAccounts = sqliteTable("theauth_email_accounts", {
 	updatedAt: integer("updated_at").notNull(),
 });
 
+/** The email package's record of a repeated sign-up. Read here so both stores count. */
+const emailContests = sqliteTable("theauth_email_contests", {
+	userId: text("user_id").notNull(),
+});
+
 export interface ClaimOptions {
 	/**
 	 * When the owner first proves the mailbox of an account that was unverified until
@@ -99,6 +104,7 @@ async function clearCredentials(
 	db: Database,
 	userId: string,
 	revokeSessions?: (userId: string) => Promise<unknown>,
+	keepPasswordRows = false,
 ): Promise<void> {
 	const run = async (steps: (() => Promise<unknown>)[]) => {
 		for (const step of steps) await clearIfPresent(step);
@@ -121,7 +127,13 @@ async function clearCredentials(
 					updatedAt: Date.now(),
 				})
 				.where(emailRow),
-		() => db.delete(usernameAccounts).where(eq(usernameAccounts.userId, userId)),
+		() =>
+			keepPasswordRows
+				? db
+						.update(usernameAccounts)
+						.set({ passwordHash: "cleared", updatedAt: new Date() })
+						.where(eq(usernameAccounts.userId, userId))
+				: db.delete(usernameAccounts).where(eq(usernameAccounts.userId, userId)),
 		() => db.delete(oauthAccounts).where(eq(oauthAccounts.userId, userId)),
 		() => db.delete(passkeyCredentials).where(eq(passkeyCredentials.userId, userId)),
 		() => dropPendingMobileCodes(db, userId),
@@ -181,7 +193,10 @@ export async function isMailboxProven(db: Database, userId: string): Promise<boo
 		.select({ emailVerified: users.emailVerified })
 		.from(users)
 		.where(eq(users.id, userId));
-	return rows[0]?.emailVerified === 1 || (await emailPackageVerified(db, userId));
+	if (rows[0]?.emailVerified === 1) return true;
+	// The email package's flag was earned by the previous address.
+	if (await isAddressChanged(db, userId)) return false;
+	return emailPackageVerified(db, userId);
 }
 
 /** Mark the address verified. On a first proof, also drop credentials made before it. */
@@ -196,6 +211,9 @@ export async function claimVerifiedMailbox(
 	)[0];
 	if (!row || row.emailVerified === 1) return;
 
+	// This account was claimed before its address moved, so nothing on it is cleared.
+	if (await isAddressChanged(db, userId)) return confirmChangedAddress(db, userId);
+
 	if (options.clearUnverifiedCredentials && !(await emailPackageVerified(db, userId))) {
 		await clearCredentials(db, userId, revokeSessions);
 	}
@@ -203,4 +221,115 @@ export async function claimVerifiedMailbox(
 		.update(users)
 		.set({ emailVerified: 1, updatedAt: new Date() })
 		.where(eq(users.id, userId));
+}
+
+// A marker row in the one-time token table. Its `tokenHash` is not a SHA-256, so nothing redeems it.
+// Markers are never expiry checked. The date still has to fit a 32-bit epoch column.
+const MARKER_EXPIRY = new Date(Date.UTC(2038, 0, 1));
+
+async function hasMarker(db: Database, identifier: string): Promise<boolean> {
+	const rows = await db
+		.select({ id: oneTimeTokens.id })
+		.from(oneTimeTokens)
+		.where(eq(oneTimeTokens.identifier, identifier));
+	return rows.length > 0;
+}
+
+async function writeMarker(db: Database, identifier: string, kind: string): Promise<void> {
+	await db.insert(oneTimeTokens).values({
+		id: crypto.randomUUID(),
+		tokenHash: `${kind}:${crypto.randomUUID()}`,
+		purpose: "custom",
+		identifier,
+		metadata: null,
+		used: false,
+		expiresAt: MARKER_EXPIRY,
+		createdAt: new Date(),
+	});
+}
+
+async function dropMarker(db: Database, identifier: string): Promise<void> {
+	await db.delete(oneTimeTokens).where(eq(oneTimeTokens.identifier, identifier));
+}
+
+const addressKey = (userId: string) => `account-readdressed:${userId}`;
+
+/** True for an account that was proven, then moved to an address nobody has shown control of. */
+async function isAddressChanged(db: Database, userId: string): Promise<boolean> {
+	return hasMarker(db, addressKey(userId));
+}
+
+async function isEmailPackageContested(db: Database, userId: string): Promise<boolean> {
+	let contested = false;
+	await clearIfPresent(async () => {
+		const rows = await db
+			.select({ userId: emailContests.userId })
+			.from(emailContests)
+			.where(eq(emailContests.userId, userId));
+		contested = rows.length > 0;
+	});
+	return contested;
+}
+
+async function dropEmailPackageContest(db: Database, userId: string): Promise<void> {
+	await clearIfPresent(async () => {
+		await db.delete(emailContests).where(eq(emailContests.userId, userId));
+	});
+}
+
+const dropContest = dropEmailPackageContest;
+
+/**
+ * Call before an administrator moves an account to another address. A proven account keeps
+ * its credentials when the new address is proven. An unproven one is left as it was.
+ */
+export async function holdProofForNewAddress(db: Database, userId: string): Promise<void> {
+	const held = await isAddressChanged(db, userId);
+	if (!held && !(await isMailboxProven(db, userId))) return;
+	// Links already mailed went to the old address and must not prove the new one.
+	await clearIfPresent(async () => {
+		await db
+			.update(emailAccounts)
+			.set({ verificationToken: null, resetToken: null, updatedAt: Date.now() })
+			.where(eq(emailAccounts.userId, userId));
+	});
+	// A record left from before the account was proven must not apply to it now.
+	await dropContest(db, userId);
+	if (!held) await writeMarker(db, addressKey(userId), "readdressed");
+}
+
+/**
+ * Call when a token mailed to the current address is redeemed. Marks a moved account
+ * verified. Does nothing for any other account.
+ */
+export async function confirmChangedAddress(db: Database, userId: string): Promise<void> {
+	if (!(await isAddressChanged(db, userId))) return;
+	await db
+		.update(users)
+		.set({ emailVerified: 1, updatedAt: new Date() })
+		.where(eq(users.id, userId));
+	await dropMarker(db, addressKey(userId));
+}
+
+/** What ending a contested account needs from the instance. */
+export interface ClaimEffects {
+	revokeSessions?: (userId: string) => Promise<unknown>;
+}
+
+/**
+ * Call when a token mailed to the address is redeemed. For an account that was signed up
+ * for again while unproven, every earlier credential is removed. Returns true then.
+ * The password row is kept, unusable, so a reset can fill it.
+ */
+export async function settleContestedAccount(
+	db: Database,
+	userId: string,
+	effects: ClaimEffects = {},
+): Promise<boolean> {
+	if (!(await isEmailPackageContested(db, userId))) return false;
+	const clear = !(await isAddressChanged(db, userId)) && !(await isMailboxProven(db, userId));
+	if (clear) await clearCredentials(db, userId, effects.revokeSessions, true);
+	// Last, so a failed sweep is retried by the next proof.
+	await dropContest(db, userId);
+	return clear;
 }

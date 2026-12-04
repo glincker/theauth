@@ -2,12 +2,13 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { Database } from "@glinr/theauth";
 import { createAccountLookups, rowToEmailUser } from "./account-rows.js";
 import { createContests } from "./contests.js";
-import { initTables, queryRaw, runRaw } from "./db-raw.js";
+import { assertSyncSqlite, initTables, queryRaw, runRaw } from "./db-raw.js";
 import { EmailAuthError, ErrorCodes } from "./errors.js";
 import { createRequestHandler } from "./http.js";
 import { hashPassword, validatePasswordStrength, verifyPassword } from "./password.js";
 import { createPasswordChangeSessions } from "./password-change-sessions.js";
 import { createSessionRecords } from "./session-records.js";
+import { createSharedProof } from "./shared-proof.js";
 import type {
 	EmailAuthConfig,
 	EmailAuthModule,
@@ -75,12 +76,14 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 	const resetExpiry = config.resetExpiry ?? 3600; // 1h
 	const requireVerification = config.requireVerification ?? true;
 
+	assertSyncSqlite(db);
 	initTables(db);
 	const { findUserByEmail, findUserById } = createAccountLookups(db);
 	const records = createSessionRecords(db, config);
 	const { createSessionRecord } = records;
 	const passwordSessions = createPasswordChangeSessions(config, records);
 	const contests = createContests(db);
+	const shared = createSharedProof(db, config);
 
 	async function signUp(input: SignUpInput): Promise<{ user: EmailUser; token: string }> {
 		if (!isValidEmail(input.email)) {
@@ -225,9 +228,14 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 		}
 
 		const userId = row.user_id as string;
-		const contested = contests.isContested(userId);
+		let contested = contests.isContested(userId);
 		// Neither password can be trusted, so the owner sets one through the reset flow.
 		if (contested) await dropCredentials(userId);
+		// Core credentials go too, and a repeated sign-up recorded only by core counts here.
+		if ((await shared.settle(userId, contested)) && !contested) {
+			contested = true;
+			await dropCredentials(userId);
+		}
 
 		runRaw(
 			db,
@@ -303,6 +311,12 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 		const userId = row.user_id as string;
 		const now = Date.now();
 
+		// Before the write: clearing core credentials also empties this password row.
+		const contestedHere = contests.isContested(userId);
+		// Dead at once, so a failure below cannot leave a contested password usable.
+		if (contestedHere) storeHash(userId, "cleared");
+		const contested = (await shared.settle(userId, contestedHere)) || contestedHere;
+
 		runRaw(
 			db,
 			`UPDATE theauth_email_accounts
@@ -312,7 +326,7 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 		);
 
 		// A reset token proves the mailbox, so it settles a contested account.
-		if (contests.isContested(userId)) {
+		if (contested) {
 			runRaw(
 				db,
 				`UPDATE theauth_email_accounts
@@ -322,6 +336,7 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 			);
 			contests.settle(userId);
 		}
+		await shared.confirmAddress(userId);
 
 		// A completed reset satisfies an admin-forced password change.
 		try {

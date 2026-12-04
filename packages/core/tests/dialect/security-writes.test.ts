@@ -6,7 +6,11 @@
 import { and, eq, sql } from "drizzle-orm";
 import * as jose from "jose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { claimVerifiedMailbox, isMailboxProven } from "../../src/auth/email-claim.js";
+import {
+	claimVerifiedMailbox,
+	holdProofForNewAddress,
+	isMailboxProven,
+} from "../../src/auth/email-claim.js";
 import { createJwtSessionModule } from "../../src/auth/jwt-session.js";
 import { MOBILE_EXCHANGE } from "../../src/auth/oauth/mobile.js";
 import { oauthAccounts } from "../../src/auth/oauth/schema.js";
@@ -532,6 +536,21 @@ for (const [provider, url] of SERVERS) {
 				]);
 				expect((await credentialCounts(db, user)).every((n) => n === 0)).toBe(true);
 				expect(await isMailboxProven(db, user)).toBe(true);
+			});
+
+			it("keeps credentials when a moved account proves its new address", async () => {
+				const user = await addUser(db);
+				await plant(db, user);
+				const flag = (emailVerified: number) =>
+					db.update(schema.users).set({ emailVerified }).where(eq(schema.users.id, user));
+				await flag(1);
+				const before = await credentialCounts(db, user);
+				await holdProofForNewAddress(db, user);
+				await flag(0);
+				expect(await isMailboxProven(db, user)).toBe(false);
+				await claimVerifiedMailbox(db, user, CLEAR_ON_CLAIM);
+				expect(await isMailboxProven(db, user)).toBe(true);
+				expect(await credentialCounts(db, user)).toEqual(before);
 			});
 
 			it("skips tables a deployment never created", async () => {

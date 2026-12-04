@@ -12,11 +12,30 @@ export function execRaw(db: Database, sql: string): void {
 	}
 }
 
+const UNSUPPORTED =
+	"TheAuth email: this package needs a synchronous SQLite driver (sqlite or sqlite-native).";
+
+/** Postgres, MySQL and D1 cannot answer these queries, so they are refused up front. */
+export function assertSyncSqlite(db: Database): void {
+	// biome-ignore lint/suspicious/noExplicitAny: accessing internal drizzle session for raw queries
+	const client = (db as any).session?.client;
+	if (!client?.prepare) throw new Error(UNSUPPORTED);
+	const probe = client.prepare("SELECT 1");
+	if (typeof probe.getAsObject === "function") {
+		probe.free?.();
+		return;
+	}
+	const rows: unknown = probe.all?.();
+	if (Array.isArray(rows)) return;
+	if (rows instanceof Promise) rows.catch(() => {});
+	throw new Error(UNSUPPORTED);
+}
+
 export function queryRaw(db: Database, sql: string, params: unknown[] = []): unknown[] {
 	// biome-ignore lint/suspicious/noExplicitAny: accessing internal drizzle session for raw queries
 	const session = (db as any).session;
 	const client = session?.client;
-	if (!client?.prepare) return [];
+	if (!client?.prepare) throw new Error(UNSUPPORTED);
 
 	const stmt = client.prepare(sql);
 
@@ -38,14 +57,14 @@ export function queryRaw(db: Database, sql: string, params: unknown[] = []): unk
 		return stmt.all(...params) as unknown[];
 	}
 
-	return [];
+	throw new Error(UNSUPPORTED);
 }
 
 export function runRaw(db: Database, sql: string, params: unknown[] = []): void {
 	// biome-ignore lint/suspicious/noExplicitAny: accessing internal drizzle session for raw mutations
 	const session = (db as any).session;
 	const client = session?.client;
-	if (!client?.prepare) return;
+	if (!client?.prepare) throw new Error(UNSUPPORTED);
 
 	const stmt = client.prepare(sql);
 
