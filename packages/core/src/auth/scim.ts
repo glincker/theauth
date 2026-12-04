@@ -27,6 +27,7 @@ import { and, eq, like, sql } from "drizzle-orm";
 import { recordAuditEvent } from "../audit/record.js";
 import type { Database } from "../db/database.js";
 import { organizations, orgMembers, sessions, users } from "../db/schema.js";
+import { normalizeEmail } from "./normalize-email.js";
 import type { FilterAst } from "./scim-filter.js";
 import { evaluateFilter, parseFilter, ScimFilterError } from "./scim-filter.js";
 import { applyPatchOps, ScimPatchError } from "./scim-patch.js";
@@ -317,6 +318,11 @@ interface PatchBody {
 }
 
 // Module factory
+
+/** A new address has not been proven by anyone, so the verified flag does not move with the row. */
+function unverifiedIfMoved(previous: string, next: string): { emailVerified?: number } {
+	return normalizeEmail(previous) === normalizeEmail(next) ? {} : { emailVerified: 0 };
+}
 
 export function createScimModule(config: ScimConfig, db: Database): ScimModule {
 	const {
@@ -722,6 +728,7 @@ export function createScimModule(config: ScimConfig, db: Database): ScimModule {
 			.update(users)
 			.set({
 				email: primaryEmail,
+				...unverifiedIfMoved(existing.email, primaryEmail),
 				name: displayName ?? null,
 				username: userName !== primaryEmail ? userName : existing.username,
 				externalId,
@@ -841,7 +848,16 @@ export function createScimModule(config: ScimConfig, db: Database): ScimModule {
 		const now = new Date();
 		await db
 			.update(users)
-			.set({ email, name, username, banned, externalId, metadata: updatedMeta, updatedAt: now })
+			.set({
+				email,
+				...unverifiedIfMoved(current.email, email),
+				name,
+				username,
+				banned,
+				externalId,
+				metadata: updatedMeta,
+				updatedAt: now,
+			})
 			.where(eq(users.id, userId));
 		// SCIM active=false ends sessions even when autoDeactivateUsers leaves the ban flag off.
 		if (scimActive === false || banned === 1) {
