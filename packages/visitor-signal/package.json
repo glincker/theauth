@@ -1,6 +1,6 @@
 {
   "name": "@glinr/theauth-visitor-signal",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Consent-first browser collector for coarse visitor signals (advisory hint, not an identifier)",
   "type": "module",
   "main": "dist/index.js",

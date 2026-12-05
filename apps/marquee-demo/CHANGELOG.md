@@ -1,5 +1,35 @@
 # marquee-demo
 
+## 0.1.14
+
+### Patch Changes
+
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [d1f20cc]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [f07a6da]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [f07a6da]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [3b1bf09]
+- Updated dependencies [3b1bf09]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [3b1bf09]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+  - @glinr/theauth@2.1.0
+
 ## 0.1.13
 
 ### Patch Changes

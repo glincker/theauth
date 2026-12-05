@@ -1,5 +1,30 @@
 # @glinr/theauth-email
 
+## 5.0.0
+
+### Major Changes
+
+- 0bc0cf5: Security fix, breaking over HTTP: `POST /auth/change-password` on the built-in `handleRequest` now requires a session (Bearer token or session cookie, issued by this module or by `sessionManager`) and changes that user's password. A `userId` in the body is ignored, and without a session the answer is 401. The route, and the same route on the `emailPassword()` plugin, now allow 10 attempts a minute and then answer 429. A password reset now reports the sessions it ends to `onRevoke`. The `changePassword(userId, ...)` function is unchanged.
+
+  This release is a major version so that it sorts above the 1.x maintenance release of this package.
+
+### Minor Changes
+
+- 0bc0cf5: Changing a password now ends all of the user's sessions, including the one that made the change. This covers `changePassword`, `POST /auth/change-password` and the forced change through the sign-in gate.
+
+  - `changePassword` takes `{ request }` as a fourth argument. If that request presented one of the user's sessions, the result carries a replacement in `session` that expires no later than the old one. Otherwise `session` is `null`. Bearer token clients and direct callers must use `result.session.token`. Over HTTP the body includes `session.token` only for `Authorization: Bearer` requests.
+  - A caller who sent the session cookie gets it replaced or cleared, and the new token is left out of the response body.
+  - This release requires `@glinr/theauth` 2.1.0 or later in the 2.x line. Upgrade both packages together.
+  - If revocation fails, the call fails.
+  - `createEmailAuth` accepts `sessionManager` (the plugin fills it in), so core sessions get their revocation fan-out. Without it the user's session rows are still deleted.
+  - Set `revokeSessionsOnPasswordChange: false` in the plugin config to keep existing sessions.
+
+### Patch Changes
+
+- 0bc0cf5: - When someone signs up again for an unverified address with a different password, neither password is trusted any more. Using a verification link then removes the account's earlier credentials and returns `passwordResetRequired: true`. The owner sets a password through the reset flow, which also verifies the address. A normal sign-up and a repeated one with the same password work as before.
+- 0bc0cf5: - Core and the email package now read each other's record of a repeated sign-up. Settling it in the email package also clears the account's core credentials, so upgrade both packages together.
+  - `createEmailAuth` refuses Postgres, MySQL and D1 databases with a clear error. It needs a synchronous SQLite driver.
+
 ## 4.1.1
 
 ### Patch Changes
