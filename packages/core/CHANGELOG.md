@@ -1,5 +1,85 @@
 # theauth
 
+## 2.1.0
+
+### Minor Changes
+
+- 0bc0cf5: Security fixes:
+
+  - Nobody can create, hand out, change or remove an organization role holding permissions they lack, through `org.handleRequest` or the `organization()` plugin. Revoking an invitation needs the same rank.
+  - `POST /auth/verify-email/send` only mails the signed-in account's own address.
+  - Breaking over HTTP: accepting an organization invitation needs a verified address. `allowUnverifiedInvitationAccept: true` restores the old behaviour.
+  - An email verification token only verifies the account while its address is still the account's own.
+  - The mailbox claim leaves accounts the email package already verified untouched, also removes pending mobile sign-in codes and OAuth authorization codes, and sweeps twice so credentials written while it runs do not survive.
+
+- 0bc0cf5: Changing a password through the core `emailPassword` module now ends all of the user's sessions, like the username module. A caller who presented a session gets a replacement in `result.session` and the session cookie. Set `emailPassword.revokeSessionsOnPasswordChange` to `false` to keep existing sessions.
+- 0bc0cf5: Security fix, breaking over HTTP: more built-in handlers now authorize the signed-in user. The module functions are unchanged.
+
+  - `admin.handleRequest`: every route except stop-impersonation needs a signed-in `adminUserIds` member. Impersonation sends no `adminUserId`.
+  - `sso.handleRequest`: without `sso.authorizeConnectionRoutes`, the connection routes now need a signed-in `adminUserIds` member. The `sso.connection_routes_open` doctor finding is removed.
+  - `organization()` plugin: only an owner can grant the `owner` role, or change or remove an owner.
+  - Impersonation sessions are refused by the admin routes, the admin API, SSO connection management (without an authorizer) and device approval.
+  - The event stream refuses every connection when `requireAuth` is on and no `validateToken` is configured.
+
+- 0bc0cf5: - Breaking over HTTP: `POST /auth/org/:orgId/members` no longer adds any existing user. It answers 403 unless the new `org.authorizeMemberAttach` hook returns `true`. Use invitations, or call `addMember` from your own server code, which is unchanged.
+- 3b1bf09: Persistent sessions in the framework and storage adapters. Each framework adapter exports `refreshPageSession` for server rendered page gates, in the framework's own request and cookie types. `refreshFromRequest` now also returns the parsed cookies and the updated `Cookie` header, and `toWebRequest` takes `skipBody`. `multiSession.revokeOtherSessions` also ends remembered devices that have no live session.
+
+  `@glinr/theauth-nextjs-auth` takes a `persistent` option for a theAuth backend: it carries the remember cookie through sign-in, refreshes from the middleware page gate and `createRefreshRouteHandler`, and forwards it on sign-out. Nothing changes without the option.
+
+  The Prisma adapter has `TheAuthSessionFamily` and `TheAuthSessionFamilyToken` models matching migration 0016, with typed methods for them. Copy the models, migrate and regenerate the client to use them. Downgrading: older versions ignore both tables, so they can stay; drop `theauth_session_family_tokens` before `theauth_session_families` if you remove them, which signs remembered devices out.
+
+  SQL Server: `applyMssqlSchema` creates the two tables on its next run. It never alters existing tables, and none are altered here.
+
+- 3b1bf09: Adds opt-in persistent sessions ("keep me signed in") under `auth.session.persistent`. A sign-in that sends `remember: true` (or `rememberMe`) gets a long-lived remember cookie next to the normal session cookie. When the session ends, `POST /auth/session/refresh` trades the remember cookie for a new session and a rotated remember token. Rotations are deterministic, so parallel tabs and several instances get identical cookies; a reused old token ends the whole device sign-in. Devices can be listed, renamed, forgotten and revoked through `GET`, `PATCH` and `DELETE /auth/session-families` and `auth.persistentSessions`. When persistent sessions are on and a request carries a remember cookie, an expired session answers with the code `session_expired` so clients know to refresh once and retry. Migration 0016 creates two new tables and runs only when the feature is enabled. Nothing changes when `auth.session.persistent` is not set.
+
+  The choice also works on sign-in routes that answer with the session token in JSON: `handleRequest` of the username, magic link, email code and phone modules, and the magic link, email code, One Tap and native app exchange routes of the plugins. These set the remember cookie only, so there is no need to call `persistentSessions.remember()` as well. Send POST requests as `application/json`. A POST whose `Origin` or `Referer` is not your `baseUrl`, the request origin or a trusted origin sets no remember cookie. A GET magic link verify takes `remember` from the query only on a request from your own origin. A link opened from an email uses the choice made when the link was requested in the same browser.
+
+  Things to check when you turn it on:
+
+  - Startup fails when `persistent.idleTimeoutMs` is not longer than the session `maxAge`.
+  - `admin.unbanUser` and SCIM reactivation fail, and the user stays disabled, if their remembered devices cannot be ended.
+  - A SCIM `PATCH` with `active: false` that leaves the ban flag off answers with an error if remembered devices cannot be ended, so the identity provider retries. Sessions and MCP access are still revoked on that attempt.
+
+- 0bc0cf5: Changing a password now ends all of the user's sessions, including the one that made the change. This covers username change-password and the forced change through the sign-in gate.
+
+  - A caller who presented a session gets a replacement in `result.session`, and the HTTP handler sets its cookie. It expires no later than the session it replaces. The HTTP body includes `session.token` only for `Authorization: Bearer` requests, and those clients must switch to it. Cookie callers get the token in the cookie only.
+  - Direct callers of `changePassword` must pass `{ request }` and use `result.session`. Without a session on the request `session` is `null`, and the HTTP handler clears the cookie.
+  - Sessions are revoked before and after the new password is stored. If revocation fails, the call throws.
+  - Set `username.revokeSessionsOnPasswordChange` to `false` to keep existing sessions.
+  - `session.create` accepts a `notAfter` option that caps the new session's expiry.
+
+  When `baseUrl` is unset, the `Secure` attribute on cookies from the username, sign-in gate, passkey and OAuth handlers is now decided from the request and `trustedProxy`. It is left off only for plain http on a loopback host, so plain http on a non loopback host without `baseUrl` now gets `Secure` cookies, which browsers will not store. Serve over https, or set an explicit `http://` `baseUrl` to keep cookies without `Secure`.
+
+- 0bc0cf5: - When someone signs up again for an unverified address with a different password, neither password is trusted any more. Using a verification link then removes the account's earlier credentials and returns `passwordResetRequired: true`. The owner sets a password through the reset flow, which also verifies the address. A normal sign-up and a repeated one with the same password work as before.
+- 3b1bf09: SSO connection routes can be gated with `sso.authorizeConnectionRoutes`, or left out entirely by mounting the new `sso.handleLoginRequest`, which serves only the SAML and OIDC login and callback routes.
+- 0bc0cf5: Security fix: authenticator and backup code guesses are now limited per user (default 5 per 300 seconds, `attemptLimit` to change it) on the headless TOTP routes, the `twoFactor()` plugin and the sign-in gate challenge. Over the limit the routes answer 429 `TOTP_RATE_LIMITED` with `Retry-After`. A correct code clears the count. Counts use the `rateLimit` secondary storage; configure a shared one when running several instances.
+
+### Patch Changes
+
+- 0bc0cf5: Security fix: organization roles are no longer used as the default source of API key permissions. Any signed-in user could create an organization, own it, and then mint a key with any permission, including `*`. Set `grantablePermissions` (what each user holds) or `adminOverride`; without them a key made over HTTP can only have an empty permission list. This replaces the organization default described in the 2.0.0 notes.
+- 0bc0cf5: - The approval hash now throws on a string with a lone surrogate, in the action, the resource or the arguments, where it used to replace it with U+FFFD. Such a request cannot be created or matched.
+- d1f20cc: `session.list()` now uses the injected clock, like `validate`, so expiry is consistent when a clock is provided. Adds `tsx` as a dev dependency so the audit chain vector test runs in CI.
+- 0bc0cf5: - The mailbox claim now also deletes the account's stored OAuth access and refresh token rows, publishes the user revocation watermark so issued MCP tokens stop validating, removes token vault connections and consents, and revokes the account's devices, device credentials and enrollment codes. Federation tokens already issued run out on their own.
+- f07a6da: `databaseStorage().incr` now counts every call when several callers open a new window at the same time.
+- 0bc0cf5: - Device authorization: wrong user codes are counted before the lookup, so parallel guesses cannot pass the limit. A fast poll no longer rewrites the grant, and only one of an approval and a denial wins.
+  - Behaviour change: when the code request named a `client_id`, `POST /auth/device/token` now needs the same `client_id` and answers `invalid_grant` otherwise.
+- 0bc0cf5: Security fix: impersonation sessions lasted for the normal session `maxAge` and not for `impersonationTtlSeconds` (default one hour). `admin.impersonate` now creates them with that deadline, capped by `maxAge`, and returns the real `expiresAt`. Impersonation sessions issued before the upgrade are rejected once their recorded deadline has passed.
+- f07a6da: The MySQL output of `theauth db sql` and `migrationSql()` no longer repeats the two delegation chain indexes in migration 0014, so a hand applied script runs to the end. Migration checksums are unchanged.
+- 0bc0cf5: - Phone sign-in: the per code attempt cap is now a single conditional write, a code signs in once, and a number gets 10 wrong guesses per hour across resent codes (`phone.attemptLimit`, `phone.attemptStorage`).
+- 0bc0cf5: - A SCIM replace or patch that moves a user to a different email address now resets `emailVerified`. A change of letter case keeps it.
+- 0bc0cf5: - After SCIM changes the address of a proven account, invitation acceptance waits until the new address is proven, and that proof keeps the account's credentials.
+  - Password reset and verification links mailed to the previous address stop working, from core and from the email package.
+- 0bc0cf5: Security hardening of sessions and credentials:
+
+  - A first mailbox proof (unless `keepUnverifiedCredentials` is set) now also removes the email package password, TOTP records, API keys, OIDC provider codes and refresh tokens, JWT and rotating refresh tokens and trusted devices, and revokes the account's agents. Access tokens already issued by the OIDC or MCP servers still run out on their own.
+  - Revocation fan-out (`onRevoke`) now sees the sessions ended by a mailbox claim.
+  - The replacement session after a password change keeps the old session's metadata, such as `sid`. Change password no longer sets a cookie for `Authorization: Bearer` callers.
+  - A forced password change rewrites every password store that has an account, and stays forced when one of them refuses the new password.
+
+- 0bc0cf5: - Core and the email package now read each other's record of a repeated sign-up. Settling it in the email package also clears the account's core credentials, so upgrade both packages together.
+  - `createEmailAuth` refuses Postgres, MySQL and D1 databases with a clear error. It needs a synchronous SQLite driver.
+- 0bc0cf5: Security fix, breaking over HTTP: starting TOTP enrolment on an account that already has two-factor authentication enabled (`POST /auth/2fa/setup` on `theauth.totp.handleRequest`, and `POST /auth/2fa/enroll` on the `twoFactor()` plugin) now needs a current TOTP code or an unused backup code as `code` in the body, and answers 403 `TOTP_ALREADY_ENABLED` without one. Restarting an enrolment that was never activated needs no code. The `totp.setup(userId)` function is unchanged: server code that calls it must check its own caller.
+
 ## 2.0.0
 
 ### Major Changes

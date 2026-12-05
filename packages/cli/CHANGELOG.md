@@ -1,5 +1,50 @@
 # @glinr/theauth-cli
 
+## 1.4.0
+
+### Minor Changes
+
+- 3b1bf09: `theauth doctor` and `theauth doctor --security` check persistent session lifetimes. `persistent.lifetime_long` fires when `idleTimeoutMs` is over 30 days or `absoluteLifetimeMs` over 90 days. `persistent.idle_missing` fires when `idleTimeoutMs` is not shorter than `absoluteLifetimeMs`. The security linter reports them as `sec.persistent.lifetime_long` and `sec.persistent.idle_missing`. Move the two ceilings with `THEAUTH_DOCTOR_PERSISTENT_MAX_IDLE_MS` and `THEAUTH_DOCTOR_PERSISTENT_MAX_ABSOLUTE_MS`.
+
+### Patch Changes
+
+- 0bc0cf5: - `loginWithDeviceFlow` sends `client_id` with every token poll.
+- 0bc0cf5: - `theauth doctor --security` reports `sec.api_keys.no_scope_resolver` even when the `org` module is set, because organization roles no longer grant API key permissions.
+- 0bc0cf5: Security fix, breaking over HTTP: more built-in handlers now authorize the signed-in user. The module functions are unchanged.
+
+  - `admin.handleRequest`: every route except stop-impersonation needs a signed-in `adminUserIds` member. Impersonation sends no `adminUserId`.
+  - `sso.handleRequest`: without `sso.authorizeConnectionRoutes`, the connection routes now need a signed-in `adminUserIds` member. The `sso.connection_routes_open` doctor finding is removed.
+  - `organization()` plugin: only an owner can grant the `owner` role, or change or remove an owner.
+  - Impersonation sessions are refused by the admin routes, the admin API, SSO connection management (without an authorizer) and device approval.
+  - The event stream refuses every connection when `requireAuth` is on and no `validateToken` is configured.
+
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [d1f20cc]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [f07a6da]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [f07a6da]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [3b1bf09]
+- Updated dependencies [3b1bf09]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [3b1bf09]
+- Updated dependencies [0bc0cf5]
+- Updated dependencies [0bc0cf5]
+  - @glinr/theauth@2.1.0
+  - @glinr/theauth-hono@6.1.0
+
 ## 1.3.0
 
 ### Minor Changes

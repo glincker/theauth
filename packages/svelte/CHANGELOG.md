@@ -1,5 +1,13 @@
 # @glinr/theauth-svelte
 
+## 0.4.1
+
+### Patch Changes
+
+- Updated dependencies [f07a6da]
+- Updated dependencies [3b1bf09]
+  - @glinr/theauth-client@1.3.0
+
 ## 0.4.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "@glinr/theauth-solidstart",
-  "version": "6.0.0",
+  "version": "6.1.0",
   "description": "SolidStart adapter for TheAuth",
   "type": "module",
   "main": "dist/index.js",
