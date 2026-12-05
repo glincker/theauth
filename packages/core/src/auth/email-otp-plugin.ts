@@ -18,7 +18,14 @@ export function emailOtp(config: EmailOtpConfig): TheAuthPlugin {
 				);
 			}
 
-			const module = createEmailOtpModule(config, ctx.db, ctx.sessionManager, ctx.signInGate);
+			const module = createEmailOtpModule(
+				config,
+				ctx.db,
+				ctx.sessionManager,
+				ctx.signInGate,
+				undefined,
+				ctx.revocations,
+			);
 
 			// POST /auth/email-otp/send
 			// Accepts { email: string } and sends an OTP code to that address.

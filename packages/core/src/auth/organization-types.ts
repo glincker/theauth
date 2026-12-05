@@ -1,9 +1,28 @@
 import type { Database } from "../db/database.js";
 import type { HandlerGuardConfig } from "./handler-guard.js";
 
+/** A direct attach asked for over HTTP, after the permission and rank checks passed. */
+export interface MemberAttachRequest {
+	orgId: string;
+	userId: string;
+	role: string;
+	/** The signed-in user who asked. */
+	actorId: string;
+}
+
 export interface OrgConfig extends HandlerGuardConfig {
+	/**
+	 * Approves adding an existing user directly through `POST /auth/org/:orgId/members`. Without it
+	 * the route answers 403 and callers use invitations, which the invited user accepts.
+	 */
+	authorizeMemberAttach?: (input: MemberAttachRequest) => boolean | Promise<boolean>;
 	/** Default roles for new organizations */
 	defaultRoles?: OrgRole[];
+	/**
+	 * Let a signed-in account accept an invitation over HTTP before it has verified its address.
+	 * Default false: anyone can register an address they do not control.
+	 */
+	allowUnverifiedInvitationAccept?: boolean;
 	/** Max members per org (default: 100) */
 	maxMembers?: number;
 	/** Max orgs a user can create (default: 5) */

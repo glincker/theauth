@@ -1,6 +1,9 @@
 /** HTTP route dispatchers for the SSO endpoints. */
 
 import type { TheAuthLogger } from "../observability/types.js";
+import type { SessionManager } from "../session/session.js";
+import type { RequestUserResolver } from "./request-user.js";
+import { authenticationRequired, isImpersonationRequest, requestUserId } from "./request-user.js";
 import type { SsoConfig, SsoModule } from "./sso-types.js";
 import { SSO_ERROR, SsoError } from "./sso-types.js";
 
@@ -11,26 +14,35 @@ function json(data: unknown, status = 200): Response {
 	});
 }
 
+/** Who may manage connections when `authorizeConnectionRoutes` is unset. */
+export interface SsoManagementAccess {
+	sessionManager?: SessionManager | null;
+	resolveUser?: RequestUserResolver;
+	/** Global admins. */
+	isAdmin?: (userId: string) => Promise<boolean>;
+}
+
 export interface SsoRouteOptions {
+	access?: SsoManagementAccess;
 	authorizeConnectionRoutes?: SsoConfig["authorizeConnectionRoutes"];
 	logger?: Pick<TheAuthLogger, "warn">;
 }
 
-/** Returns a check that resolves to a 403 response when the caller may not manage connections. */
+/** Returns a check that resolves to a refusal when the caller may not manage connections. */
 function createConnectionGuard(options: SsoRouteOptions) {
-	const { authorizeConnectionRoutes: authorize, logger } = options;
-	let warnedOpen = false;
+	const { authorizeConnectionRoutes: authorize, logger, access = {} } = options;
+	const forbidden = () =>
+		json({ error: "Forbidden", code: SSO_ERROR.CONNECTION_ROUTE_FORBIDDEN }, 403);
+
+	async function globalAdminOnly(request: Request): Promise<Response | null> {
+		if (await isImpersonationRequest(request, access.sessionManager)) return forbidden();
+		const userId = await requestUserId(request, access.resolveUser);
+		if (!userId) return authenticationRequired();
+		return (await access.isAdmin?.(userId)) === true ? null : forbidden();
+	}
 
 	return async function refusal(request: Request): Promise<Response | null> {
-		if (!authorize) {
-			if (!warnedOpen) {
-				warnedOpen = true;
-				logger?.warn(
-					"SSO connection routes are open to any caller. Set sso.authorizeConnectionRoutes, or mount sso.handleLoginRequest.",
-				);
-			}
-			return null;
-		}
+		if (!authorize) return globalAdminOnly(request);
 		try {
 			// Cloned so an authorizer that reads the body leaves it readable for the route.
 			if ((await authorize(request.clone())) === true) return null;
@@ -39,7 +51,7 @@ function createConnectionGuard(options: SsoRouteOptions) {
 				error: err instanceof Error ? err.message : String(err),
 			});
 		}
-		return json({ error: "Forbidden", code: SSO_ERROR.CONNECTION_ROUTE_FORBIDDEN }, 403);
+		return forbidden();
 	};
 }
 

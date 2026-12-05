@@ -103,7 +103,7 @@ The linter reads the real `createTheAuth` config (`TheAuthConfig`). Settings tha
 
 <a id="sec-api-keys-no-scope-resolver"></a>
 ### sec.api_keys.no_scope_resolver (low)
-`apiKeys` is set without `grantablePermissions` and there is no `org` module. Self service creation then fails closed and can only mint keys with an empty permission list. With the org module present, core defaults the cap to the creator's org roles (see below), so the linter stays quiet. A resolver is a function, so a JSON config can never carry one: lint the `.mjs` config for this rule.
+`apiKeys` is set without `grantablePermissions`. Self service creation then fails closed and can only mint keys with an empty permission list. The `org` module does not change that. A resolver is a function, so a JSON config can never carry one: lint the `.mjs` config for this rule.
 
 <a id="sec-device-path-matching-off"></a>
 ### sec.device.path_matching_off (medium)

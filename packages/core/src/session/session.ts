@@ -92,6 +92,8 @@ export interface CreateSessionOptions {
 	rememberMe?: boolean;
 	/** The methods the user just proved, for example `["password"]` or `["passkey"]`. Recorded with the current time. A refresh keeps the stored events and ignores this. */
 	authMethods?: AuthMethod[];
+	/** The new session expires no later than this. */
+	notAfter?: Date;
 	/** RFC 8176 `amr` values the identity provider reported, recorded on the `federated` event only. Informational, they never raise the session `acr`. */
 	idpAmr?: string[];
 }
@@ -170,6 +172,17 @@ export function createSessionManager(
 				Math.floor(row.createdAt.getTime() / 1000),
 			),
 		};
+	}
+
+	/** Covers rows written before the impersonation deadline was applied to `expiresAt`. */
+	function isExpired(
+		row: { expiresAt: Date; metadata: Record<string, unknown> | null },
+		now: Date,
+	): boolean {
+		if (row.expiresAt <= now) return true;
+		if (row.metadata?.sessionType !== "impersonation") return false;
+		const deadline = row.metadata.impersonationExpiresAt;
+		return typeof deadline === "string" && new Date(deadline) <= now;
 	}
 
 	/** Applies `maxConcurrent` before a new session is inserted, evicting the oldest active sessions. */
@@ -329,6 +342,8 @@ export function createSessionManager(
 			for (const k of internal) if (k in stored) kept[k] = stored[k];
 			stored = { ...hookedMeta, ...kept };
 		}
+		if (options?.notAfter && expiresAt > options.notAfter) expiresAt = options.notAfter;
+
 		await enforceLimit(userId, metadata, options?.replacing);
 
 		await db.insert(sessions).values({
@@ -399,7 +414,7 @@ export function createSessionManager(
 
 		// Belt-and-suspenders: also check DB expiry (token expiry is the same but
 		// allows for clock skew during revokeAll / manual deletion flows).
-		if (row.expiresAt.getTime() <= nowMs) {
+		if (isExpired(row, new Date(nowMs))) {
 			await db.delete(sessions).where(eq(sessions.id, sessionId));
 			return { session: null, reason: "expired" };
 		}
@@ -473,7 +488,7 @@ export function createSessionManager(
 			.where(and(eq(sessions.userId, userId)));
 
 		return rows
-			.filter((row) => row.expiresAt > now)
+			.filter((row) => !isExpired(row, now))
 			.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
 			.map(rowToSession);
 	}

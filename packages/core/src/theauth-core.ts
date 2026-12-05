@@ -122,10 +122,15 @@ export async function createTheAuthWith(config: TheAuthConfig, openDatabase: Dat
 		config,
 	);
 
+	assertSecondaryStorageConfig(config.secondaryStorage);
+	const secondaryStorage = createSecondaryStorageResolver(config.secondaryStorage, db);
+
 	// Always created. Without config, only the forced password change is active.
 	// It reads only tables whose feature is enabled, mirroring createTables feature detection.
 	const signInGate: SignInGate = createSignInGate({
 		db,
+		attemptStorage: secondaryStorage.for("rateLimit"),
+		attemptLimit: config.totp?.attemptLimit,
 		config: config.signInGate,
 		sessionSecret: config.auth?.session?.secret,
 		totpAvailable: !!config.totp || (config.plugins?.some((p) => p.id === "theauth-2fa") ?? false),
@@ -155,7 +160,14 @@ export async function createTheAuthWith(config: TheAuthConfig, openDatabase: Dat
 	const policyModule = createPolicyModule(db);
 	const trustModule = createTrustModule({}, db);
 	const didModule = createDidModule(db, config.did);
-	const humanModules = createHumanAuthModules(config, db, sessionManager, signInGate, revocations);
+	const humanModules = createHumanAuthModules(
+		config,
+		db,
+		sessionManager,
+		signInGate,
+		revocations,
+		secondaryStorage.for("rateLimit"),
+	);
 	const {
 		magicLinkModule,
 		emailOtpModule,
@@ -178,8 +190,6 @@ export async function createTheAuthWith(config: TheAuthConfig, openDatabase: Dat
 
 	const redirectChain: RedirectChainManager = createRedirectChain(config.redirects);
 	// Runs after core modules so plugins can depend on them.
-	assertSecondaryStorageConfig(config.secondaryStorage);
-	const secondaryStorage = createSecondaryStorageResolver(config.secondaryStorage, db);
 	const agentConfirmation = createAgentConfirmationVerifier(
 		config.agents?.confirmation,
 		secondaryStorage.for("nonces"),
@@ -205,6 +215,7 @@ export async function createTheAuthWith(config: TheAuthConfig, openDatabase: Dat
 		passwordReset: passwordResetModule,
 		sessionManager,
 		baseUrl: config.baseUrl,
+		trustedProxy: config.trustedProxy,
 	});
 	// Last, so every sign-in endpoint registered above can be remembered.
 	persistence?.mount(pluginRegistry, endpointCtx, secondaryStorage.for("rateLimit"));

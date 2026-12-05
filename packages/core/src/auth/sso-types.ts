@@ -58,7 +58,7 @@ export interface SsoConfig {
 	onAuditEvent?: (event: SsoAuditEvent) => void;
 	/**
 	 * Gate for the connection create, list and delete routes of `handleRequest`. They answer 403 when it resolves false or throws.
-	 * Unset leaves them open to any caller. It receives a clone of the request, so reading the body is safe.
+	 * Unset, only a signed-in `admin.adminUserIds` member passes. It receives a clone of the request, so reading the body is safe.
 	 */
 	authorizeConnectionRoutes?: (request: Request) => Promise<boolean>;
 }

@@ -85,7 +85,7 @@ const { session, impersonating } = await theauth.admin!.impersonate('admin_abc',
 await theauth.admin!.stopImpersonation(session.token);
 ```
 
-`impersonate` throws if `allowImpersonation` is `false`, if no session manager is configured, or if the first argument is not in `adminUserIds`. The returned `session.expiresAt` and the `impersonationExpiresAt` metadata reflect `impersonationTtlSeconds`, but the session record itself expires after `auth.session.maxAge` (7 days by default). Call `stopImpersonation` when the support session ends.
+`impersonate` throws if `allowImpersonation` is `false`, if no session manager is configured, or if the first argument is not in `adminUserIds`. The session ends after `impersonationTtlSeconds`, or after `auth.session.maxAge` if that is shorter, and the returned `session.expiresAt` says when.
 
 ## Force password reset
 
@@ -122,7 +122,7 @@ With the `admin()` plugin, all endpoints require an authenticated admin:
 
 The plugin has no stop-impersonation endpoint, call `theauth.admin.stopImpersonation` from your own code.
 
-The module's own `theauth.admin.handleRequest` is a different, unauthenticated surface (it serves the same paths but takes `adminUserId` in the body for impersonation and adds `POST /auth/admin/stop-impersonation`). Do not expose it to the internet without your own admin check.
+The module's own `theauth.admin.handleRequest` serves the same paths, plus `POST /auth/admin/impersonate/:userId` and `POST /auth/admin/stop-impersonation`. All but stop-impersonation need a signed-in `adminUserIds` member, and the acting admin is that user. Impersonation sessions are refused.
 
 ## Related
 

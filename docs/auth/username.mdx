@@ -93,6 +93,8 @@ if (res.status === 403) {
 
 Requires the caller to know the current password. The module does not read the session for you, pass the authenticated `userId` from your own session lookup.
 
+A password change ends all of the user's sessions. When calling `changePassword` yourself, pass `{ request }` as the fourth argument: if that request carries one of the user's sessions, `result.session` is its replacement, expiring no later than the old one. Otherwise `result.session` is `null`. The HTTP handler also sets or clears the cookie to match, and puts `session.token` in the response body only when the request used `Authorization: Bearer`. Set `username.revokeSessionsOnPasswordChange: false` to leave sessions in place.
+
 <Warning>
   The HTTP handler takes `userId` from the request body and does not check the caller's session. Do not expose `change-password` or `change-username` to browsers as-is. Resolve the session on your server and call `theauth.username.changePassword(userId, current, newPassword)` and `theauth.username.changeUsername(userId, newUsername)` instead.
 </Warning>

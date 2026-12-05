@@ -72,6 +72,8 @@ For a method other than `password`, the flag only blocks users who actually have
 
 The flag clears on a completed password change or reset. Any password change also revokes every trusted device of that user.
 
+A completed forced change also ends the user's earlier sessions (`username.revokeSessionsOnPasswordChange`, default `true`), and `POST /auth/sign-in/password-change` issues a new one. If sessions cannot be revoked, the change fails. If you register your own password changer, revoke sessions inside it.
+
 ## Where it applies
 
 | Path | Gated | How a challenge comes back |
@@ -173,6 +175,7 @@ Impersonation sessions are neither counted nor limited. The gate's routes answer
 These are the places the gate is not yet as strong as it looks.
 
 - **Counters live in process memory.** Wrong-code attempts and used challenges are tracked per process. Behind several instances, the attempt limit is effectively multiplied by the instance count, and a used challenge can be presented once more to another instance until it expires (default five minutes). A restart resets the counters. The map is cleared when it grows past 10,000 entries.
+- **Authenticator guesses are also counted per user.** Starting a new challenge does not buy new TOTP attempts: see the [guess limit](/auth/two-factor). That count uses the `rateLimit` secondary storage.
 - **Not every sign-in path is gated.** SIWE has no session-issuing path in this library, so the `siwe` method name is reserved and has no call site. Anonymous sessions and admin impersonation are left ungated on purpose, because they do not check a user credential. SSO sign-in is not listed in the table above and is not gated.
 - **Stateless sessions are gated only when you pass `signInGate`.** `createStatelessSessions` and `createJwtSessionModule` do not go through `sessionManager.create`, so `maxConcurrent` and `onRevoke` do not apply to them. The gate uses `sub` as the user id, so it only has an effect when `sub` is a local user id.
 - **Forced password change reaches every gated method** for users who have a password credential, including phone, email OTP, one-tap and device sign-ins, even when `require2faFor` is not set. Social-only accounts that an admin flagged are not locked out.

@@ -12,9 +12,13 @@ async function makeDb(): Promise<Database> {
 	await createTables(db, "sqlite");
 	const now = new Date();
 	for (const id of ["alice", "bob", "carol"]) {
-		await db
-			.insert(users)
-			.values({ id, email: `${id}@example.com`, createdAt: now, updatedAt: now });
+		await db.insert(users).values({
+			id,
+			email: `${id}@example.com`,
+			emailVerified: 1,
+			createdAt: now,
+			updatedAt: now,
+		});
 	}
 	return db;
 }

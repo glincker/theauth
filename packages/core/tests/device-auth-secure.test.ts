@@ -134,9 +134,14 @@ describe("approval endpoint identity", () => {
 });
 
 describe("token endpoint", () => {
-	const poll = (mod: ReturnType<typeof createDeviceAuthModule>, deviceCode: string) =>
+	const poll = (
+		mod: ReturnType<typeof createDeviceAuthModule>,
+		deviceCode: string,
+		clientId?: string,
+	) =>
 		mod.handleRequest(
 			jsonReq("/auth/device/token", {
+				client_id: clientId,
 				device_code: deviceCode,
 				grant_type: "urn:ietf:params:oauth:grant-type:device_code",
 			}),
@@ -183,13 +188,13 @@ describe("token endpoint", () => {
 		const mod = createDeviceAuthModule({ ...BASE, issueToken });
 		const { deviceCode, userCode } = await mod.requestCode({ clientId: "cli" });
 		await mod.authorize(userCode, "u1");
-		const first = (await (await poll(mod, deviceCode))?.json()) as {
+		const first = (await (await poll(mod, deviceCode, "cli"))?.json()) as {
 			access_token: string;
 			token_type: string;
 		};
 		expect(first).toMatchObject({ access_token: "tok-u1", token_type: "Bearer" });
 		vi.advanceTimersByTime(6_000);
-		const second = (await (await poll(mod, deviceCode))?.json()) as { error: string };
+		const second = (await (await poll(mod, deviceCode, "cli"))?.json()) as { error: string };
 		expect(second.error).toBe("expired_token");
 		expect(issueToken).toHaveBeenCalledTimes(1);
 		expect(issueToken).toHaveBeenCalledWith("u1", { clientId: "cli", scope: undefined });
@@ -245,7 +250,7 @@ describe("plugin end to end", () => {
 		expect(ok?.status).toBe(200);
 
 		const tok = (await (await auth.plugins.handleRequest(
-			jsonReq("/auth/device/token", { device_code: code.device_code }),
+			jsonReq("/auth/device/token", { device_code: code.device_code, client_id: "cli" }),
 		))!.json()) as { access_token: string; user_id: string };
 		expect(tok.user_id).toBe("u1");
 		const session = await auth.auth.session!.validate(tok.access_token);

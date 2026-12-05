@@ -34,6 +34,8 @@ import type { DatabaseHookRunner } from "../hooks/database-hooks.js";
 import { createDatabaseHookRunner } from "../hooks/database-hooks.js";
 import { withUserUpdate } from "../hooks/user-update-hooks.js";
 import type { AuthError, Result, TheAuthError } from "../mcp/types.js";
+import type { ClaimEffects } from "./email-claim.js";
+import { confirmChangedAddress, settleContestedAccount } from "./email-claim.js";
 import { normalizeEmail } from "./normalize-email.js";
 import type { OneTimeTokenModule } from "./one-time-token.js";
 import type { ModuleRequestDeps } from "./request-user.js";
@@ -59,8 +61,14 @@ export interface EmailVerificationModule {
 	/** Creates a verification token and sends the email. Returns `{ sent: true }` when dispatched. */
 	sendVerification(userId: string, email: string): Promise<Result<{ sent: boolean }>>;
 
-	/** Validates a verification token and marks the email verified. The token is consumed on success. */
-	verify(token: string): Promise<Result<{ userId: string; email: string }>>;
+	/**
+	 * Validates a verification token and marks the email verified. The token is consumed on success.
+	 *
+	 * Removes no credentials unless the address was signed up for again while unproven.
+	 */
+	verify(
+		token: string,
+	): Promise<Result<{ userId: string; email: string; passwordResetRequired?: boolean }>>;
 
 	/** Checks whether a user's email address has been verified. */
 	isVerified(userId: string): Promise<boolean>;
@@ -89,6 +97,7 @@ export function createEmailVerificationModule(
 	tokenModule: OneTimeTokenModule,
 	deps: ModuleRequestDeps = {},
 	databaseHooks: DatabaseHookRunner = createDatabaseHookRunner(undefined),
+	claimEffects: ClaimEffects = {},
 ): EmailVerificationModule {
 	const tokenTtl = config.tokenTtlSeconds ?? DEFAULT_TOKEN_TTL_SECONDS;
 
@@ -147,7 +156,7 @@ export function createEmailVerificationModule(
 		return { success: true, data: { sent: true } };
 	}
 
-	async function verify(token: string): Promise<Result<{ userId: string; email: string }>> {
+	async function verify(token: string): ReturnType<EmailVerificationModule["verify"]> {
 		if (typeof token !== "string" || token.trim() === "") {
 			return { success: false, error: makeError("INVALID_INPUT", "token must not be empty") };
 		}
@@ -182,16 +191,35 @@ export function createEmailVerificationModule(
 			resolvedUserId = user.id;
 		}
 
+		// A token proves the address it was mailed to, which must still be the account's own.
+		const account = await db
+			.select({ email: users.email })
+			.from(users)
+			.where(eq(users.id, resolvedUserId));
+		if (!account[0] || normalizeEmail(account[0].email) !== normalizeEmail(email)) {
+			return {
+				success: false,
+				error: makeError("INVALID_TOKEN", "Invalid or expired verification token"),
+			};
+		}
+
+		// Before the flag is set: a repeated sign-up means the earlier password is not trusted.
+		const reset = await settleContestedAccount(db, resolvedUserId, claimEffects);
+
 		await withUserUpdate(databaseHooks, db, resolvedUserId, {}, async (hooked) => {
 			await db
 				.update(users)
 				.set({ ...hooked, emailVerified: 1, updatedAt: new Date() })
 				.where(eq(users.id, resolvedUserId));
 		});
+		await confirmChangedAddress(db, resolvedUserId);
 
 		await tokenModule.revokeTokens(email, TOKEN_PURPOSE);
 
-		return { success: true, data: { userId: resolvedUserId, email } };
+		return {
+			success: true,
+			data: { userId: resolvedUserId, email, ...(reset && { passwordResetRequired: true }) },
+		};
 	}
 
 	async function isVerified(userId: string): Promise<boolean> {
@@ -231,6 +259,12 @@ export function createEmailVerificationModule(
 				return jsonResponse({ error: "Missing required field: email" }, 400);
 			}
 
+			// The account's own address only, so a token cannot be mailed to a third party.
+			const owner = await db.select({ email: users.email }).from(users).where(eq(users.id, userId));
+			if (owner[0] && normalizeEmail(owner[0].email) !== normalizeEmail(b.email)) {
+				return jsonResponse({ error: "Email does not match the signed-in user" }, 400);
+			}
+
 			const result = await sendVerification(userId, b.email);
 			if (!result.success) {
 				const status = result.error.code === "USER_NOT_FOUND" ? 404 : 500;
@@ -249,7 +283,7 @@ export function createEmailVerificationModule(
 				return jsonResponse({ error: result.error.message }, 400);
 			}
 
-			return jsonResponse({ userId: result.data.userId, email: result.data.email });
+			return jsonResponse(result.data);
 		}
 
 		return null;

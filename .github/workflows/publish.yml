@@ -30,6 +30,8 @@ jobs:
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The npm trusted publishers are bound to this environment, which only main and release/* may use.
+    environment: npm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -64,7 +66,14 @@ jobs:
       # by hand: a rejected first publish would fail the whole run.
       - name: Detect changed packages
         id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
         run: |
+          # On main, pending changesets mean the versions are not final: the version PR publishes them.
+          if [ "$EVENT_NAME" = "workflow_run" ] && ls .changeset/*.md 2>/dev/null | grep -qv README.md; then
+            echo "Pending changesets, nothing to publish until the version PR is merged."
+            exit 0
+          fi
           PACKAGES=$(node scripts/publishable-packages.mjs | tr '\n' ' ')
           echo "Checking $(echo $PACKAGES | wc -w | tr -d ' ') public packages"
 
@@ -80,6 +89,11 @@ jobs:
             name=$(node -p "require('./$dir/package.json').name")
             local_version=$(node -p "require('./$dir/package.json').version")
             published=$(npm view "$name" version 2>/dev/null || echo "")
+            # A package npm has never seen cannot be created over OIDC and would fail the whole run.
+            if [ -z "$published" ]; then
+              echo "::warning::$name is not on npm yet, publish it once by hand" >&2
+              return 0
+            fi
             if [ "$local_version" != "$published" ]; then
               echo "$dir|$name|$local_version|${published:-none}"
             fi

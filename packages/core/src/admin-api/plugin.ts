@@ -8,6 +8,7 @@ import { parseInputSources } from "../audit/provenance-wire.js";
 import { recordAuditEvent } from "../audit/record.js";
 import { createAdminModule } from "../auth/admin.js";
 import { createRateLimiter } from "../auth/rate-limiter.js";
+import { isImpersonationRequest } from "../auth/request-user.js";
 import type { ResolvedUser } from "../auth/types.js";
 import { sha256 } from "../crypto/web-crypto.js";
 import { delegationChains, sessions } from "../db/schema.js";
@@ -102,6 +103,9 @@ export function adminApi(config: AdminApiConfig): TheAuthPlugin {
 					const auth = request.headers.get("authorization");
 					if (!auth || !/^Bearer\s+\S+/i.test(auth)) {
 						return fail(401, "UNAUTHENTICATED", "Bearer authentication required");
+					}
+					if (await isImpersonationRequest(request, ctx.sessionManager)) {
+						return fail(403, "FORBIDDEN", "Admin access required");
 					}
 					const user = await endpointCtx.getUser(request);
 					if (!user) return fail(401, "UNAUTHENTICATED", "Authentication required");

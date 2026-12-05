@@ -7,10 +7,24 @@ import { eq } from "drizzle-orm";
 import { hmacSha1Raw, randomBytes, sha256 } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
 import { totpRecords } from "../db/schema.js";
+import { memoryStorage } from "../storage/memory.js";
+import type { SecondaryStorage } from "../storage/types.js";
 import type { ModuleRequestDeps } from "./request-user.js";
 import { authenticationRequired, requestUserId } from "./request-user.js";
+import type { TotpAttemptLimit, TotpAttempts } from "./totp-attempts.js";
+import { createTotpAttempts, tooManyTotpAttempts } from "./totp-attempts.js";
 
 export interface TotpConfig {
+	/**
+	 * Wrong codes a user may send over HTTP or the sign-in gate before a 429 (default: 5 per 300
+	 * seconds). Calling `verify()` from your own code is not limited.
+	 */
+	attemptLimit?: TotpAttemptLimit;
+	/**
+	 * Where those counts live. `createTheAuth` passes its `rateLimit` secondary storage; on its own
+	 * the module counts in process memory.
+	 */
+	attemptStorage?: SecondaryStorage;
 	/** App name shown in authenticator apps (default: "TheAuth") */
 	appName?: string;
 	/** TOTP period in seconds (default: 30) */
@@ -198,6 +212,36 @@ async function parseBody(request: Request): Promise<Record<string, unknown>> {
 	}
 }
 
+/** Answer when HTTP enrolment would replace an enabled second factor without proof. */
+export const TOTP_ALREADY_ENABLED = {
+	error: "Two-factor authentication is already enabled. Send a current code to replace it.",
+	code: "TOTP_ALREADY_ENABLED",
+} as const;
+
+/**
+ * Enrolment for HTTP callers. A session alone may not replace an enabled second factor, so that
+ * needs a current TOTP or unused backup code. Returns the response to send.
+ */
+export async function enrolWithProof(
+	totp: Pick<TotpModule, "isEnabled" | "verify" | "setup">,
+	attempts: TotpAttempts,
+	userId: string,
+	code: unknown,
+): Promise<Response> {
+	if (await totp.isEnabled(userId)) {
+		const refused = (): Response => jsonResponse(TOTP_ALREADY_ENABLED, 403);
+		if (typeof code !== "string" || !code) return refused();
+		const proof = await attempts.guard(
+			userId,
+			() => totp.verify(userId, code),
+			(r) => r.valid,
+		);
+		if (proof.limited) return tooManyTotpAttempts(proof.retryAfter);
+		if (!proof.result.valid) return refused();
+	}
+	return jsonResponse(await totp.setup(userId));
+}
+
 export function createTotpModule(
 	config: TotpConfig,
 	db: Database,
@@ -207,6 +251,21 @@ export function createTotpModule(
 	const period = config.period ?? 30;
 	const backupCodeCount = config.backupCodeCount ?? 10;
 	const window = config.window ?? 1;
+	const attempts = createTotpAttempts(
+		config.attemptStorage ?? memoryStorage(),
+		config.attemptLimit,
+	);
+
+	/** Answer one HTTP code check, or 429 once the user's guesses are spent. */
+	async function limited<T>(
+		userId: string,
+		check: () => Promise<T>,
+		passed: (result: T) => boolean,
+		respond: (result: T) => Response | Promise<Response>,
+	): Promise<Response> {
+		const outcome = await attempts.guard(userId, check, passed);
+		return outcome.limited ? tooManyTotpAttempts(outcome.retryAfter) : respond(outcome.result);
+	}
 
 	async function setup(userId: string): Promise<TotpSetup> {
 		const secretStr = generateSecret();
@@ -362,9 +421,10 @@ export function createTotpModule(
 			const userId = await requestUserId(request, deps.resolveUser);
 			if (!userId) return authenticationRequired();
 
+			const body = await parseBody(request);
+
 			try {
-				const result = await setup(userId);
-				return jsonResponse(result);
+				return await enrolWithProof({ isEnabled, verify, setup }, attempts, userId, body.code);
 			} catch (err) {
 				return jsonResponse({ error: err instanceof Error ? err.message : "Setup failed" }, 500);
 			}
@@ -377,8 +437,13 @@ export function createTotpModule(
 			const code = typeof body.code === "string" ? body.code : null;
 			if (!code) return jsonResponse({ error: "code required" }, 400);
 
-			const result = await enable(userId, code);
-			return jsonResponse(result);
+			// Also a code oracle on an enabled record, so it spends from the same budget.
+			return limited(
+				userId,
+				() => enable(userId, code),
+				(r) => r.enabled,
+				jsonResponse,
+			);
 		}
 
 		if (path === "/auth/2fa/verify") {
@@ -388,12 +453,18 @@ export function createTotpModule(
 			const code = typeof body.code === "string" ? body.code : null;
 			if (!code) return jsonResponse({ error: "code required" }, 400);
 
-			const result = await verify(userId, code);
-			// A code proven on a signed-in session is a step up (RFC 9470). Backup codes rate as `otp`.
-			if (result.valid) {
-				await deps.recordStepUp?.(request, result.usedBackupCode ? "otp" : "totp", userId);
-			}
-			return jsonResponse(result);
+			return limited(
+				userId,
+				() => verify(userId, code),
+				(r) => r.valid,
+				async (result) => {
+					// A code proven on a signed-in session is a step up (RFC 9470). Backup codes rate as `otp`.
+					if (result.valid) {
+						await deps.recordStepUp?.(request, result.usedBackupCode ? "otp" : "totp", userId);
+					}
+					return jsonResponse(result);
+				},
+			);
 		}
 
 		if (path === "/auth/2fa/disable") {
@@ -403,8 +474,12 @@ export function createTotpModule(
 			const code = typeof body.code === "string" ? body.code : null;
 			if (!code) return jsonResponse({ error: "code required" }, 400);
 
-			const result = await disable(userId, code);
-			return jsonResponse(result);
+			return limited(
+				userId,
+				() => disable(userId, code),
+				(r) => r.disabled,
+				jsonResponse,
+			);
 		}
 
 		if (path === "/auth/2fa/backup-codes") {
@@ -415,8 +490,13 @@ export function createTotpModule(
 			if (!code) return jsonResponse({ error: "code required" }, 400);
 
 			try {
-				const result = await regenerateBackupCodes(userId, code);
-				return jsonResponse(result);
+				// Throws on a wrong code, which leaves the guess spent.
+				return await limited(
+					userId,
+					() => regenerateBackupCodes(userId, code),
+					() => true,
+					jsonResponse,
+				);
 			} catch (err) {
 				return jsonResponse(
 					{ error: err instanceof Error ? err.message : "Failed to regenerate codes" },

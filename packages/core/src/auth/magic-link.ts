@@ -28,6 +28,7 @@ import { magicLinks, users } from "../db/schema.js";
 import { singleUseFor } from "../db/store/for-database.js";
 import type { DatabaseHookRunner } from "../hooks/database-hooks.js";
 import { createDatabaseHookRunner } from "../hooks/database-hooks.js";
+import type { RevocationBus } from "../mcp/revocation-bus.js";
 import { parseRememberMe } from "../plugin/helpers.js";
 import type { SessionManager } from "../session/session.js";
 import type { ClaimOptions } from "./email-claim.js";
@@ -79,6 +80,7 @@ export function createMagicLinkModule(
 	sessionManager: SessionManager,
 	signInGate?: SignInGate,
 	databaseHooks: DatabaseHookRunner = createDatabaseHookRunner(undefined),
+	revocations?: RevocationBus,
 ): MagicLinkModule {
 	const gate = signInGate ?? createSignInGate({ db });
 	const tokenExpiry = config.tokenExpiry ?? DEFAULT_EXPIRY_SECONDS;
@@ -171,7 +173,13 @@ export function createMagicLinkModule(
 		if (!(await singleUseFor(db).magicLinks.markUsed(token, now))) return null;
 
 		const user = await findOrCreateUser(link.email);
-		await claimVerifiedMailbox(db, user.id, config, (id) => sessionManager.revokeAll(id));
+		await claimVerifiedMailbox(
+			db,
+			user.id,
+			config,
+			(id) => sessionManager.revokeAll(id),
+			revocations,
+		);
 		const decision = await gate.evaluate({
 			userId: user.id,
 			method: "magic_link",

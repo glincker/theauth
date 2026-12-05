@@ -2,6 +2,8 @@ import type { PluginContext, TheAuthPlugin } from "@glinr/theauth";
 import { createRateLimiter, withRateLimit } from "@glinr/theauth/auth";
 import { createEmailAuth } from "./email-auth.js";
 import { EmailAuthError, ErrorCodes, gateErrorResponse } from "./errors.js";
+import { CHANGE_PASSWORD_LIMIT } from "./http.js";
+import { passwordChangeResponse } from "./password-change-sessions.js";
 import type { EmailAuthConfig, EmailSignInGate } from "./types.js";
 
 function jsonOk(data: unknown, status = 200): Response {
@@ -63,10 +65,12 @@ export function emailPassword(config: EmailAuthConfig): TheAuthPlugin {
 			const sessionCfg = ctx.config.auth?.session as
 				| { maxConcurrent?: number; onLimit?: "evict-oldest" | "reject" }
 				| undefined;
+			const sessionManager = config.sessionManager ?? ctx.sessionManager ?? undefined;
 			const emailAuth = createEmailAuth(
 				{
 					...config,
 					signInGate: config.signInGate ?? coreGate,
+					sessionManager,
 					sessionLimit: config.sessionLimit ?? {
 						...(sessionCfg?.maxConcurrent !== undefined && {
 							maxConcurrent: sessionCfg.maxConcurrent,
@@ -80,6 +84,7 @@ export function emailPassword(config: EmailAuthConfig): TheAuthPlugin {
 			const signUpLimiter = createRateLimiter({ max: 5, window: 60 });
 			const signInLimiter = createRateLimiter({ max: 10, window: 60 });
 			const resetLimiter = createRateLimiter({ max: 3, window: 60 });
+			const changeLimiter = createRateLimiter(CHANGE_PASSWORD_LIMIT);
 
 			ctx.addEndpoint({
 				method: "POST",
@@ -189,8 +194,9 @@ export function emailPassword(config: EmailAuthConfig): TheAuthPlugin {
 				metadata: {
 					description: "Change password for the authenticated user",
 					requireAuth: true,
+					rateLimit: { window: CHANGE_PASSWORD_LIMIT.window, max: CHANGE_PASSWORD_LIMIT.max },
 				},
-				async handler(request, endpointCtx) {
+				handler: withRateLimit(async (request, endpointCtx) => {
 					try {
 						const user = await endpointCtx.getUser(request);
 						if (!user) {
@@ -202,12 +208,16 @@ export function emailPassword(config: EmailAuthConfig): TheAuthPlugin {
 							user.id,
 							String(body.currentPassword ?? ""),
 							String(body.newPassword ?? ""),
+							{ request },
 						);
-						return jsonOk(result);
+						return passwordChangeResponse(result, request, {
+							cookieName: sessionManager?.cookieName,
+							baseUrl: ctx.config.baseUrl,
+						});
 					} catch (err) {
 						return errorToResponse(err);
 					}
-				},
+				}, changeLimiter),
 			});
 
 			return undefined;

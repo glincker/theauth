@@ -10,6 +10,7 @@ import {
 } from "../../plugin/helpers.js";
 import type { PluginInitResult, TheAuthPlugin } from "../../plugin/types.js";
 import { createBaseUrlResolver } from "../../session/base-url.js";
+import { secureCookieFor } from "../../session/cookie.js";
 import { normalizeEmail } from "../normalize-email.js";
 import { createOneTimeTokenModule } from "../one-time-token.js";
 import { withRateLimit } from "../rate-limit-middleware.js";
@@ -102,6 +103,9 @@ export function oauth(config: OAuthPluginConfig): TheAuthPlugin {
 				? createMobileOAuth(config.mobile, createOneTimeTokenModule({}, ctx.db))
 				: null;
 
+			const secureFor = (request: Request): boolean =>
+				secureCookieFor(ctx.config.baseUrl, request, ctx.config.trustedProxy);
+
 			function getRedirectUri(provider: string, request: Request): string {
 				let base = baseUrl;
 				if (baseUrls) {
@@ -143,7 +147,7 @@ export function oauth(config: OAuthPluginConfig): TheAuthPlugin {
 						const { url: authUrl } = await module.getAuthorizationUrl(provider, redirectUri);
 						if (mobile && mobileFlow) {
 							const pending = await mobile.begin(mobileFlow);
-							const secure = baseUrl.startsWith("https://");
+							const secure = secureFor(request);
 							return new Response(null, {
 								status: 302,
 								headers: {
@@ -162,7 +166,7 @@ export function oauth(config: OAuthPluginConfig): TheAuthPlugin {
 										rememberMe ? "1" : "0",
 										600,
 										"/",
-										baseUrl.startsWith("https://"),
+										secureFor(request),
 									),
 						);
 					} catch (err) {
@@ -299,7 +303,7 @@ export function oauth(config: OAuthPluginConfig): TheAuthPlugin {
 								idpAmr: idpAmrFromTokens(result.tokens),
 								...(rememberMe !== undefined && { rememberMe }),
 							});
-							const isSecure = baseUrl.startsWith("https://");
+							const isSecure = secureFor(request);
 							const cookie = buildSessionSetCookie(
 								sessionManager.cookieName ?? "theauth_session",
 								token,

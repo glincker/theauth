@@ -25,9 +25,13 @@ beforeEach(async () => {
 	await createTables(db, "sqlite");
 	const now = new Date();
 	for (const id of ["owner", "admin", "member", "mallory", "invitee"]) {
-		await db
-			.insert(users)
-			.values({ id, email: `${id}@example.com`, createdAt: now, updatedAt: now });
+		await db.insert(users).values({
+			id,
+			email: `${id}@example.com`,
+			emailVerified: id === "invitee" ? 1 : 0,
+			createdAt: now,
+			updatedAt: now,
+		});
 	}
 });
 
@@ -36,7 +40,8 @@ async function seedOrg() {
 	const org = await core.create({ name: "Acme", slug: "acme", ownerId: "owner" });
 	await core.addMember(org.id, "admin", "admin");
 	await core.addMember(org.id, "member", "member");
-	const as_ = (id: string) => createOrgModule({}, db, { resolveUser: as(id) });
+	const as_ = (id: string) =>
+		createOrgModule({ authorizeMemberAttach: () => true }, db, { resolveUser: as(id) });
 	return { core, org, as: as_ };
 }
 

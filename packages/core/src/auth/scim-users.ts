@@ -1,8 +1,11 @@
 import { eq, or } from "drizzle-orm";
+import type { Database } from "../db/database.js";
 import { sessions, users } from "../db/schema.js";
 import { createDatabaseHookRunner } from "../hooks/database-hooks.js";
 import { withUserUpdate } from "../hooks/user-update-hooks.js";
 import { endRememberedDevices, tryEndRememberedDevices } from "../session/persistent/cascade.js";
+import { holdProofForNewAddress } from "./email-claim.js";
+import { normalizeEmail } from "./normalize-email.js";
 import {
 	generateId,
 	getBaseUrl,
@@ -16,6 +19,18 @@ import { applyPatchOps, ScimPatchError } from "./scim-patch.js";
 import type { PatchBody, ScimHandlerContext, ScimUser, UserRow } from "./scim-types.js";
 import { createScimListHandler } from "./scim-users-list.js";
 import { revokeUserMcpAccess } from "./user-revocation.js";
+
+/** A new address has not been proven by anyone, so the verified flag does not move with the row. */
+async function unverifiedIfMoved(
+	db: Database,
+	userId: string,
+	previous: string,
+	next: string,
+): Promise<{ emailVerified?: number }> {
+	if (normalizeEmail(previous) === normalizeEmail(next)) return {};
+	await holdProofForNewAddress(db, userId);
+	return { emailVerified: 0 };
+}
 
 export function createScimUserHandlers(ctx: ScimHandlerContext) {
 	const { db, writeScimAudit, config, revocations } = ctx;
@@ -227,6 +242,7 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 						banned: active ? 0 : 1,
 						updatedAt: now,
 						...hooked,
+						...(await unverifiedIfMoved(db, userId, existing.email, hooked.email ?? primaryEmail)),
 					})
 					.where(eq(users.id, userId));
 			},
@@ -355,7 +371,14 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 			async (hooked) => {
 				await db
 					.update(users)
-					.set({ username, banned, externalId, updatedAt: now, ...hooked })
+					.set({
+						username,
+						banned,
+						externalId,
+						updatedAt: now,
+						...hooked,
+						...(await unverifiedIfMoved(db, userId, current.email, hooked.email ?? email)),
+					})
 					.where(eq(users.id, userId));
 			},
 		);

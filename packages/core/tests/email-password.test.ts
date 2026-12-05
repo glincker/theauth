@@ -149,7 +149,7 @@ describe("email and password flow", () => {
 		});
 		expect(sign.status).toBe(401);
 
-		// An unverified password account gets a new message, and its password stays.
+		// A second sign-up with another password: neither password survives verification.
 		await call("POST", "/auth/email/sign-up", { email: "new@example.com", password: PASSWORD });
 		const again = await call("POST", "/auth/email/sign-up", {
 			email: "new@example.com",
@@ -167,7 +167,7 @@ describe("email and password flow", () => {
 			email: "new@example.com",
 			password: PASSWORD,
 		});
-		expect(owner.status).toBe(200);
+		expect(owner.status).toBe(401);
 	});
 
 	it("resends verification without revealing whether the address exists", async () => {
