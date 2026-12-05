@@ -45,6 +45,8 @@ jobs:
           title: "chore: version packages"
         env:
           GITHUB_TOKEN: ${{ secrets.GLINR_BOT_TOKEN || github.token }}
+          # The install step adds the local git hooks, whose pre-push tests would run on the version branch push.
+          SKIP_SIMPLE_GIT_HOOKS: "1"
 
       # Required checks still gate the merge. Needs the bot token: a merge by the default token starts no workflows.
       - name: Auto-merge the version PR
