@@ -1,4 +1,5 @@
 import { forbidden, resolveHandlerActor } from "./handler-guard.js";
+import { mayGrantRole, mayManageMember } from "./organization-grant.js";
 import { errorResponse, jsonResponse } from "./organization-helpers.js";
 import type { OrgConfig, OrgModule, OrgRole } from "./organization-types.js";
 import type { ModuleRequestDeps } from "./request-user.js";
@@ -8,11 +9,16 @@ export interface OrgHandlerGuard {
 	deps: ModuleRequestDeps;
 	config: OrgConfig;
 	/** Org and invited email of an invitation: revocation is limited to that org's admins, acceptance to that email. */
-	invitationOf: (invitationId: string) => Promise<{ orgId: string; email: string } | null>;
+	invitationOf: (
+		invitationId: string,
+	) => Promise<{ orgId: string; email: string; role: string } | null>;
+	/** Whether the user has proven control of their address. */
+	mailboxProven: (userId: string) => Promise<boolean>;
 	/** Email of a user, to match an invitation on accept. */
 	userEmail: (userId: string) => Promise<string | null>;
 }
 
+const ATTACH_REFUSED = "Adding an existing user needs their consent: send an invitation instead";
 const OWNER = "owner";
 const ADMIN_ROLES = new Set([OWNER, "admin"]);
 
@@ -67,14 +73,51 @@ export function createOrgHandlers(
 		return (await getMember(orgId, actor))?.role === OWNER;
 	}
 
-	/** Role the request body asks for, read from a clone so the route can still parse the body. */
-	async function requestedRole(request: Request): Promise<string | undefined> {
+	/** What the request body asks for, read from a clone so the route can still parse it. */
+	async function requestedBody(
+		request: Request,
+	): Promise<{ role?: string; name?: string; permissions?: string[] }> {
 		try {
-			const body = (await request.clone().json()) as { role?: unknown };
-			return typeof body.role === "string" ? body.role : undefined;
+			const body = (await request.clone().json()) as Record<string, unknown> | null;
+			return {
+				...(typeof body?.role === "string" && { role: body.role }),
+				...(typeof body?.name === "string" && { name: body.name }),
+				...(Array.isArray(body?.permissions) && { permissions: body.permissions as string[] }),
+			};
 		} catch {
-			return undefined;
+			return {};
 		}
+	}
+
+	async function requestedRole(request: Request): Promise<string | undefined> {
+		return (await requestedBody(request)).role;
+	}
+
+	/** Nobody hands out, defines or takes away more than they hold. Null when allowed. */
+	async function denyOutranking(
+		request: Request,
+		method: string,
+		subPath: string,
+		orgId: string,
+		actor: string | null,
+	): Promise<Response | null> {
+		if (actor === null) return null;
+		const ranks = { getMember, getRoles, hasPermission };
+		const target = subPath.match(/^\/members\/([^/]+)$/)?.[1];
+		const body = method === "POST" || method === "PATCH" ? await requestedBody(request) : {};
+		let allowed = true;
+		if (method === "POST" && subPath === "/roles" && body.name !== undefined) {
+			allowed = await mayGrantRole(ranks, orgId, actor, body.name, body.permissions ?? []);
+		} else if (method === "POST" && (subPath === "/members" || subPath === "/invite")) {
+			allowed = body.role === undefined || (await mayGrantRole(ranks, orgId, actor, body.role));
+		} else if (method === "PATCH" && target) {
+			allowed =
+				(await mayManageMember(ranks, orgId, actor, target)) &&
+				(body.role === undefined || (await mayGrantRole(ranks, orgId, actor, body.role)));
+		} else if (method === "DELETE" && target && target !== actor) {
+			allowed = await mayManageMember(ranks, orgId, actor, target);
+		}
+		return allowed ? null : forbidden();
 	}
 
 	/** Owner-only operations inside an org, checked after membership. Null when allowed. */
@@ -151,7 +194,8 @@ export function createOrgHandlers(
 		const selfRemoval = method === "DELETE" && subPath === `/members/${actor}`;
 		const denied =
 			(await denyUnlessMember(orgId, actor, !isRead && !selfRemoval)) ??
-			(await denyOwnerLevel(request, method, subPath, orgId, actor));
+			(await denyOwnerLevel(request, method, subPath, orgId, actor)) ??
+			(await denyOutranking(request, method, subPath, orgId, actor));
 		if (denied) return denied;
 
 		if (method === "GET" && subPath === "") {
@@ -185,6 +229,13 @@ export function createOrgHandlers(
 		if (method === "POST" && subPath === "/members") {
 			try {
 				const body = (await request.json()) as { userId: string; role: string };
+				// A null actor is trusted server use, which has done its own authorization.
+				if (actor !== null) {
+					const attach = { orgId, userId: body.userId, role: body.role, actorId: actor };
+					if ((await guard.config.authorizeMemberAttach?.(attach)) !== true) {
+						return errorResponse(ATTACH_REFUSED, 403);
+					}
+				}
 				const member = await addMember(orgId, body.userId, body.role);
 				return jsonResponse(member, 201);
 			} catch (err) {
@@ -290,6 +341,12 @@ export function createOrgHandlers(
 				if (actor !== null && body.userId !== undefined && body.userId !== actor)
 					return forbidden();
 				if (actor !== null && !(await invitedActor(invitationId, actor))) return forbidden();
+				// Anyone can register an address they do not control, so the mailbox must be proven.
+				if (actor !== null && !guard.config.allowUnverifiedInvitationAccept) {
+					if (!(await guard.mailboxProven(actor))) {
+						return errorResponse("Verify your email address before accepting", 403);
+					}
+				}
 				const member = await acceptInvitation(invitationId, actor ?? body.userId ?? "");
 				return jsonResponse(member, 201);
 			} catch (err) {
@@ -306,6 +363,10 @@ export function createOrgHandlers(
 				if (!invitation) return errorResponse("Invitation not found", 404);
 				const denied = await denyUnlessMember(invitation.orgId, actor, true);
 				if (denied) return denied;
+				const ranks = { getMember, getRoles, hasPermission };
+				if (!(await mayGrantRole(ranks, invitation.orgId, actor, invitation.role))) {
+					return forbidden();
+				}
 			}
 			await revokeInvitation(invitationId);
 			return jsonResponse({ success: true });

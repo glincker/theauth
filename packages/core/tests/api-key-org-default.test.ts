@@ -1,4 +1,4 @@
-/** Without a grantablePermissions resolver, the org module caps self service keys at the caller's org roles. */
+/** Organization roles are not API key grants: anyone can create an organization and define its roles. */
 import { describe, expect, it } from "vitest";
 import { users } from "../src/db/schema.js";
 import type { TheAuth } from "../src/theauth.js";
@@ -37,33 +37,25 @@ async function create(auth: TheAuth, userId: string, permissions: string[]): Pro
 	return res;
 }
 
-describe("api key default scope from org roles", () => {
-	it("lets a member grant what their role holds and nothing more", async () => {
+describe("api keys with the org module and no resolver", () => {
+	it("refuses a member permissions their organization role holds", async () => {
 		const auth = await makeAuth(true);
 		await seedUser(auth, "owner");
 		await seedUser(auth, "mem");
 		const org = await auth.org?.create({ name: "Acme", slug: "acme", ownerId: "owner" });
 		if (!org) throw new Error("org");
 		await auth.org?.addMember(org.id, "mem", "member");
-
-		expect((await create(auth, "mem", ["agents:create"])).status).toBe(201);
-		const denied = await create(auth, "mem", ["agents:create", "org:delete"]);
-		expect(denied.status).toBe(403);
-		expect(((await denied.json()) as { denied: string[] }).denied).toEqual(["org:delete"]);
+		expect((await create(auth, "mem", ["agents:create"])).status).toBe(403);
 	});
 
-	it("lets an org owner grant any permission", async () => {
+	it("refuses an organization owner, who could have just created the organization", async () => {
 		const auth = await makeAuth(true);
 		await seedUser(auth, "owner");
 		await auth.org?.create({ name: "Acme", slug: "acme", ownerId: "owner" });
-		expect((await create(auth, "owner", ["anything:at:all"])).status).toBe(201);
-	});
-
-	it("fails closed for a user with no org membership", async () => {
-		const auth = await makeAuth(true);
-		await seedUser(auth, "loner");
-		expect((await create(auth, "loner", ["agents:read"])).status).toBe(403);
-		expect((await create(auth, "loner", [])).status).toBe(201);
+		const res = await create(auth, "owner", ["anything:at:all"]);
+		expect(res.status).toBe(403);
+		expect(((await res.json()) as { denied: string[] }).denied).toEqual(["anything:at:all"]);
+		expect((await create(auth, "owner", [])).status).toBe(201);
 	});
 
 	it("fails closed when the org module is absent", async () => {
@@ -72,7 +64,7 @@ describe("api key default scope from org roles", () => {
 		expect((await create(auth, "u", ["agents:read"])).status).toBe(403);
 	});
 
-	it("an explicit resolver wins over the org default", async () => {
+	it("uses an explicit resolver", async () => {
 		const auth = await makeAuth(true, () => ["docs:read"]);
 		await seedUser(auth, "owner");
 		await auth.org?.create({ name: "Acme", slug: "acme", ownerId: "owner" });

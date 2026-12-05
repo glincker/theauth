@@ -23,6 +23,12 @@ import type { RevocationBus } from "../mcp/revocation-bus.js";
 import { endRememberedDevices, tryEndRememberedDevices } from "../session/persistent/cascade.js";
 import type { SessionManager } from "../session/session.js";
 import { createGdprModule } from "./gdpr.js";
+import type { RequestUserResolver } from "./request-user.js";
+import {
+	createRequestUserResolver,
+	isImpersonationRequest,
+	requestUserId,
+} from "./request-user.js";
 import { escapeLike } from "./scim-helpers.js";
 import { revokeUserMcpAccess } from "./user-revocation.js";
 
@@ -88,6 +94,7 @@ export function createAdminModule(
 	sessionManager: SessionManager | null,
 	revocations?: RevocationBus | null,
 	databaseHooks: DatabaseHookRunner = createDatabaseHookRunner(undefined),
+	resolveUser?: RequestUserResolver,
 ): AdminModule {
 	const adminUserIds = new Set(config.adminUserIds ?? []);
 	const allowImpersonation = config.allowImpersonation ?? true;
@@ -260,17 +267,21 @@ export function createAdminModule(
 		// Impersonation sessions use a shorter TTL (default: 1 hour)
 		const impersonationExpiresAt = new Date(Date.now() + impersonationTtlSeconds * 1000);
 
-		const { token } = await sessionManager.create(targetUserId, {
-			impersonating: true,
-			adminUserId,
-			impersonationExpiresAt: impersonationExpiresAt.toISOString(),
-			sessionType: "impersonation",
-		});
+		const { token, session } = await sessionManager.create(
+			targetUserId,
+			{
+				impersonating: true,
+				adminUserId,
+				impersonationExpiresAt: impersonationExpiresAt.toISOString(),
+				sessionType: "impersonation",
+			},
+			{ notAfter: impersonationExpiresAt },
+		);
 
 		await logAdminAction(adminUserId, "impersonate", targetUserId);
 
 		return {
-			session: { token, expiresAt: impersonationExpiresAt },
+			session: { token, expiresAt: session.expiresAt },
 			impersonating: true,
 		};
 	}
@@ -294,6 +305,10 @@ export function createAdminModule(
 		await logAdminAction("system", "force_password_reset", userId);
 	}
 
+	/** Every route but stop-impersonation, which proves itself with the token it ends. */
+	const ADMIN_ROUTE = /^\/auth\/admin\/(users(\/[^/]+(\/(ban|unban))?)?|impersonate\/[^/]+)$/;
+	const actingUser = resolveUser ?? createRequestUserResolver(db, sessionManager, null);
+
 	async function handleRequest(request: Request): Promise<Response | null> {
 		const url = new URL(request.url);
 		const { pathname } = url;
@@ -304,6 +319,18 @@ export function createAdminModule(
 				status,
 				headers: { "Content-Type": "application/json" },
 			});
+
+		// The acting admin is the signed-in user, never an id from the request.
+		let actorId = "";
+		if (ADMIN_ROUTE.test(pathname)) {
+			if (await isImpersonationRequest(request, sessionManager)) {
+				return json({ error: "Admin access required" }, 403);
+			}
+			const userId = await requestUserId(request, actingUser);
+			if (!userId) return json({ error: "Authentication required" }, 401);
+			if (!(await isAdmin(userId))) return json({ error: "Admin access required" }, 403);
+			actorId = userId;
+		}
 
 		if (method === "GET" && pathname === "/auth/admin/users") {
 			const limit = url.searchParams.get("limit")
@@ -355,18 +382,8 @@ export function createAdminModule(
 		const impersonateMatch = /^\/auth\/admin\/impersonate\/([^/]+)$/.exec(pathname);
 		if (method === "POST" && impersonateMatch) {
 			const targetUserId = decodeURIComponent(impersonateMatch[1] ?? "");
-			let body: Record<string, unknown> = {};
 			try {
-				body = (await request.json()) as Record<string, unknown>;
-			} catch {
-				return json({ error: "Invalid JSON body" }, 400);
-			}
-			const adminUserId = body.adminUserId;
-			if (typeof adminUserId !== "string") {
-				return json({ error: "Missing required field: adminUserId" }, 400);
-			}
-			try {
-				const result = await impersonate(adminUserId, targetUserId);
+				const result = await impersonate(actorId, targetUserId);
 				return json(result);
 			} catch (err) {
 				return json({ error: err instanceof Error ? err.message : "Unknown error" }, 403);

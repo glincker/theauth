@@ -69,6 +69,19 @@ export function resolveCookieSecure(
 	return !(proto === "http" && isLoopbackHost(url.hostname));
 }
 
+/**
+ * `Secure` for the built-in handlers: a configured `baseUrl` decides, otherwise the request does.
+ * Without `baseUrl` only plain http on a loopback host drops the attribute.
+ */
+export function secureCookieFor(
+	baseUrl: string | undefined,
+	request: Request,
+	trustProxy?: TrustedProxyConfig,
+): boolean {
+	if (baseUrl) return baseUrl.startsWith("https://");
+	return resolveCookieSecure(request, { trustProxy });
+}
+
 /** Enforce `__Host-` and `__Secure-` prefix rules plus attribute combinations browsers reject. Throws on invalid combinations. */
 function validateAttributes(
 	name: string,

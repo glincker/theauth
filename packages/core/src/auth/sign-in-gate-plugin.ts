@@ -14,6 +14,7 @@ import type { PluginContext, TheAuthPlugin } from "../plugin/types.js";
 import type { AuthMethod } from "../session/auth-context.js";
 import { authMethodsForSignIn } from "../session/auth-context.js";
 import { UserBannedError } from "../session/banned.js";
+import { secureCookieFor } from "../session/cookie.js";
 import type { Session } from "../session/session.js";
 import type { SignInGate, SignInGateDecision, TrustedDeviceCookie } from "./sign-in-gate.js";
 import { SignInGateError, signInGateResponse } from "./sign-in-gate.js";
@@ -33,10 +34,10 @@ export function signInGatePlugin(): TheAuthPlugin {
 			const sessionManager = ctx.sessionManager;
 			if (!gate || !sessionManager) return undefined;
 
-			const secure = (ctx.config.baseUrl ?? "").startsWith("https://");
 			const sessionCookie = ctx.config.auth?.session?.cookieName ?? DEFAULT_SESSION_COOKIE;
 
 			async function issueSession(
+				request: Request,
 				userId: string,
 				extra: { twoFactor: boolean; rememberMe?: boolean; methods?: AuthMethod[] },
 				deviceCookie?: TrustedDeviceCookie,
@@ -54,6 +55,7 @@ export function signInGatePlugin(): TheAuthPlugin {
 					const message = err instanceof Error ? err.message : "Failed to create session";
 					return json({ error: message }, 429);
 				}
+				const secure = secureCookieFor(ctx.config.baseUrl, request, ctx.config.trustedProxy);
 				const headers = new Headers({ "Content-Type": "application/json" });
 				headers.append(
 					"Set-Cookie",
@@ -106,6 +108,7 @@ export function signInGatePlugin(): TheAuthPlugin {
 						return json({ error: { code: result.reason.toUpperCase() } }, status);
 					}
 					return issueSession(
+						request,
 						result.userId,
 						{
 							twoFactor: true,
@@ -141,7 +144,7 @@ export function signInGatePlugin(): TheAuthPlugin {
 						);
 					}
 					if (result.next.action === "allow") {
-						return issueSession(result.userId, {
+						return issueSession(request, result.userId, {
 							twoFactor: false,
 							methods: authMethodsForSignIn(result.method),
 							...rememberChoice(body.data.rememberMe),

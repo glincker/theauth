@@ -191,8 +191,9 @@ describe("Go JSON string and byte order", () => {
 
 	it("keeps the approval hash input stable (key order, escapes, surrogates)", () => {
 		expect(
-			canonicalApprovalJson({ b: 1, a: "x<y", "\u00e9": [null, undefined], z: "\ud83d" }),
-		).toBe('{"a":"x\\u003cy","b":1,"z":"\ufffd","\u00e9":[null,null]}');
+			canonicalApprovalJson({ b: 1, a: "x<y", "\u00e9": [null, undefined], z: "\ud83d\ude00" }),
+		).toBe('{"a":"x\\u003cy","b":1,"z":"\ud83d\ude00","\u00e9":[null,null]}');
+		expect(() => canonicalApprovalJson({ z: "\ud83d" })).toThrow(TypeError);
 	});
 });
 

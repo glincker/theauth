@@ -1,6 +1,7 @@
 /** Tests for SSO module (SAML 2.0 + OIDC). */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createRequestUserResolver } from "../src/auth/request-user.js";
 import type { SsoAuditEvent, SsoModule, XmlNode } from "../src/auth/sso.js";
 import {
 	checkXxe,
@@ -20,8 +21,9 @@ import {
 import type { Database } from "../src/db/database.js";
 import { createDatabase } from "../src/db/database.js";
 import { createTables } from "../src/db/migrations.js";
-import { createTheAuth } from "../src/theauth.js";
+import { users } from "../src/db/schema.js";
 import { buildResponse, generateTestKeys, signResponse } from "./fixtures/saml/test-signer.js";
+import { signedIn, testSessions } from "./session-fixture.js";
 
 async function createTestDb(): Promise<Database> {
 	const db = await createDatabase({ provider: "sqlite", url: ":memory:" });
@@ -998,7 +1000,20 @@ describe("SsoModule.handleRequest", () => {
 
 	beforeEach(async () => {
 		db = await createTestDb();
-		mod = createSsoModule({ saml: [SAML_PROVIDER] }, db);
+		await db.insert(users).values({
+			id: "root",
+			email: "root@example.com",
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		});
+		const sessionManager = testSessions(db);
+		mod = createSsoModule({ saml: [SAML_PROVIDER] }, db, {
+			access: {
+				sessionManager,
+				resolveUser: createRequestUserResolver(db, sessionManager, null),
+				isAdmin: async (id) => id === "root",
+			},
+		});
 	});
 
 	it("POST /auth/sso/connections creates connection and returns 201", async () => {
@@ -1012,7 +1027,7 @@ describe("SsoModule.handleRequest", () => {
 				domain: "acme.com",
 			}),
 		});
-		const res = await mod.handleRequest(req);
+		const res = await mod.handleRequest(await signedIn(db, "root", req));
 		expect(res?.status).toBe(201);
 		const body = await res?.json();
 		expect(body.id).toMatch(/^sso_/);
@@ -1032,7 +1047,7 @@ describe("SsoModule.handleRequest", () => {
 			domain: "test.com",
 		});
 		const req = new Request("http://localhost/auth/sso/connections/org_2");
-		const res = await mod.handleRequest(req);
+		const res = await mod.handleRequest(await signedIn(db, "root", req));
 		expect(res?.status).toBe(200);
 		const body = await res?.json();
 		expect(Array.isArray(body)).toBe(true);
@@ -1174,30 +1189,12 @@ describe("SsoConfig.authorizeConnectionRoutes", () => {
 		expect(authorize).not.toHaveBeenCalled();
 	});
 
-	it("keeps the routes open without it and warns once", async () => {
-		const warn = vi.fn();
-		const mod = createSsoModule({ saml: [SAML_PROVIDER] }, db, { logger: { warn } });
-		await mod.handleRequest(new Request(`http://localhost/auth/sso/saml/${connectionId}`));
-		expect(warn).not.toHaveBeenCalled();
-		const statuses: Array<number | undefined> = [];
-		for (const [, build] of connectionRequests(connectionId)) {
-			statuses.push((await mod.handleRequest(build()))?.status);
+	it("refuses every connection route without it", async () => {
+		const mod = createSsoModule({ saml: [SAML_PROVIDER] }, db);
+		for (const [name, build] of connectionRequests(connectionId)) {
+			expect((await mod.handleRequest(build()))?.status, name).toBe(401);
 		}
-		expect(statuses).toEqual([201, 200, 200]);
-		expect(warn).toHaveBeenCalledTimes(1);
-		expect(warn.mock.calls[0]?.[0]).toContain("authorizeConnectionRoutes");
-	});
-
-	it("warns through the logger passed to createTheAuth", async () => {
-		const warn = vi.fn();
-		const theauth = await createTheAuth({
-			database: { provider: "sqlite", url: ":memory:" },
-			logger: { debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() },
-			sso: { saml: [SAML_PROVIDER] },
-		});
-		await theauth.sso?.handleRequest(new Request("http://localhost/auth/sso/connections/org_1"));
-		const messages = warn.mock.calls.map((call) => String(call[0]));
-		expect(messages.filter((m) => m.includes("authorizeConnectionRoutes"))).toHaveLength(1);
+		expect((await mod.listConnections("org_1")).map((c) => c.id)).toEqual([connectionId]);
 	});
 });
 

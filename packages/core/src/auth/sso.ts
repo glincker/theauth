@@ -27,6 +27,7 @@ import { memoryStorage } from "../storage/memory.js";
 import { createSamlStateStore } from "./saml-request-store.js";
 import { createOidcFlow } from "./sso-oidc.js";
 import { RateLimiter } from "./sso-rate-limit.js";
+import type { SsoManagementAccess } from "./sso-routes.js";
 import { createSsoRouteHandlers } from "./sso-routes.js";
 import { assertSamlProviderConfig, buildSamlAuthnRequest, parseSamlResponse } from "./sso-saml.js";
 import { encodeState, validateStateToken } from "./sso-state.js";
@@ -45,7 +46,11 @@ import { rowToConnection, SSO_ERROR, SsoError } from "./sso-types.js";
 export function createSsoModule(
 	config: SsoConfig,
 	db: Database,
-	deps?: { logger?: Pick<TheAuthLogger, "warn"> },
+	deps?: {
+		logger?: Pick<TheAuthLogger, "warn">;
+		/** Who may manage connections over HTTP when no authorizer is set. */
+		access?: SsoManagementAccess;
+	},
 ): SsoModule {
 	const samlProviders = new Map<string, SamlProvider>((config.saml ?? []).map((p) => [p.id, p]));
 	const oidcProviders = new Map<string, OidcProvider>((config.oidc ?? []).map((p) => [p.id, p]));
@@ -277,7 +282,11 @@ export function createSsoModule(
 			getOidcAuthUrl,
 			handleOidcCallback,
 		},
-		{ authorizeConnectionRoutes: config.authorizeConnectionRoutes, logger: deps?.logger },
+		{
+			authorizeConnectionRoutes: config.authorizeConnectionRoutes,
+			logger: deps?.logger,
+			access: deps?.access,
+		},
 	);
 
 	return {

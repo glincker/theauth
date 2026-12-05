@@ -31,8 +31,10 @@ import { eq } from "drizzle-orm";
 import { pbkdf2Hash } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
 import { usernameAccounts, users } from "../db/schema.js";
+import type { RevocationBus } from "../mcp/revocation-bus.js";
 import type { AuthError, Result, TheAuthError } from "../mcp/types.js";
 import type { SessionManager } from "../session/session.js";
+import { settleContestedAccount } from "./email-claim.js";
 import { normalizeEmail } from "./normalize-email.js";
 import type { OneTimeTokenModule } from "./one-time-token.js";
 import type { OtpService } from "./otp.js";
@@ -123,6 +125,7 @@ export function createPasswordResetModule(
 	sessionManager: SessionManager,
 	tokenModule: OneTimeTokenModule,
 	signInGate?: SignInGate,
+	revocations?: RevocationBus,
 ): PasswordResetModule {
 	const tokenTtl = config.tokenTtlSeconds ?? DEFAULT_TOKEN_TTL_SECONDS;
 	const revokeOnReset = config.revokeSessionsOnReset ?? true;
@@ -261,6 +264,22 @@ export function createPasswordResetModule(
 					"This account does not use password authentication",
 				),
 			};
+		}
+
+		// A token proves only the address it was mailed to, which the account may have left.
+		const [owner] = await db
+			.select({ email: users.email })
+			.from(users)
+			.where(eq(users.id, accountUserId));
+		if (owner && normalizeEmail(owner.email) === normalizeEmail(email)) {
+			// A reset token proves the mailbox, so a contested account is cleared before the new password.
+			const contested = await settleContestedAccount(db, accountUserId, {
+				revokeSessions: (id) => sessionManager.revokeAll(id),
+				revocations,
+			});
+			if (contested) {
+				await db.update(users).set({ emailVerified: 1 }).where(eq(users.id, accountUserId));
+			}
 		}
 
 		const newHash = await pbkdf2Hash(newPassword, undefined, config.pbkdf2Iterations);

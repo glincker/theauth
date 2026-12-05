@@ -16,9 +16,10 @@ import {
 } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
 import { usernameAccounts, users } from "../db/schema.js";
+import { memoryStorage } from "../storage/memory.js";
+import type { SecondaryStorage } from "../storage/types.js";
 import type {
 	PasswordChangeCompletion,
-	PasswordChangeOutcome,
 	PasswordChanger,
 	SignInGate,
 	SignInGateConfig,
@@ -32,6 +33,8 @@ import type {
 import { SIGN_IN_METHODS } from "./sign-in-gate-types.js";
 import type { TotpModule } from "./totp.js";
 import { createTotpModule } from "./totp.js";
+import type { TotpAttemptLimit } from "./totp-attempts.js";
+import { createTotpAttempts } from "./totp-attempts.js";
 import { createTrustedDeviceModule } from "./trusted-device.js";
 
 export { SignInGateError, signInGateRedirect, signInGateResponse } from "./sign-in-gate-http.js";
@@ -127,6 +130,10 @@ function isMethod(value: unknown): value is SignInMethod {
 
 export interface CreateSignInGateOptions {
 	db: Database;
+	/** Where authenticator guesses are counted per user, across challenges. Default: process memory. */
+	attemptStorage?: SecondaryStorage;
+	/** Budget for those guesses (default: 5 per 300 seconds). */
+	attemptLimit?: TotpAttemptLimit;
 	config?: SignInGateConfig;
 	/** Fallback signing secret (the session secret). */
 	sessionSecret?: string;
@@ -151,6 +158,15 @@ export function createSignInGate(options: CreateSignInGateOptions): SignInGate {
 	const cookieName = td?.cookieName ?? DEFAULT_COOKIE_NAME;
 
 	const totp = options.totp ?? createTotpModule({}, db);
+	const totpAttempts = createTotpAttempts(
+		options.attemptStorage ?? memoryStorage(),
+		options.attemptLimit,
+	);
+	const totpFactor: TwoFactorFactor = {
+		id: "totp",
+		isEnabled: (userId) => totp.isEnabled(userId),
+		verify: async (userId, code) => (await totp.verify(userId, code)).valid,
+	};
 	const trusted = createTrustedDeviceModule(
 		{
 			trustDurationSeconds: trustSeconds,
@@ -164,18 +180,7 @@ export function createSignInGate(options: CreateSignInGateOptions): SignInGate {
 	const usernameAccountsAvailable = options.usernameAccountsAvailable ?? true;
 
 	const factors: TwoFactorFactor[] = [
-		...(totpAvailable
-			? [
-					{
-						id: "totp",
-						isEnabled: (userId: string) => totp.isEnabled(userId),
-						async verify(userId: string, code: string) {
-							const result = await totp.verify(userId, code);
-							return result.valid;
-						},
-					},
-				]
-			: []),
+		...(totpAvailable ? [totpFactor] : []),
 		...(config?.factors ?? []),
 	];
 
@@ -341,13 +346,24 @@ export function createSignInGate(options: CreateSignInGateOptions): SignInGate {
 			(f) => enabled.includes(f.id) && (input.factor === undefined || f.id === input.factor),
 		);
 		let valid = false;
+		let spent = false;
 		for (const factor of candidates) {
-			if (await factor.verify(payload.u, input.code)) {
-				valid = true;
-				break;
+			if (factor !== totpFactor) {
+				valid = await factor.verify(payload.u, input.code);
+			} else {
+				// A new challenge is cheap for anyone holding the password, so count per user too.
+				const outcome = await totpAttempts.guard(
+					payload.u,
+					() => factor.verify(payload.u, input.code),
+					(ok) => ok,
+				);
+				spent = outcome.limited;
+				valid = !outcome.limited && outcome.result;
 			}
+			if (valid) break;
 		}
-		if (!valid) return { ok: false, reason: "invalid_code" };
+		if (!valid) return { ok: false, reason: spent ? "too_many_attempts" : "invalid_code" };
+		await totpAttempts.clear(payload.u);
 
 		consumed.set(payload.j, payload.e);
 		attempts.delete(payload.j);
@@ -385,15 +401,16 @@ export function createSignInGate(options: CreateSignInGateOptions): SignInGate {
 		const payload = await verifyChallenge(input.challenge, "password_change");
 		if (!payload) return { ok: false, reason: "invalid_challenge" };
 
-		let outcome: PasswordChangeOutcome = "no_account";
+		// Every store with an account is rewritten, or the old password would still work there.
+		let changed = false;
+		let refusal: string | null = null;
 		for (const changer of passwordChangers) {
-			outcome = await changer(payload.u, input.newPassword);
-			if (outcome !== "no_account") break;
+			const outcome = await changer(payload.u, input.newPassword);
+			if (outcome === "changed") changed = true;
+			else if (outcome !== "no_account") refusal ??= outcome.error;
 		}
-		if (outcome === "no_account") return { ok: false, reason: "no_password_account" };
-		if (outcome !== "changed") {
-			return { ok: false, reason: "rejected", message: outcome.error };
-		}
+		if (refusal !== null) return { ok: false, reason: "rejected", message: refusal };
+		if (!changed) return { ok: false, reason: "no_password_account" };
 
 		consumed.set(payload.j, payload.e);
 		await clearMustChangePassword(payload.u);

@@ -4,7 +4,8 @@
  *
  * - object keys sorted by UTF-8 bytes at every depth (not UTF-16 code units),
  * - strings escaped like Go: `<`, `>`, `&`, U+2028 and U+2029 as `\u00XX` escapes, `\b` and `\f`
- *   as short escapes, a lone surrogate replaced by U+FFFD (what UTF-8 transport does to it),
+ *   as short escapes. A lone surrogate throws: Go reads it as U+FFFD, so two different strings
+ *   would share one approval,
  * - numbers as float64 text (`-0` stays `-0`), a bigint as its decimal digits,
  * - NaN and Infinity throw, Go's encoder rejects them too (the old behavior of writing `null`
  *   made `{amount: NaN}` hash like `{amount: null}`),
@@ -17,17 +18,13 @@
 
 import { compareBytes, goJsonString } from "../audit/go-chain-verify.js";
 
-const HAS_SURROGATE = /[\ud800-\udfff]/;
+const LONE_SURROGATE = /\p{Surrogate}/u;
 
-/** What a UTF-8 transport does to a lone surrogate: it becomes U+FFFD, which Go then reads as such. */
-function wellFormed(s: string): string {
-	if (!HAS_SURROGATE.test(s)) return s;
-	return s.replace(/[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g, (m) =>
-		m.length === 2 ? m : "\ufffd",
-	);
+/** Replacing a lone surrogate would make different arguments hash alike, so it is refused. */
+function str(s: string): string {
+	if (LONE_SURROGATE.test(s)) throw new TypeError("canonicalApprovalJson: lone surrogate");
+	return goJsonString(s);
 }
-
-const str = (s: string): string => goJsonString(wellFormed(s));
 
 export function canonicalApprovalJson(value: unknown): string {
 	return encode(value, new WeakSet<object>());

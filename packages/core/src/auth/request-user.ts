@@ -11,7 +11,7 @@ import type { Database } from "../db/database.js";
 import { users } from "../db/schema.js";
 import { extractToken } from "../plugin/helpers.js";
 import type { AuthMethod } from "../session/auth-context.js";
-import type { SessionManager } from "../session/session.js";
+import type { Session, SessionManager } from "../session/session.js";
 import type { AuthAdapter } from "./types.js";
 
 export type RequestUserResolver = (request: Request) => Promise<{ id: string } | null>;
@@ -77,4 +77,28 @@ export function authenticationRequired(): Response {
 		status: 401,
 		headers: { "Content-Type": "application/json" },
 	});
+}
+
+/** The validated session of a request, or null. */
+export async function requestSession(
+	request: Request,
+	sessionManager: SessionManager | null | undefined,
+): Promise<Session | null> {
+	if (!sessionManager) return null;
+	const token = extractToken(request, sessionManager.cookieName);
+	if (!token) return null;
+	try {
+		return await sessionManager.validate(token);
+	} catch {
+		return null;
+	}
+}
+
+/** Impersonation sessions are short lived: they must not reach anything that mints more access. */
+export async function isImpersonationRequest(
+	request: Request,
+	sessionManager: SessionManager | null | undefined,
+): Promise<boolean> {
+	const session = await requestSession(request, sessionManager);
+	return session?.metadata?.sessionType === "impersonation";
 }

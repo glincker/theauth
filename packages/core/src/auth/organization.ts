@@ -3,6 +3,7 @@
 import { eq } from "drizzle-orm";
 import type { Database } from "../db/database.js";
 import { orgInvitations, users } from "../db/schema.js";
+import { isMailboxProven } from "./email-claim.js";
 import { createOrgCore } from "./organization-core.js";
 import { createOrgHandlers } from "./organization-handlers.js";
 import {
@@ -18,6 +19,7 @@ import type { OrgConfig, OrgContext, OrgModule } from "./organization-types.js";
 import type { ModuleRequestDeps } from "./request-user.js";
 
 export type {
+	MemberAttachRequest,
 	Organization,
 	OrgConfig,
 	OrgInvitation,
@@ -57,12 +59,17 @@ export function createOrgModule(
 			config,
 			invitationOf: async (invitationId) => {
 				const rows = await db
-					.select({ orgId: orgInvitations.orgId, email: orgInvitations.email })
+					.select({
+						orgId: orgInvitations.orgId,
+						email: orgInvitations.email,
+						role: orgInvitations.role,
+					})
 					.from(orgInvitations)
 					.where(eq(orgInvitations.id, invitationId))
 					.limit(1);
 				return rows[0] ?? null;
 			},
+			mailboxProven: (userId) => isMailboxProven(db, userId),
 			userEmail: async (userId) => {
 				const rows = await db
 					.select({ email: users.email })

@@ -44,7 +44,15 @@ describe("approval hash vectors from theauth-go", () => {
 		for (const c of vectors.cases) expect(c.float64.error).toBeUndefined();
 	});
 
-	for (const c of vectors.cases) {
+	// Go reads a lone surrogate as U+FFFD, which would let two different strings share one approval.
+	const refused = new Set(["lone_surrogate_value", "lone_low_surrogate_value"]);
+	for (const c of vectors.cases.filter((v) => refused.has(v.name))) {
+		it(`refuses ${c.name}`, async () => {
+			await expect(hashApprovalAction(c.action, c.resource, args(c))).rejects.toThrow(TypeError);
+		});
+	}
+
+	for (const c of vectors.cases.filter((v) => !refused.has(v.name))) {
 		it(`float64 ${c.name}`, async () => {
 			const got = await hashApprovalAction(c.action, c.resource, args(c));
 			expect(got).toBe(c.float64.hash);
@@ -64,6 +72,13 @@ describe("approval hash vectors from theauth-go", () => {
 describe("approval hash, inputs JSON cannot express", () => {
 	const h = (a: Record<string, unknown> | undefined) =>
 		hashApprovalAction("execute", "bank:transfer", a);
+
+	it("a lone surrogate in a key, the action or the resource throws", async () => {
+		await expect(h({ ["a\ud800"]: 1 })).rejects.toThrow(TypeError);
+		await expect(hashApprovalAction("run\udc00", "bank:transfer", {})).rejects.toThrow(TypeError);
+		await expect(hashApprovalAction("execute", "bank\ud800", {})).rejects.toThrow(TypeError);
+		await expect(h({ a: "\ud83d\ude00" })).resolves.toMatch(/^[0-9a-f]{64}$/);
+	});
 
 	it("an undefined property hashes like an absent one", async () => {
 		expect(await h({ a: 1, b: undefined })).toBe(await h({ a: 1 }));

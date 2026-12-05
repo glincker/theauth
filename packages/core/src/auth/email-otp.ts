@@ -23,6 +23,7 @@ import { emailOtps, users } from "../db/schema.js";
 import { singleUseFor } from "../db/store/for-database.js";
 import type { DatabaseHookRunner } from "../hooks/database-hooks.js";
 import { createDatabaseHookRunner } from "../hooks/database-hooks.js";
+import type { RevocationBus } from "../mcp/revocation-bus.js";
 import type { SessionManager } from "../session/session.js";
 import type { ClaimOptions } from "./email-claim.js";
 import { claimVerifiedMailbox } from "./email-claim.js";
@@ -96,6 +97,7 @@ export function createEmailOtpModule(
 	sessionManager: SessionManager,
 	signInGate?: SignInGate,
 	databaseHooks: DatabaseHookRunner = createDatabaseHookRunner(undefined),
+	revocations?: RevocationBus,
 ): EmailOtpModule {
 	const gate = signInGate ?? createSignInGate({ db });
 	const codeLength = config.codeLength ?? DEFAULT_CODE_LENGTH;
@@ -210,7 +212,13 @@ export function createEmailOtpModule(
 		if (!(await singleUseFor(db).emailOtps.consume(record.id))) return null;
 
 		const user = await findOrCreateUser(email);
-		await claimVerifiedMailbox(db, user.id, config, (id) => sessionManager.revokeAll(id));
+		await claimVerifiedMailbox(
+			db,
+			user.id,
+			config,
+			(id) => sessionManager.revokeAll(id),
+			revocations,
+		);
 		const decision = await gate.evaluate({
 			userId: user.id,
 			method: "email_otp",

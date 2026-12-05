@@ -38,11 +38,16 @@ import type { TrustedProxyConfig } from "./client-ip.js";
 import { resolveClientIp } from "./client-ip.js";
 import type { LockoutLogger, LoginLockout, LoginLockoutConfig } from "./login-lockout.js";
 import { createLoginLockout, LoginLockedError, lockoutDisabledByEnv } from "./login-lockout.js";
+import type {
+	PasswordChangeResult,
+	PasswordChangeSessionOptions,
+} from "./password-change-sessions.js";
+import { changePasswordEndingSessions, passwordChangeResult } from "./password-change-sessions.js";
 import type { SignInGate } from "./sign-in-gate.js";
 import { createSignInGate, SignInGateError } from "./sign-in-gate.js";
 import { CHANGE_PASSWORD_REFUSED, createUsernameRequestHandler } from "./username-http.js";
 
-export interface UsernameAuthConfig {
+export interface UsernameAuthConfig extends PasswordChangeSessionOptions {
 	/** Minimum username length (default: 3) */
 	minUsernameLength?: number;
 	/** Maximum username length (default: 32) */
@@ -69,6 +74,10 @@ export interface UsernameAuthConfig {
 
 /** Collaborators the lockout needs, supplied by `createTheAuth`. */
 export interface UsernameAuthDeps {
+	/** `config.baseUrl`, deciding the `Secure` cookie attribute. Unset: decided per request. */
+	baseUrl?: string;
+	/** `config.trustedProxy`, for the forwarded protocol when `baseUrl` is unset. */
+	trustedProxy?: TrustedProxyConfig;
 	/** Counter store for lockout state, usually the `rateLimit` secondary storage. */
 	storage?: SecondaryStorage;
 	/** Receives the startup warning when lockout fails open. */
@@ -98,7 +107,7 @@ export interface UsernameAuthModule {
 		current: string,
 		newPassword: string,
 		context?: { request?: Request },
-	) => Promise<{ success: boolean }>;
+	) => Promise<PasswordChangeResult>;
 	changeUsername: (userId: string, newUsername: string) => Promise<{ success: boolean }>;
 	/** Admin override: lift the lockout and clear failure counters for a username. */
 	unlockAccount: (username: string) => Promise<void>;
@@ -332,7 +341,7 @@ export function createUsernameAuthModule(
 		current: string,
 		newPassword: string,
 		context?: { request?: Request },
-	): Promise<{ success: boolean }> {
+	): Promise<PasswordChangeResult> {
 		const ip = context?.request ? resolveClientIp(context.request, config.trustedProxy) : null;
 		// "uid:" cannot collide with a username key: ":" is outside the allowed pattern.
 		const lockKey = `uid:${userId}`;
@@ -360,14 +369,17 @@ export function createUsernameAuthModule(
 		if (passwordError) throw new Error(passwordError);
 
 		const newHash = await hashPassword(newPassword, iterationTarget);
+		return passwordChangeResult(config, sessionManager, userId, context?.request, async () => {
+			await storeHash(userId, newHash);
+			await gate.onPasswordChanged(userId);
+		});
+	}
+
+	async function storeHash(userId: string, passwordHash: string): Promise<void> {
 		await db
 			.update(usernameAccounts)
-			.set({ passwordHash: newHash, updatedAt: new Date() })
+			.set({ passwordHash, updatedAt: new Date() })
 			.where(eq(usernameAccounts.userId, userId));
-
-		await gate.onPasswordChanged(userId);
-
-		return { success: true };
 	}
 
 	// Lets the gate complete a forced password change for username accounts.
@@ -386,13 +398,10 @@ export function createUsernameAuthModule(
 		if (!rows[0]) return "no_account";
 		const passwordError = validatePassword(newPassword);
 		if (passwordError) return { error: passwordError };
-		await db
-			.update(usernameAccounts)
-			.set({
-				passwordHash: await hashPassword(newPassword, iterationTarget),
-				updatedAt: new Date(),
-			})
-			.where(eq(usernameAccounts.userId, userId));
+		const passwordHash = await hashPassword(newPassword, iterationTarget);
+		await changePasswordEndingSessions(config, sessionManager, userId, () =>
+			storeHash(userId, passwordHash),
+		);
 		return "changed";
 	});
 
@@ -425,6 +434,7 @@ export function createUsernameAuthModule(
 	const handleRequest = createUsernameRequestHandler(
 		{ signUp, signIn, changePassword, changeUsername },
 		sessionManager,
+		{ baseUrl: deps?.baseUrl, trustedProxy: deps?.trustedProxy },
 	);
 
 	async function unlockAccount(username: string): Promise<void> {

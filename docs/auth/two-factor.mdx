@@ -43,7 +43,7 @@ const theauth = await createTheAuth({
 
 All plugin endpoints require an authenticated request, resolved from either a configured `auth.adapter` or an `auth.session` token (`Authorization: Bearer` header or the `theauth_session` cookie). `twoFactor()` works with any primary auth method.
 
-Instead of the plugin you can pass the same options as a top-level `totp` key to `createTheAuth`. That exposes `theauth.totp` (`setup`, `enable`, `verify`, `disable`, `isEnabled`, `regenerateBackupCodes`, `handleRequest`), which is `null` when the key is absent. The module's own `handleRequest` serves `POST /auth/2fa/setup`, `/enable`, `/verify`, `/disable` and `/backup-codes` with a `userId` in the body and no session check, so call the methods from server code rather than exposing that handler to browsers.
+Instead of the plugin you can pass the same options as a top-level `totp` key to `createTheAuth`. That exposes `theauth.totp` (`setup`, `enable`, `verify`, `disable`, `isEnabled`, `regenerateBackupCodes`, `handleRequest`), which is `null` when the key is absent. The module's own `handleRequest` serves `POST /auth/2fa/setup`, `/enable`, `/verify`, `/disable` and `/backup-codes` for the signed-in user and answers 401 without one. Replacing an enabled factor through `/setup` needs a current `code`.
 
 </Step>
 
@@ -70,7 +70,7 @@ const res = await fetch('/api/theauth/auth/2fa/enroll', {
 const { secret, uri, backupCodes } = await res.json(); // [!code highlight]
 ```
 
-Render `uri` (an `otpauth://` URL) as a QR code in your UI with a QR library of your choice. The user scans it with their authenticator app, or enters `secret` manually. Show `backupCodes` once at this point. Only hashes are stored, so they cannot be retrieved again. Calling enroll again replaces the secret and backup codes and turns 2FA off until the new secret is confirmed.
+Render `uri` (an `otpauth://` URL) as a QR code in your UI with a QR library of your choice. The user scans it with their authenticator app, or enters `secret` manually. Show `backupCodes` once at this point. Only hashes are stored, so they cannot be retrieved again. Calling enroll again replaces the secret and backup codes and turns 2FA off until the new secret is confirmed. When 2FA is already on, send a current TOTP code or an unused backup code as `code`, or the answer is 403 `TOTP_ALREADY_ENABLED`.
 
 </Step>
 
@@ -123,6 +123,10 @@ Codes are accepted within one 30-second step either side of the current time by 
 ## Backup codes
 
 Ten single-use backup codes are generated at enrollment (`backupCodeCount`). Each is an 8-character code from an alphabet that leaves out `0`, `O`, `1` and `I`. A backup code can be submitted in place of a TOTP code at the verify and disable endpoints, useful when the user has lost access to their authenticator app. A used backup code cannot be reused, and the response reports `usedBackupCode: true`.
+
+## Guess limit
+
+A user gets 5 authenticator or backup code attempts per 300 seconds across the verify, enable, disable, backup codes and re-enrolment routes and the sign-in gate challenge. After that the routes answer 429 `TOTP_RATE_LIMITED` with `Retry-After`, and the gate reports `too_many_attempts`. A correct code clears the count. Change the budget with `attemptLimit: { max, window }`. Counts live in the `rateLimit` [secondary storage](/secondary-storage), which is process memory unless you configure one, so set a shared store when you run several instances. Calling `theauth.totp.verify()` from your own route is not limited.
 
 ### Regenerate backup codes
 

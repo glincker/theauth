@@ -21,7 +21,14 @@ export function magicLink(config: MagicLinkConfig): TheAuthPlugin {
 				);
 			}
 
-			const module = createMagicLinkModule(config, ctx.db, ctx.sessionManager, ctx.signInGate);
+			const module = createMagicLinkModule(
+				config,
+				ctx.db,
+				ctx.sessionManager,
+				ctx.signInGate,
+				undefined,
+				ctx.revocations,
+			);
 
 			const sendLimiter = createRateLimiter({ max: 5, window: 60 });
 

@@ -41,13 +41,13 @@ function hasWildcardBeforeLast(resource: string, wildcards: readonly string[]): 
 
 function apiKeyFindings(c: SecurityConfig): SecurityFinding[] {
 	if (c.apiKeys === undefined || c.apiKeys.trustedServerUse === true) return [];
-	if (c.apiKeys.grantablePermissions !== undefined || c.org !== undefined) return [];
+	if (c.apiKeys.grantablePermissions !== undefined) return [];
 	return [
 		finding(
 			"sec.api_keys.no_scope_resolver",
 			"low",
-			"apiKeys has no grantablePermissions resolver and no org module to derive one from, so self service creation can only mint keys with an empty permission list",
-			"Add grantablePermissions to apiKeys, or enable the org module so the creator's org roles cap the key.",
+			"apiKeys has no grantablePermissions resolver, so self service creation can only mint keys with an empty permission list",
+			"Add grantablePermissions to apiKeys. Organization roles do not grant key permissions.",
 		),
 	];
 }

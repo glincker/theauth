@@ -4,12 +4,12 @@ import type { RevocationBus } from "../mcp/revocation-bus.js";
 import { createObservability } from "../observability/index.js";
 import type { SessionManager } from "../session/session.js";
 import { createSecondaryStorageResolver } from "../storage/resolve.js";
+import type { SecondaryStorage } from "../storage/types.js";
 import type { TheAuthConfig } from "../types.js";
 import type { AdminModule } from "./admin.js";
 import { createAdminModule } from "./admin.js";
 import type { ApiKeyManagerModule } from "./api-key-manager.js";
 import { createApiKeyManagerModule } from "./api-key-manager.js";
-import { orgPermissionCheck } from "./api-key-scope.js";
 import type { CaptchaModule } from "./captcha.js";
 import { createCaptchaModule } from "./captcha.js";
 import type { EmailOtpModule } from "./email-otp.js";
@@ -52,6 +52,8 @@ export function createHumanAuthModules(
 	sessionManager: SessionManager | null,
 	signInGate: SignInGate,
 	revocations?: RevocationBus,
+	/** The instance's `rateLimit` storage, shared with the sign-in gate. */
+	rateLimitStorage?: SecondaryStorage,
 ) {
 	const databaseHooks = createDatabaseHookRunner(config.databaseHooks, {
 		logger: config.logger,
@@ -60,12 +62,26 @@ export function createHumanAuthModules(
 	});
 	const magicLinkModule: MagicLinkModule | null =
 		config.magicLink && sessionManager
-			? createMagicLinkModule(config.magicLink, db, sessionManager, signInGate, databaseHooks)
+			? createMagicLinkModule(
+					config.magicLink,
+					db,
+					sessionManager,
+					signInGate,
+					databaseHooks,
+					revocations,
+				)
 			: null;
 
 	const emailOtpModule: EmailOtpModule | null =
 		config.emailOtp && sessionManager
-			? createEmailOtpModule(config.emailOtp, db, sessionManager, signInGate, databaseHooks)
+			? createEmailOtpModule(
+					config.emailOtp,
+					db,
+					sessionManager,
+					signInGate,
+					databaseHooks,
+					revocations,
+				)
 			: null;
 
 	// Module handlers act on the signed-in user from the auth adapter or session, never a body userId.
@@ -82,7 +98,7 @@ export function createHumanAuthModules(
 	};
 
 	const totpModule: TotpModule | null = config.totp
-		? createTotpModule(config.totp, db, moduleDeps)
+		? createTotpModule({ attemptStorage: rateLimitStorage, ...config.totp }, db, moduleDeps)
 		: null;
 
 	const passkeyModule: PasskeyModule | null = config.passkey
@@ -103,27 +119,37 @@ export function createHumanAuthModules(
 						createSecondaryStorageResolver(config.secondaryStorage, db).for("nonces"),
 				},
 				db,
-				{ logger: createObservability(config.observability, config.logger).logger },
+				{
+					logger: createObservability(config.observability, config.logger).logger,
+					access: {
+						sessionManager,
+						resolveUser: moduleDeps.resolveUser,
+						isAdmin: async (userId) => config.admin?.adminUserIds?.includes(userId) === true,
+					},
+				},
 			)
 		: null;
 
 	const adminModule: AdminModule | null = config.admin
-		? createAdminModule(config.admin, db, sessionManager, revocations)
+		? createAdminModule(
+				config.admin,
+				db,
+				sessionManager,
+				revocations,
+				undefined,
+				moduleDeps.resolveUser,
+			)
 		: null;
 
 	const apiKeyManagerModule: ApiKeyManagerModule | null = config.apiKeys
-		? createApiKeyManagerModule(
-				orgModule && !config.apiKeys.grantablePermissions && !config.apiKeys.canGrant
-					? { ...config.apiKeys, canGrant: orgPermissionCheck(orgModule) }
-					: config.apiKeys,
-				db,
-				moduleDeps,
-			)
+		? createApiKeyManagerModule(config.apiKeys, db, moduleDeps)
 		: null;
 
 	const usernameModule: UsernameAuthModule | null =
 		config.username && sessionManager
 			? createUsernameAuthModule(config.username, db, sessionManager, signInGate, {
+					baseUrl: config.baseUrl,
+					trustedProxy: config.trustedProxy,
 					storage: createSecondaryStorageResolver(config.secondaryStorage, db).for("rateLimit"),
 					logger: createObservability(config.observability, config.logger).logger,
 					ids: databaseHooks,
@@ -140,8 +166,16 @@ export function createHumanAuthModules(
 					sessionManager,
 					oneTimeTokenModule,
 					signInGate,
+					revocations,
 				)
 			: null;
+
+	const claimEffects = {
+		...(sessionManager && {
+			revokeSessions: (userId: string) => sessionManager.revokeAll(userId),
+		}),
+		revocations,
+	};
 
 	const emailVerificationModule: EmailVerificationModule | null = config.emailVerification
 		? createEmailVerificationModule(
@@ -150,6 +184,7 @@ export function createHumanAuthModules(
 				oneTimeTokenModule,
 				moduleDeps,
 				databaseHooks,
+				claimEffects,
 			)
 		: null;
 
@@ -166,7 +201,13 @@ export function createHumanAuthModules(
 
 	const phoneModule: PhoneAuthModule | null =
 		config.phone && sessionManager
-			? createPhoneAuthModule(config.phone, db, sessionManager, signInGate, databaseHooks)
+			? createPhoneAuthModule(
+					{ attemptStorage: rateLimitStorage, ...config.phone },
+					db,
+					sessionManager,
+					signInGate,
+					databaseHooks,
+				)
 			: null;
 
 	const captchaModule: CaptchaModule | null = config.captcha

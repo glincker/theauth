@@ -196,7 +196,7 @@ const theauth = await createTheAuth({
 
 The connection routes answer `403` with code `SSO_CONNECTION_ROUTE_FORBIDDEN` when the function resolves `false` or throws. It receives a clone of the request, so it can read the body. The check is a yes or no for the whole request: to limit an admin to one org, read the org id (or connection id) from the request and compare it yourself.
 
-Without `authorizeConnectionRoutes`, `handleRequest` leaves the connection routes open to any caller. It logs one warning through your configured `logger`, and `theauth doctor` reports `sso.connection_routes_open`. The direct methods (`createConnection`, `listConnections`, `removeConnection`) are never gated.
+Without `authorizeConnectionRoutes`, the connection routes need the session of an `admin.adminUserIds` member: 401 without a session, 403 for anyone else. The direct methods (`createConnection`, `listConnections`, `removeConnection`) are never gated. A connection claims an email domain, so check domain ownership before letting organization admins create one.
 
 | Method | Path | Description |
 |--------|------|-------------|

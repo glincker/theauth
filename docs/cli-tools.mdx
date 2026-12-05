@@ -108,7 +108,6 @@ When `theauth.config.mjs` or `theauth.config.js` is present, the doctor reads it
 | `password.min_length_low` | warn | `username.password.minLength` is under 12 (default 8) |
 | `password.pbkdf2_iterations_low` | warn | an iteration override (`username`, `passwordReset`, or `THEAUTH_PBKDF2_ITERATIONS`) resolves below 600000 |
 | `saml.tracker_in_memory` | warn | SAML providers are set with neither `sso.storage` nor `secondaryStorage` |
-| `sso.connection_routes_open` | warn | `sso` is configured without `sso.authorizeConnectionRoutes`, so `sso.handleRequest` would serve connection create, list and delete to any caller |
 | `mcp.offline_no_jti_denylist` | warn | MCP revocation mode is `offline` (config or `THEAUTH_MCP_REVOCATION_MODE`) and no `mcp.jtiDenylist` is set |
 | `cimd.no_host_allowlist` | warn | `mcp.clientIdMetadataDocuments` is enabled with no `allowedHosts` and no `resolver` |
 | `mcp.consent_page_missing` | warn | MCP is enabled with no `mcp.consentPage`, so codes are issued without a consent screen |

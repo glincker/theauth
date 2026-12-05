@@ -99,7 +99,20 @@ const theauth = await createTheAuth({
 | DELETE | `/auth/api-keys/:id` | Revoke one of the user's keys, returns `{ revoked: true }` |
 | POST | `/auth/api-keys/:id/rotate` | Rotate one of the user's keys |
 
-The module's own `theauth.apiKeys.handleRequest` serves similar paths but takes `userId` from the request body or path and does no authentication. Do not expose it directly to clients.
+The module's own `theauth.apiKeys.handleRequest` serves similar paths for the signed-in user. It answers 401 without one, and a user touches only their own keys, unless a standalone module opts into `trustedServerUse`.
+
+### Which permissions a user can put on a key
+
+A key made over HTTP can only carry permissions the signed-in user holds. Tell theAuth what those are with `grantablePermissions` (`*` covers everything, `files:*` covers `files:` followed by anything). Without it, only an empty `permissions` list is accepted, and anything else answers 403 `permissions_not_grantable` with the refused entries in `denied`.
+
+```ts
+apiKeys({
+  grantablePermissions: (userId) => permissionsFor(userId),
+  adminOverride: (userId) => isPlatformAdmin(userId), // optional, lifts the cap
+});
+```
+
+Organization roles are not used as grants: anyone can create an organization and define its roles. Calls to `theauth.apiKeys.create()` from your own code are not capped. Rotating a key keeps its permissions, so review keys created over HTTP before you upgraded.
 
 ## Related
 

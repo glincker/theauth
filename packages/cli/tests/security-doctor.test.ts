@@ -104,6 +104,7 @@ describe("lintSecurity", () => {
 		["sec.org.no_auth", { ...CLEAN, org: { trustedServerUse: true } }],
 		["sec.api_keys.no_auth", { ...CLEAN, apiKeys: { trustedServerUse: true } }],
 		["sec.api_keys.no_scope_resolver", { ...CLEAN, apiKeys: {} }],
+		["sec.api_keys.no_scope_resolver", { ...CLEAN, apiKeys: {}, org: {} }],
 		[
 			"sec.device.path_matching_off",
 			{ ...CLEAN, devices: { attestation: { verify: ATTEST } }, permissions: FLEET_CATALOG },
@@ -181,7 +182,7 @@ describe("lintSecurity", () => {
 				},
 				mcp: { enabled: true, revocation: { mode: "live" } },
 				org: { trustedServerUse: false },
-				apiKeys: {},
+				apiKeys: { grantablePermissions: () => [] },
 			}),
 		).toEqual([]);
 	});
@@ -192,7 +193,7 @@ describe("lintSecurity", () => {
 				...CLEAN,
 				resourceMatching: "path",
 				org: {},
-				apiKeys: {},
+				apiKeys: { grantablePermissions: () => [] },
 				devices: { bundleTtlSeconds: 3600, attestation: { required: true, verify: ATTEST } },
 				permissions: { "mqtt:fleet/*/temp": ["read"], "mqtt:fleet/**": ["subscribe"] },
 				approval: { requireAcr: "phr", maxAuthAge: 300 },

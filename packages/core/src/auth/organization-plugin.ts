@@ -2,6 +2,7 @@ import type { TheAuthPlugin } from "../plugin/types.js";
 import { normalizeEmail } from "./normalize-email.js";
 import type { OrgConfig } from "./organization.js";
 import { createOrgModule } from "./organization.js";
+import { mayGrantRole, mayManageMember } from "./organization-grant.js";
 
 export type { OrgConfig };
 
@@ -22,6 +23,9 @@ async function parseBody(request: Request): Promise<Record<string, unknown>> {
 
 // Admin roles that can perform privileged member management actions.
 const ADMIN_ROLES = new Set(["owner", "admin"]);
+
+const outranked = (): Response =>
+	jsonResponse({ error: "That role or member holds permissions you do not" }, 403);
 
 export function organization(config?: OrgConfig): TheAuthPlugin {
 	return {
@@ -130,6 +134,8 @@ export function organization(config?: OrgConfig): TheAuthPlugin {
 						return jsonResponse({ error: "Missing required field: email" }, 400);
 					}
 
+					if (!(await mayGrantRole(module, orgId, user.id, role))) return outranked();
+
 					try {
 						const invitation = await module.invite({
 							orgId,
@@ -219,6 +225,11 @@ export function organization(config?: OrgConfig): TheAuthPlugin {
 						return jsonResponse({ error: "Missing required field: role" }, 400);
 					}
 
+					const allowed =
+						(await mayManageMember(module, orgId, user.id, targetUserId)) &&
+						(await mayGrantRole(module, orgId, user.id, role));
+					if (!allowed) return outranked();
+
 					try {
 						const member = await module.updateMemberRole(orgId, targetUserId, role);
 						return jsonResponse(member);
@@ -260,6 +271,8 @@ export function organization(config?: OrgConfig): TheAuthPlugin {
 					if (!callerMember || !ADMIN_ROLES.has(callerMember.role)) {
 						return jsonResponse({ error: "Admin or owner role required" }, 403);
 					}
+
+					if (!(await mayManageMember(module, orgId, user.id, targetUserId))) return outranked();
 
 					try {
 						await module.removeMember(orgId, targetUserId);

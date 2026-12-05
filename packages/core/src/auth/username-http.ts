@@ -7,8 +7,11 @@
  */
 
 import { extractToken, parseRememberMe } from "../plugin/helpers.js";
+import { secureCookieFor } from "../session/cookie.js";
 import type { SessionManager } from "../session/session.js";
+import type { TrustedProxyConfig } from "./client-ip.js";
 import { LoginLockedError } from "./login-lockout.js";
+import { passwordChangeResponse } from "./password-change-sessions.js";
 import { SignInGateError, signInGateResponse } from "./sign-in-gate.js";
 import type { UsernameAuthModule } from "./username.js";
 
@@ -58,6 +61,7 @@ function isJsonRequest(request: Request): boolean {
 export function createUsernameRequestHandler(
 	ops: UsernameOps,
 	sessionManager: SessionManager,
+	cookie: { baseUrl?: string; trustedProxy?: TrustedProxyConfig } = {},
 ): (request: Request) => Promise<Response | null> {
 	/** The signed-in user id from a Bearer token or the session cookie, or null. */
 	async function sessionUserId(request: Request): Promise<string | null> {
@@ -118,7 +122,9 @@ export function createUsernameRequestHandler(
 			return jsonResponse({ error: "Missing required fields: current, newPassword" }, 400);
 		}
 		try {
-			return jsonResponse(await ops.changePassword(userId, b.current, b.newPassword, { request }));
+			const result = await ops.changePassword(userId, b.current, b.newPassword, { request });
+			const secure = secureCookieFor(cookie.baseUrl, request, cookie.trustedProxy);
+			return passwordChangeResponse(result, request, sessionManager.cookieName, secure);
 		} catch (err) {
 			if (err instanceof LoginLockedError) return lockedResponse(err);
 			// Only the generic refusal or a new-password policy message reaches the caller.

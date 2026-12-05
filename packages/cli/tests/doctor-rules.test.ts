@@ -136,22 +136,6 @@ const cases: RuleCase[] = [
 		config: { sso: { saml: [{ id: "okta" }] }, secondaryStorage: {} },
 	},
 	{
-		id: "sso.connection_routes_open",
-		name: "sso with no authorizer",
-		config: { sso: {} },
-		fires: { status: "warn", severity: "warn" },
-	},
-	{
-		id: "sso.connection_routes_open",
-		name: "sso with authorizeConnectionRoutes",
-		config: { sso: { authorizeConnectionRoutes: async () => false } },
-	},
-	{
-		id: "sso.connection_routes_open",
-		name: "no sso config",
-		config: {},
-	},
-	{
 		id: "mcp.offline_no_jti_denylist",
 		name: "offline revocation with no denylist",
 		config: { mcp: { enabled: true, revocation: { mode: "offline" } } },
@@ -273,7 +257,7 @@ describe("config rules (table)", () => {
 				`${id} negative`,
 			).toBe(true);
 		}
-		expect(ids.size).toBe(17);
+		expect(ids.size).toBe(16);
 	});
 
 	it("never echoes a secret value in a message", () => {

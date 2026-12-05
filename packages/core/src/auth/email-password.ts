@@ -40,14 +40,20 @@ import type { SessionManager } from "../session/session.js";
 import type { SecondaryStorage } from "../storage/types.js";
 import type { TrustedProxyConfig } from "./client-ip.js";
 import { resolveClientIp } from "./client-ip.js";
+import { contestUnverifiedAccount, hasOtherSignIn } from "./email-claim.js";
 import type { EmailVerificationModule } from "./email-verification.js";
 import type { LockoutLogger, LoginLockout, LoginLockoutConfig } from "./login-lockout.js";
 import { createLoginLockout, LoginLockedError, lockoutDisabledByEnv } from "./login-lockout.js";
 import { normalizeEmail } from "./normalize-email.js";
+import type {
+	PasswordChangeResult,
+	PasswordChangeSessionOptions,
+} from "./password-change-sessions.js";
+import { changePasswordEndingSessions, passwordChangeResult } from "./password-change-sessions.js";
 import type { SignInGate } from "./sign-in-gate.js";
 import { createSignInGate, SignInGateError } from "./sign-in-gate.js";
 
-export interface EmailPasswordConfig {
+export interface EmailPasswordConfig extends PasswordChangeSessionOptions {
 	/**
 	 * Refuse sign-in until the address is verified, and create no session at sign-up.
 	 * Default: true. Needs the `emailVerification` config to send the message. Set `false`
@@ -126,8 +132,11 @@ export interface EmailPasswordModule {
 		input: { email: string; password: string; rememberMe?: boolean },
 		context?: { request?: Request },
 	): Promise<{ user: EmailPasswordUser; session: EmailPasswordSession }>;
-	/** Consumes a verification token and marks the address verified. */
-	verifyEmail(token: string): Promise<EmailPasswordUser>;
+	/**
+	 * Consumes a verification token and marks the address verified. `passwordResetRequired` means
+	 * a repeated sign-up used another password, so the earlier one was removed.
+	 */
+	verifyEmail(token: string): Promise<EmailPasswordUser & { passwordResetRequired?: boolean }>;
 	/** Sends a new verification message when the address has an unverified account. Never reveals which. */
 	resendVerification(email: string): Promise<void>;
 	changePassword(
@@ -135,7 +144,7 @@ export interface EmailPasswordModule {
 		current: string,
 		newPassword: string,
 		context?: { request?: Request },
-	): Promise<{ success: true }>;
+	): Promise<PasswordChangeResult>;
 	/** Marks the account's address verified, for flows that prove it (a completed password reset). */
 	markVerified(userId: string): Promise<void>;
 }
@@ -289,7 +298,9 @@ export function createEmailPasswordModule(
 		const name = input.name?.trim() ? input.name.trim() : null;
 
 		const existing = await userByEmail(email);
-		if (existing) return taken(existing);
+		if (existing) return taken(existing, input.password);
+		// Matches the password check a taken address gets.
+		await pbkdf2Verify(input.password, await dummyHash());
 
 		let created: { userId: string } | null = null;
 		try {
@@ -298,7 +309,7 @@ export function createEmailPasswordModule(
 			// A concurrent sign-up for the same address lost the unique index race.
 			const winner = await userByEmail(email);
 			if (!winner) throw err;
-			return taken(winner);
+			return taken(winner, input.password);
 		}
 
 		if (requireVerification) {
@@ -319,16 +330,21 @@ export function createEmailPasswordModule(
 	 * A sign-up for an address that already has a user. Never attaches a password to that
 	 * user (it could be an OAuth account, or an account whose owner has not verified yet).
 	 */
-	async function taken(existing: {
-		id: string;
-		email: string;
-		emailVerified: number;
-	}): Promise<EmailSignUpResult> {
+	async function taken(
+		existing: { id: string; email: string; emailVerified: number },
+		password: string,
+	): Promise<EmailSignUpResult> {
+		const account = await accountOf(existing.id);
+		const matches = await pbkdf2Verify(password, account?.passwordHash ?? (await dummyHash()));
+		if (existing.emailVerified !== 1) {
+			// With no password to compare, only an account that can already sign in is contested.
+			const same = account ? matches : !(await hasOtherSignIn(db, existing.id));
+			await contestUnverifiedAccount(db, existing.id, same);
+		}
 		if (!requireVerification) {
 			throw new EmailPasswordError("EMAIL_TAKEN", "An account with this email already exists");
 		}
 		// An unverified password account gets a fresh message. Anything else gets none.
-		const account = await accountOf(existing.id);
 		if (existing.emailVerified !== 1 && account) {
 			await deps.emailVerification?.sendVerification(existing.id, existing.email);
 		}
@@ -415,7 +431,10 @@ export function createEmailPasswordModule(
 		const user = (await db.select().from(users).where(eq(users.id, result.data.userId)))[0];
 		if (!user)
 			throw new EmailPasswordError("INVALID_TOKEN", "Invalid or expired verification token");
-		return toUser(user);
+		return {
+			...toUser(user),
+			...(result.data.passwordResetRequired && { passwordResetRequired: true }),
+		};
 	}
 
 	async function resendVerification(email: string): Promise<void> {
@@ -431,7 +450,7 @@ export function createEmailPasswordModule(
 		current: string,
 		newPassword: string,
 		context?: { request?: Request },
-	): Promise<{ success: true }> {
+	): Promise<PasswordChangeResult> {
 		const ip = context?.request ? resolveClientIp(context.request, config.trustedProxy) : null;
 		// "uid:" cannot collide with an email key: those start with "email:".
 		const lockKey = `uid:${userId}`;
@@ -449,15 +468,18 @@ export function createEmailPasswordModule(
 		await lockout?.recordSuccess(lockKey, ip);
 		const passwordError = validatePassword(newPassword);
 		if (passwordError) throw new EmailPasswordError("INVALID_PASSWORD", passwordError);
+		const newHash = await pbkdf2Hash(newPassword, undefined, iterationTarget);
+		return passwordChangeResult(config, sessionManager, userId, context?.request, async () => {
+			await storeHash(userId, newHash);
+			await gate.onPasswordChanged(userId);
+		});
+	}
+
+	async function storeHash(userId: string, passwordHash: string): Promise<void> {
 		await db
 			.update(usernameAccounts)
-			.set({
-				passwordHash: await pbkdf2Hash(newPassword, undefined, iterationTarget),
-				updatedAt: new Date(),
-			})
+			.set({ passwordHash, updatedAt: new Date() })
 			.where(eq(usernameAccounts.userId, userId));
-		await gate.onPasswordChanged(userId);
-		return { success: true };
 	}
 
 	async function markVerified(userId: string): Promise<void> {
@@ -472,13 +494,10 @@ export function createEmailPasswordModule(
 		if (!(await accountOf(userId))) return "no_account";
 		const passwordError = validatePassword(newPassword);
 		if (passwordError) return { error: passwordError };
-		await db
-			.update(usernameAccounts)
-			.set({
-				passwordHash: await pbkdf2Hash(newPassword, undefined, iterationTarget),
-				updatedAt: new Date(),
-			})
-			.where(eq(usernameAccounts.userId, userId));
+		const passwordHash = await pbkdf2Hash(newPassword, undefined, iterationTarget);
+		await changePasswordEndingSessions(config, sessionManager, userId, () =>
+			storeHash(userId, passwordHash),
+		);
 		return "changed";
 	});
 

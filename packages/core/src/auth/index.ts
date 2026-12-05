@@ -286,6 +286,7 @@ export type {
 export { createOpenApiModule } from "./openapi.js";
 // Organizations + RBAC
 export type {
+	MemberAttachRequest,
 	Organization,
 	OrgConfig,
 	OrgInvitation,
@@ -315,6 +316,11 @@ export { createPasskeyModule } from "./passkey.js";
 export { passkey } from "./passkey-plugin.js";
 export type { PasskeyTwoFactorFactor, PasskeyTwoFactorOptions } from "./passkey-second-factor.js";
 export { createPasskeyTwoFactorFactor } from "./passkey-second-factor.js";
+export type {
+	PasswordChangeResult,
+	PasswordChangeSessionOptions,
+	ReplacementSession,
+} from "./password-change-sessions.js";
 // Password reset (forgot password + reset password flow)
 export type { PasswordResetConfig, PasswordResetModule } from "./password-reset.js";
 export { createPasswordResetModule } from "./password-reset.js";
@@ -406,6 +412,7 @@ export { createStripeModule } from "./stripe.js";
 export { stripe } from "./stripe-plugin.js";
 export type { TotpConfig, TotpModule, TotpSetup } from "./totp.js";
 export { createTotpModule } from "./totp.js";
+export type { TotpAttemptLimit } from "./totp-attempts.js";
 export type { TwoFactorConfig, TwoFactorOtpConfig } from "./totp-plugin.js";
 export { twoFactor } from "./totp-plugin.js";
 // Trusted device windows for 2FA
