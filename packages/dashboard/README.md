@@ -24,6 +24,7 @@ Mount the dashboard inside your existing React app:
 
 ```tsx
 import { TheAuthDashboard } from "@glinr/theauth-dashboard";
+import "@glinr/theauth-dashboard/styles.css";
 
 export function AdminPage() {
   return (
@@ -34,6 +35,8 @@ export function AdminPage() {
 }
 ```
 
+`styles.css` is compiled already, so your app does not need Tailwind. Its reset and base styles apply only inside the dashboard. Its utility classes have no prefix, so they can overlap with yours if your app also uses Tailwind.
+
 The component connects to your theAuth API and renders the full admin interface, including agent management, permission inspection, and audit log queries.
 
 ### Standalone server
@@ -41,10 +44,10 @@ The component connects to your theAuth API and renders the full admin interface,
 Run the dashboard without a React app using the CLI:
 
 ```bash
-npx theauth dashboard
+npx @glinr/theauth-cli dashboard
 # Starts on http://localhost:3100
 
-npx theauth dashboard --port 4000 --api http://localhost:3000
+npx @glinr/theauth-cli dashboard --port 4000 --api http://localhost:3000
 ```
 
 This starts a Hono server that serves the dashboard UI and proxies API requests to your theAuth backend.

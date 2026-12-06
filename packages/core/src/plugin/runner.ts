@@ -1,6 +1,7 @@
 import type { SignInGate } from "../auth/sign-in-gate.js";
 import type { Database, DatabaseProvider } from "../db/database.js";
 import { databaseProvider } from "../db/database.js";
+import { createExecutor } from "../db/migrate/executor.js";
 import type { RevocationBus } from "../mcp/revocation-bus.js";
 import type { SessionManager } from "../session/session.js";
 import type { SecondaryStorageResolver } from "../storage/types.js";
@@ -30,17 +31,10 @@ async function runMigrations(
 ): Promise<void> {
 	if (statements.length === 0) return;
 
-	if (provider === "sqlite") {
-		// biome-ignore lint/suspicious/noExplicitAny: accessing internal drizzle session for raw DDL
-		const session = (db as any).session;
-		if (session?.client?.exec) {
-			session.client.exec(`${statements.join(";\n")};`);
-			return;
-		}
-		// biome-ignore lint/suspicious/noExplicitAny: raw SQL fallback for DDL execution
-		const anyDb = db as any;
+	if (provider === "sqlite" || provider === "sqlite-native" || provider === "d1") {
+		const exec = createExecutor(db, provider);
 		for (const sql of statements) {
-			await anyDb.run(sql);
+			await exec.run(sql);
 		}
 		return;
 	}

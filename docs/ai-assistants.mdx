@@ -48,13 +48,53 @@ VS Code uses `servers` with `"type": "stdio"` instead of `mcpServers`.
 
 The skill ([`SKILL.md`](https://github.com/glincker/theauth/blob/main/skills/theauth/SKILL.md)) covers install, plugins, agent identity, delegation and MCP auth. `init --agent` copies it into your project.
 
-The docs site serves a remote MCP server with a search tool over these docs. It needs no install:
+The docs site serves a remote MCP server with a search tool over these docs. It needs no install. Its search also returns the [Go library docs](/go/getting-started/overview). The setup below follows each vendor's documentation as read on 2026-12-05.
+
+### Claude Code
 
 ```bash title="terminal"
 claude mcp add --transport http theauth-docs https://docs.theauth.dev/mcp
 ```
 
-For Cursor, VS Code, Codex and Gemini CLI, add the same URL as a remote (HTTP) server. Config file names change between releases, so check each tool's MCP docs. The Go docs are not part of this server.
+### Codex
+
+```bash title="terminal"
+codex mcp add theauth-docs --url https://docs.theauth.dev/mcp
+```
+
+### Cursor
+
+```json title=".cursor/mcp.json"
+{ "mcpServers": { "theauth-docs": { "url": "https://docs.theauth.dev/mcp" } } }
+```
+
+Install link, to paste into your browser:
+
+```text
+cursor://anysphere.cursor-deeplink/mcp/install?name=theauth-docs&config=eyJ1cmwiOiJodHRwczovL2RvY3MudGhlYXV0aC5kZXYvbWNwIn0%3D
+```
+
+### VS Code
+
+[Install in VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522theauth-docs%2522%252C%2522type%2522%253A%2522http%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fdocs.theauth.dev%252Fmcp%2522%257D), or add the file by hand:
+
+```json title=".vscode/mcp.json"
+{ "servers": { "theauth-docs": { "type": "http", "url": "https://docs.theauth.dev/mcp" } } }
+```
+
+### Antigravity
+
+Use `.agents/mcp_config.json` in the workspace, or `~/.gemini/config/mcp_config.json` for every project.
+
+```json title="mcp_config.json"
+{ "mcpServers": { "theauth-docs": { "serverUrl": "https://docs.theauth.dev/mcp" } } }
+```
+
+### Gemini CLI
+
+```bash title="terminal"
+gemini mcp add --transport http theauth-docs https://docs.theauth.dev/mcp
+```
 
 ## Rule files
 
@@ -82,7 +122,7 @@ The rules require:
 
 For assistants that fetch context from URLs:
 
-- [`/llms.txt`](https://docs.theauth.dev/llms.txt): one line per page.
-- [`/llms-full.txt`](https://docs.theauth.dev/llms-full.txt): the full text of every page.
+- [`/llms.txt`](https://docs.theauth.dev/llms.txt): one line per page, TypeScript and Go.
+- [`/llms-full.txt`](https://docs.theauth.dev/llms-full.txt): the full text of every TypeScript page.
 
-Regenerate with `node scripts/generate-llms.mjs`. Add `--check` to fail when they are stale. The Go docs are not included.
+Regenerate with `node scripts/generate-llms.mjs`. Add `--check` to fail when they are stale.

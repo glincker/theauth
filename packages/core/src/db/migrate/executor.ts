@@ -1,9 +1,9 @@
-import type { Database } from "../database.js";
+import type { D1DatabaseBinding, Database } from "../database.js";
 import type { Dialect, SchemaProvider, SqlExecutor, SqlRow } from "./types.js";
 
-/** Maps a configured provider onto the SQL dialect it speaks. D1 and unknown providers have no raw executor. */
+/** Maps a configured provider onto the SQL dialect it speaks. Unknown providers have no raw executor. */
 export function toDialect(provider: SchemaProvider): Dialect {
-	if (provider === "sqlite" || provider === "sqlite-native") return "sqlite";
+	if (provider === "sqlite" || provider === "sqlite-native" || provider === "d1") return "sqlite";
 	if (provider === "postgres" || provider === "mysql") return provider;
 	throw new Error(`TheAuth schema: unsupported provider "${provider}"`);
 }
@@ -17,6 +17,11 @@ function asRows(value: unknown): SqlRow[] {
 	return [];
 }
 
+/** A D1 binding. Its `exec` is async and reads every line as a statement, so DDL must be prepared. */
+function isD1Client(client: Record<string, unknown> | undefined): boolean {
+	return ["prepare", "batch", "exec"].every((name) => typeof client?.[name] === "function");
+}
+
 /** Raw executor over the Drizzle instance's underlying client. */
 export function createExecutor(db: Database, provider: SchemaProvider): SqlExecutor {
 	const dialect = toDialect(provider);
@@ -25,6 +30,20 @@ export function createExecutor(db: Database, provider: SchemaProvider): SqlExecu
 
 	if (dialect === "sqlite") {
 		const session = anyDb.session;
+		const all: SqlExecutor["all"] = async (sql) => asRows(await anyDb.all(sql));
+		if (isD1Client(session?.client)) {
+			const d1 = session.client as D1DatabaseBinding;
+			return {
+				dialect,
+				run: async (sql) => {
+					await anyDb.run(sql);
+				},
+				all,
+				batch: async (statements) => {
+					await d1.batch(statements.map((sql) => d1.prepare(sql)));
+				},
+			};
+		}
 		let write: (sql: string) => Promise<void>;
 		if (session?.client?.exec) {
 			write = async (sql) => {
@@ -42,7 +61,7 @@ export function createExecutor(db: Database, provider: SchemaProvider): SqlExecu
 		return {
 			dialect,
 			run: write,
-			all: async (sql) => asRows(await anyDb.all(sql)),
+			all,
 		};
 	}
 

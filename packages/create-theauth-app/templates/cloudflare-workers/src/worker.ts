@@ -5,6 +5,7 @@
  *   wrangler d1 create __APP_NAME__-db      (paste the id into wrangler.toml)
  *   wrangler secret put SESSION_SECRET
  *   wrangler secret put ADMIN_API_KEY
+ *   npm run db:migrate
  *   wrangler deploy
  */
 
@@ -45,7 +46,8 @@ app.all("/api/*", async (c) => {
 		database: {
 			provider: "d1",
 			binding: c.env.DB,
-			// Set skipMigrations: true once you've run `wrangler d1 migrations apply`
+			// D1 tables come from `npm run db:migrate:local` (or `db:migrate` for the deployed one).
+			skipMigrations: true,
 		},
 		auth: {
 			session: {

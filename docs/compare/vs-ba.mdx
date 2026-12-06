@@ -6,9 +6,9 @@ icon: code-compare
 
 better-auth and theAuth are both open-source TypeScript auth libraries, and they start from different places. better-auth grew out of human sign-in and added a plugin system on top. theAuth is built around identities that can be humans, agents or devices, so permissions, delegation and audit apply to all of them.
 
-better-auth is the larger project with the larger community, and it has an agent plugin of its own. Its latest stable release on 2026-10-31 was v1.7.14, published 2026-10-26 (GitHub API). This page lists what each documents, with the source for each row, so you can check the rows that matter to you. Where we did not verify a row for better-auth, we left it out instead of guessing. Last checked: 2026-10-31. The "did not find" statements below were last fetched on 2026-10-18 and have not all been re-read.
+better-auth has an agent plugin of its own. Its latest stable release on 2026-10-31 was v1.7.14, published 2026-10-26 (GitHub API). This page lists what each documents, with the source for each row, so you can check the rows that matter to you. Where we did not verify a row for better-auth, we left it out instead of guessing. Last checked: 2026-10-31. The "did not find" statements below were last fetched on 2026-10-18 and have not all been re-read.
 
-Status words for theAuth rows: "Published" means it is in the npm release `@glinr/theauth` 1.2.0 (`latest` on 2026-10-31) or the Go release named. "Release branch" means it is in the repository and not in a published npm release.
+Status words for theAuth rows: "Published" means it is in the npm release `@glinr/theauth` 2.1.0 (`latest` on 2026-12-05) or the Go release named.
 
 A migration guide is available: [Migrate from better-auth](/migrate/from-better-auth).
 
@@ -34,41 +34,39 @@ These come from our own repository. For each of the five differentiators below w
 
 | Capability | theAuth | theAuth status |
 |---|---|---|
-| Approvals bound to the arguments the human saw, with a mismatch code | Canonical hash of action, resource and arguments, spent once | Release branch |
-| Tamper evident audit chain with Ed25519 signed checkpoints and portable receipts | Chained rows, Merkle tree head signed with Ed25519, inclusion and consistency proofs | Published (1.2.0) |
-| Verifier in TypeScript for the Go library's signed head checkpoints | Detects tail truncation of a Go chain | Release branch |
-| Revocation that reaches issued MCP tokens | A signed delegation claim and a shared denylist, checked live, cached or offline | Release branch |
-| Devices as principals: enrollment, offline signed policy bundles | `device` principal with the same permissions, delegation and audit | Release branch |
-| MQTT broker authorization | Backend for EMQX and Mosquitto, tested against EMQX 5.8.6 and Mosquitto 2.0.15 | Release branch (Go) |
-| ROS 2 permissions | Export to SROS2 and DDS Security files, tested with enforcement on ROS 2 Humble | Release branch |
-| Go library with the same model | Memory, SQLite, Postgres and MySQL stores | Published (Go v2.12.0) |
+| Approvals bound to the arguments the human saw, with a mismatch code | Canonical hash of action, resource and arguments, spent once | Published (npm 2.1.0) |
+| Tamper evident audit chain with Ed25519 signed checkpoints and portable receipts | Chained rows, Merkle tree head signed with Ed25519, inclusion and consistency proofs | Published (npm 2.1.0) |
+| Verifier in TypeScript for the Go library's signed head checkpoints | Detects tail truncation of a Go chain | Published (npm 2.1.0) |
+| Revocation that reaches issued MCP tokens | A signed delegation claim and a shared denylist, checked live, cached or offline | Published (npm 2.1.0) |
+| Devices as principals: enrollment, offline signed policy bundles | `device` principal with the same permissions, delegation and audit | Published (npm 2.1.0) |
+| MQTT broker authorization | Backend for EMQX and Mosquitto, tested against EMQX 5.8.6 and Mosquitto 2.0.15 | Published (Go v2.14.0) |
+| ROS 2 permissions | Export to SROS2 and DDS Security files, tested with enforcement on ROS 2 Humble | Published (npm 2.1.0) |
+| Go library with the same model | Memory, SQLite, Postgres and MySQL stores | Published (Go v2.14.0) |
 | No `node:crypto` imports in core | Runs on Workers, Deno and Bun | Published |
-
-"Release branch" means the code is written and tested but is not in the npm or Go release you get today (npm `@glinr/theauth` is 1.2.0). Check the [GitHub releases](https://github.com/glincker/theauth/releases) before you rely on a row.
 
 ## Where better-auth is ahead or equal
 
-- Adoption and ecosystem. better-auth had 30.5k GitHub stars on 2026-10-31 (GitHub API) and a large plugin and integration community. It also ships more named social providers than we do. We counted 36 provider source files in its repository on 2026-10-18, which is a file count and not a figure from its docs. theAuth is new and has no user numbers we can quote.
+- Plugins. better-auth documents a wide plugin and integration list.
 - Databases. better-auth documents Kysely (SQLite and D1, PostgreSQL, MySQL, MSSQL), Prisma, Drizzle and MongoDB. theAuth has Drizzle and a Prisma adapter, and the Go library has memory, SQLite, Postgres and MySQL. If you need MongoDB or MSSQL, better-auth covers it today. Redis in better-auth is secondary storage, not a database.
 - MCP. Both ship an OAuth 2.1 server for MCP, so that alone does not separate them.
 - Approvals. Both support human approval of agent actions. The difference is the argument binding noted above.
-- SAML. theAuth's SAML verifier has not had an independent audit, and the docs say so. Treat it as experimental.
+- SAML. SAML support in theAuth is experimental.
 
 ## Pick theAuth if
 
 - Your app runs AI agents, devices or robots that need their own identity, scoped permissions, delegation and an audit trail.
 - You want one model across TypeScript and Go services.
-- You need approvals tied to the exact arguments, or revocation that reaches tokens already issued, and you can run the release branch or wait for the release.
+- You need approvals tied to the exact arguments, or revocation that reaches tokens already issued. Both ship in npm `@glinr/theauth` 2.1.0.
 
 ## Pick better-auth if
 
-- You are building a human-facing web app and want the larger community and ecosystem.
+- You are building a human-facing web app and want its plugin ecosystem.
 - You need a database or provider that theAuth does not cover. Check both lists first.
 - You want its agent plugin and are fine with it being marked not yet stable.
 
 ## Related
 
-If theAuth is the wrong fit, read [When not to use theAuth](/when-not-to-use).
+To check the fit, read [Choosing theAuth](/when-not-to-use).
 
 <CardGroup cols={2}>
   <Card title="Migrate from better-auth" href="/migrate/from-better-auth" icon="arrow-right-arrow-left">

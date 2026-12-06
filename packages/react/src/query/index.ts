@@ -1,3 +1,5 @@
+"use client";
+
 export type { TheAuthQueryProviderProps } from "./client-context.js";
 export {
 	AuthQueryError,

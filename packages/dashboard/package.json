@@ -18,20 +18,26 @@
   ],
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
-    }
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./styles.css": {
+      "types": "./styles.css.d.ts",
+      "default": "./dist/styles.css"
+    },
+    "./package.json": "./package.json"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "styles.css.d.ts"
   ],
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "build:lib": "tsc --noEmit && vite build --mode lib",
-    "build:app": "tsc --noEmit && vite build --mode app",
+    "build": "pnpm build:app && pnpm build:lib && node scripts/check-pack.mjs",
+    "build:lib": "tsc -p tsconfig.build.json && vite build --mode css",
+    "build:app": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "clean": "rm -rf dist",

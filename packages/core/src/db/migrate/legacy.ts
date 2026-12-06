@@ -21,8 +21,17 @@ export function buildLegacyRenames(dialect: Dialect): string[] {
 	});
 }
 
+/** Where queries are limited (D1), list the legacy tables once instead of trying every rename. */
+async function pendingRenames(exec: SqlExecutor): Promise<string[]> {
+	const renames = buildLegacyRenames(exec.dialect);
+	if (!exec.batch) return renames;
+	const rows = await exec.all("SELECT name AS name FROM sqlite_master WHERE type = 'table'");
+	const present = new Set(rows.map((r) => String(r.name)));
+	return renames.filter((sql) => present.has(sql.split(" ")[2] ?? ""));
+}
+
 export async function renameLegacyTables(exec: SqlExecutor): Promise<void> {
-	for (const sql of buildLegacyRenames(exec.dialect)) {
+	for (const sql of await pendingRenames(exec)) {
 		try {
 			await exec.run(sql);
 		} catch {

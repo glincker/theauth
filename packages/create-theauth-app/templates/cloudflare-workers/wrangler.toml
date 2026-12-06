@@ -7,3 +7,11 @@ compatibility_flags = ["nodejs_compat"]
 binding = "DB"
 database_name = "__APP_NAME__-db"
 database_id = "YOUR_D1_DATABASE_ID_HERE"
+
+# theAuth lazy-imports every database driver. This Worker only uses D1, so the others are stubbed
+# out. Without this, wrangler cannot bundle: Could not resolve "pg".
+[alias]
+"pg" = "./src/unused-db-driver.cjs"
+"mysql2" = "./src/unused-db-driver.cjs"
+"better-sqlite3" = "./src/unused-db-driver.cjs"
+"@libsql/client" = "./src/unused-db-driver.cjs"

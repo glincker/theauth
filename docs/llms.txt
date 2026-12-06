@@ -2,17 +2,17 @@
 
 > Open-source auth for AI agents and humans. Agent identity, delegation, MCP OAuth 2.1, passkeys and SSO for TypeScript.
 
-Install the SDK with `pnpm add @glinr/theauth`. These pages describe the repository, which can be ahead of npm: on 2026-12-03 npm served 1.2.0 of the core package. Check https://github.com/glincker/theauth/blob/main/docs/NPM-STATUS.md. The full text of every page is in llms-full.txt.
+Install the SDK with `pnpm add @glinr/theauth`. These pages describe the repository, which can be ahead of npm, so check `npm view @glinr/theauth version`. The full text of every TypeScript page is in llms-full.txt. For the Go library (`github.com/glincker/theauth-go/v2`), use the Go section at the end.
 
 ## Docs
 
 - [theAuth](https://docs.theauth.dev/): Open-source auth for AI agents and humans. Agent identity, permissions, delegation, audit and MCP OAuth, plus human sign in and 48 OAuth providers, in one TypeScript SDK.
 - [Core concepts](https://docs.theauth.dev/concepts): The mental model you need before touching code. Agents, permissions, delegation, audit, trust, MCP.
-- [Quickstart](https://docs.theauth.dev/quickstart): Two five-minute tracks. Add agent auth (identity, permissions, audit) or human auth (email and password), or both. Scaffold a Next.js SaaS with one command.
-- [Dev mode: local agent auth server in one command](https://docs.theauth.dev/dev-mode): Start a local theAuth server with npx theauth dev. It seeds a demo user, two agents, a delegation and a policy check in under a minute.
+- [Quickstart](https://docs.theauth.dev/quickstart): Two five-minute tracks. Add agent auth (identity, permissions, audit) or human auth (email and password), or both. Or scaffold a Hono MCP server.
+- [Dev mode: local agent auth server in one command](https://docs.theauth.dev/dev-mode): Start a local theAuth server with npx @glinr/theauth-cli dev. It seeds a demo user, two agents, a delegation and a policy check in under a minute.
 - [Works with](https://docs.theauth.dev/works-with): The frameworks, runtimes, identity providers, databases and client platforms theAuth works with.
 - [Packages and status](https://docs.theauth.dev/packages): Every theAuth package with its version and maturity, the supported databases, framework adapters and the known limits you should read before relying on it.
-- [What's new](https://docs.theauth.dev/whats-new): What changed in the TypeScript SDK across the agent accountability, tool guard and revocation work, and what the pending release contains.
+- [What's new](https://docs.theauth.dev/whats-new): What changed in the TypeScript SDK across the agent accountability, tool guard and revocation work.
 - [Add to an existing app](https://docs.theauth.dev/add-to-existing-app): Drop theAuth into an app that already has human auth. Clerk, Auth.js, better-auth, or your own.
 - [Configuration](https://docs.theauth.dev/configuration): Reference for the `createTheAuth()` options in `TheAuthConfig`. Covers database providers, agent settings, session config, password reset, and which options createTheAuth actually reads.
 - [Database setup](https://docs.theauth.dev/database): Configure theAuth with SQLite, native SQLite, libSQL (Turso), Postgres, or Cloudflare D1. MySQL is not supported in this release. Covers connection setup, migration, WAL mode for native SQLite, and skipping auto-migrations.
@@ -158,7 +158,7 @@ Install the SDK with `pnpm add @glinr/theauth`. These pages describe the reposit
 - [Find and remove unused permissions from an AI agent](https://docs.theauth.dev/tutorials/remove-unused-agent-permissions): Replay recorded decisions to see which agent grants were never used, propose a smaller set, and preview what it would deny. Runnable TypeScript.
 - [Prove what your AI agent did without sharing your database](https://docs.theauth.dev/tutorials/verifiable-agent-receipts): Sign a checkpoint of your agent audit log, mint a receipt for one decision, and let a counterparty verify it offline with a public key. Runnable TypeScript.
 - [Revoke an agent's MCP access and watch it fail on the next request](https://docs.theauth.dev/tutorials/live-revocation): Delegate a read only MCP token to a sub-agent, call a tool, get denied, revoke the parent delegation, and see the same token rejected at once. Then compare cached and offline freshness. Runnable TypeScript.
-- [MCP OAuth 2.1](https://docs.theauth.dev/mcp): Configure theAuth as an OAuth 2.1 authorization server for the Model Context Protocol. Implements PKCE S256, RFC 9728, RFC 8414, RFC 8707, and RFC 7591.
+- [MCP OAuth 2.1](https://docs.theauth.dev/mcp.md): Configure theAuth as an OAuth 2.1 authorization server for the Model Context Protocol. Implements PKCE S256, RFC 9728, RFC 8414, RFC 8707, and RFC 7591.
 - [MCP server grants](https://docs.theauth.dev/mcp-grants): Enable client_credentials, RFC 8693 token exchange, jwt-bearer (ID-JAG) and private_key_jwt client authentication on the MCP authorization server.
 - [MCP token revocation](https://docs.theauth.dev/mcp-revocation): How revoking a delegation, an agent, a session or a token reaches MCP access tokens, the three freshness modes, the introspection endpoint, and where revocation stops short.
 - [MCP client compatibility](https://docs.theauth.dev/mcp-client-compat): The lenientClients options that relax strict MCP request checks for real-world clients, what each one gives up, and a recommended profile.
@@ -203,10 +203,10 @@ Install the SDK with `pnpm add @glinr/theauth`. These pages describe the reposit
 - [UI components](https://docs.theauth.dev/ui-components): Drop-in React components for sign-in, sign-up, password reset, 2FA, and OAuth buttons from @glinr/theauth-ui. Tailwind-based, wired to TheAuthProvider automatically.
 - [UI headless](https://docs.theauth.dev/ui-headless): Unstyled, accessible React components for session lists, API and agent tokens, device approval and step-up re-authentication from @glinr/theauth-ui-headless. You bring the copy and the CSS.
 - [Publish theAuth components and MCP server](https://docs.theauth.dev/publishing): Install theAuth React components with the shadcn CLI, or list the theAuth MCP server in the official MCP Registry for discovery.
-- [Admin dashboard](https://docs.theauth.dev/dashboard): Embed `TheAuthDashboard` from `@glinr/theauth-dashboard` to manage agents, permissions, delegation chains, and audit logs. Runs standalone via `npx theauth dashboard`.
+- [Admin dashboard](https://docs.theauth.dev/dashboard): Embed `TheAuthDashboard` from `@glinr/theauth-dashboard` to manage agents, permissions, delegation chains, and audit logs. Runs standalone via `npx @glinr/theauth-cli dashboard`.
 - [Terraform provider](https://docs.theauth.dev/terraform): Manage theAuth agents, permissions, API keys, and organizations as Terraform resources.
 - [Prisma adapter](https://docs.theauth.dev/prisma): Read and write the main theAuth tables through an existing PrismaClient via @glinr/theauth-prisma. Supports Prisma transactions without requiring Drizzle as a second ORM client.
-- [Compliance](https://docs.theauth.dev/compliance): How TheAuth audit records and access controls map to EU AI Act, NIST, SOC 2, and ISO 42001 themes. Reports and control mapping only, not a certification.
+- [Compliance](https://docs.theauth.dev/compliance): How TheAuth audit records and access controls map to EU AI Act, NIST, SOC 2, and ISO 42001 themes. Reports and control mapping.
 - [Verifiable credential exports](https://docs.theauth.dev/compliance/verifiable-credentials): Export audit records as signed W3C Verifiable Credentials that a third party can verify against your issuer key.
 - [GDPR data rights](https://docs.theauth.dev/gdpr): Data export, account deletion, and account anonymization endpoints that support GDPR data subject requests.
 - [Password breach checking](https://docs.theauth.dev/hibp): Reject or warn on passwords found in known data breaches using the HaveIBeenPwned Pwned Passwords API and theAuth's createHibpModule.
@@ -261,4 +261,77 @@ Install the SDK with `pnpm add @glinr/theauth`. These pages describe the reposit
 - [theAuth vs Hanko](https://docs.theauth.dev/compare/vs-hanko): theAuth versus Hanko across passkey support, OAuth providers, agent identity, MCP OAuth, RBAC, and licensing. Includes a clear decision framework for each tool.
 - [theAuth vs Casdoor](https://docs.theauth.dev/compare/vs-casdoor): theAuth as an in-process TypeScript library versus Casdoor as a standalone Go IAM service. Compares MCP OAuth 2.1, agent identity, LDAP, RBAC, and deployment model.
 - [theAuth vs paid auth platforms](https://docs.theauth.dev/compare/vs-paid): theAuth versus Clerk and Auth0: open-source self-hosted against managed platforms. Covers cost, data residency, agent identity gaps, and when each fits.
-- [When not to use theAuth](https://docs.theauth.dev/when-not-to-use): Cases where another auth tool fits better than theAuth, with links to Better Auth, Auth.js, Clerk, Auth0, Keycloak and lower-level Go libraries.
+- [Choosing theAuth](https://docs.theauth.dev/when-not-to-use): What theAuth is for and when another kind of tool fits better, with links to Better Auth, Auth.js, Clerk, Auth0, Keycloak and lower-level Go libraries.
+
+## Go library docs
+
+A separate library from the TypeScript SDK. Rules for coding assistants are in https://raw.githubusercontent.com/glincker/theauth-go/main/llms.txt.
+
+- [theAuth for Go](https://docs.theauth.dev/go/index): A Go auth library that ships OAuth 2.1 MCP authorization, agent identities, and revocable delegation chains in a single import.
+- [Overview](https://docs.theauth.dev/go/getting-started/overview): theauth-go is a Go auth library that covers the full authentication and authorization stack behind a single go get.
+- [Installation](https://docs.theauth.dev/go/getting-started/installation): Getting theauth-go into a Go module is a single go get.
+- [Quick Start](https://docs.theauth.dev/go/getting-started/quick-start): This walks through the smallest working theauth-go server: an in-memory store, magic links, and email/password sign-in, wired to a chi router in a handful of lines.
+- [Storage Backends](https://docs.theauth.dev/go/getting-started/storage-backends): theauth-go ships four built-in storage adapters (memory, Postgres, MySQL and, as a separate module, SQLite).
+- [Example Apps](https://docs.theauth.dev/go/getting-started/example-apps): The repository ships runnable example applications covering every framework integration, OAuth provider, and observability backend.
+- [Capability Interfaces and Choosing a Storage Backend](https://docs.theauth.dev/go/concepts/capability-interfaces): theauth-go does not require one monolithic storage interface.
+- [OAuth 2.1 Primer](https://docs.theauth.dev/go/concepts/oauth21-primer): OAuth 2.1 is the modernization of OAuth 2.0 (RFC 6749) that removes insecure grant types, makes PKCE mandatory for all public clients, and tightens several security defaults.
+- [MCP Authorization](https://docs.theauth.dev/go/concepts/mcp-authorization): The Model Context Protocol (MCP) specification (2025-11-25 and the draft revision) mandates OAuth 2.1 with PKCE for any MCP server that exposes tools over HTTP.
+- [Authorization Server](https://docs.theauth.dev/go/concepts/authorization-server): theauth-go ships a complete OAuth 2.1 Authorization Server (AS) behind Config.AuthorizationServer.
+- [Resource Server (mcpresource)](https://docs.theauth.dev/go/concepts/resource-server): The mcpresource module is a zero-dependency Go module for MCP resource servers.
+- [Agent identity and revocation](https://docs.theauth.dev/go/concepts/agent-identity): Make every MCP or agent tool call attributable to a person, and make a revoke take effect on streams that are already open.
+- [PAR + JAR: Pushed Authorization Requests and JWT-Secured Authorization Requests](https://docs.theauth.dev/go/concepts/par-jar): Pushed Authorization Requests (PAR, RFC 9126) and JWT-Secured Authorization Requests (JAR, RFC 9101) are two complementary enhancements to the OAuth 2.1 authorization code flow.
+- [JWT-Bearer Client Authentication and Grant](https://docs.theauth.dev/go/concepts/jwt-bearer): JWT-Bearer (RFC 7523) lets a client or workload prove its identity using a signed JWT instead of a shared secret.
+- [CIBA: Client-Initiated Backchannel Authentication](https://docs.theauth.dev/go/concepts/ciba): CIBA (Client-Initiated Backchannel Authentication, RFC 9509) decouples the consumption device from the authentication device.
+- [Add an OAuth Provider](https://docs.theauth.dev/go/guides/add-oauth-provider): theauth-go ships 12 dedicated OAuth/OIDC providers, a table-driven catalog of 16 more, and OIDC presets.
+- [Enable WebAuthn Passkeys](https://docs.theauth.dev/go/guides/webauthn-passkeys): theauth-go ships a WebAuthn / passkey implementation that covers discoverable login, sign-count replay protection, and single-factor-strong per NIST SP 800-63B.
+- [API Tokens and Device Login](https://docs.theauth.dev/go/guides/api-tokens): Scoped API tokens give scripts, CI jobs and CLIs a credential that is narrower than a user session.
+- [Agent delegation](https://docs.theauth.dev/go/guides/agent-delegation): Register an agent, give it a credential, let a user delegate scope to it, and exchange tokens with RFC 8693.
+- [TOTP Second Factor](https://docs.theauth.dev/go/guides/totp): Add authenticator-app codes and recovery codes to password sign-in, and require recent authentication for sensitive routes.
+- [Add SAML SSO](https://docs.theauth.dev/go/guides/saml-sso): Let each organization sign in through its own SAML 2.0 identity provider, with per-organization connections, SP metadata, and replay protection.
+- [SCIM Provisioning](https://docs.theauth.dev/go/guides/scim-provisioning): Let an identity provider create, update and deactivate users and groups in an organization through the SCIM 2.0 API, authenticated by per-organization bearer tokens.
+- [Role-Based Access Control](https://docs.theauth.dev/go/guides/rbac): Organization-scoped roles and permissions with a seeded catalog, custom roles, a permission-checking middleware, and an optional admin API.
+- [Sender-Constrained Tokens (DPoP)](https://docs.theauth.dev/go/guides/dpop): Bind OAuth access tokens to a client key with RFC 9449 DPoP so a stolen token cannot be replayed.
+- [Protect MCP tools](https://docs.theauth.dev/go/guides/protect-mcp-tools): Guard MCP tools with scope checks, RFC 9470 step-up, structured denials, tools/list security metadata and URL elicitation using the mcpresource module.
+- [Client compatibility profile](https://docs.theauth.dev/go/guides/client-compat): Opt-in switches that relax strict authorization server checks for real-world MCP clients, with the security tradeoff of each one.
+- [Account lifecycle](https://docs.theauth.dev/go/guides/account-lifecycle): Force a password change, disable or delete accounts, cap concurrent sessions, remember trusted devices for TOTP, and read refreshed provider tokens with theauth-go.
+- [Framework adapters](https://docs.theauth.dev/go/guides/framework-adapters): Native middleware for Gin, Echo and Fiber, plus Config.ErrorResponder to shape error responses in one place.
+- [Dynamic Client Registration](https://docs.theauth.dev/go/guides/dynamic-client-registration): Let OAuth clients register themselves with RFC 7591 at POST /oauth/register, including anonymous registration and its rate limit.
+- [CLI Login](https://docs.theauth.dev/go/guides/cli-login): The clientauth package lets any Go CLI sign in to a theauth-go server with the RFC 8628 device grant.
+- [Custom Path Prefix and Dynamic Providers](https://docs.theauth.dev/go/guides/path-prefix-and-dynamic-providers): Two options for apps that already own their public URLs: serve the library under a prefix of your choosing, and let OAuth/OIDC providers change at runtime.
+- [Policy Engine](https://docs.theauth.dev/go/guides/policy-engine): The policy package adds fine-grained authorization on top of sessions and API tokens.
+- [Session management](https://docs.theauth.dev/go/guides/sessions): Optional features layered on the opaque session.
+- [Auth hardening](https://docs.theauth.dev/go/guides/auth-hardening): Opt-in and on-by-default protections added on top of the core flows.
+- [Observability](https://docs.theauth.dev/go/guides/observability): theauth-go ships with a pluggable tracing + metrics surface.
+- [Security doctor](https://docs.theauth.dev/go/guides/security-doctor): (theAuth).Doctor(ctx) inspects the live Config and storage and returns a Report: a summary count per severity and a list of findings, most serious first.
+- [Auth for a Single-Binary Go App](https://docs.theauth.dev/go/guides/single-binary-go-app): This guide builds the shape many self-hosted tools have: one static Go binary, one SQLite file, a web UI or API, and a CLI that signs in as the same users.
+- [Migrating from Hand-Rolled Sessions](https://docs.theauth.dev/go/guides/migrate-from-hand-rolled-sessions): This guide is for an app that already has its own users table, a password column, and a session cookie it issues itself (a random value in a sessions table, a signed cookie, or a gorilla/scs style store).
+- [OAuth hardening, passkey policy and auth events](https://docs.theauth.dev/go/guides/oauth-hardening-and-auth-events): This guide covers the login-security options added to theauth.Config.
+- [Wire OpenTelemetry Tracing](https://docs.theauth.dev/go/guides/opentelemetry-tracing): theauth-go ships a pluggable Tracer adapter.
+- [Stream Audit Logs to Splunk](https://docs.theauth.dev/go/guides/audit-log-splunk): theauth-go ships an append-only async audit log.
+- [Use the SQLite Backend](https://docs.theauth.dev/go/guides/sqlite-storage): storage/sqlite is a pure Go (modernc.org/sqlite, no cgo) adapter that runs on a sql.DB you already own.
+- [Use the Postgres or MySQL Backend](https://docs.theauth.dev/go/guides/postgres-mysql-storage): storage/postgres (pgx) and storage/mysql (database/sql) implement the same optional capabilities as the memory and SQLite adapters, so tokens, device login, session management and closed signup work on either database.
+- [Write a Custom Storage Backend](https://docs.theauth.dev/go/guides/custom-storage-backend): theauth-go's persistence layer is pluggable via the Storage interface.
+- [Shared State for Several Replicas](https://docs.theauth.dev/go/guides/pluggable-stores): Config.Stores moves rate-limit counters, DPoP replay records and the CIMD cache out of process memory so replicas agree.
+- [Device Authorization Grant](https://docs.theauth.dev/go/guides/device-authorization): Let a CLI, TV or MCP client sign in through the authorization server with RFC 8628, without a browser on the device.
+- [Migrating from AWS Cognito to theauth-go](https://docs.theauth.dev/go/guides/migrate-from-cognito): This playbook walks through moving a Cognito user pool to theauth-go.
+- [Migrating from Auth0 to theauth-go](https://docs.theauth.dev/go/guides/migrate-from-auth0): This playbook walks through moving an Auth0 tenant to theauth-go.
+- [Configuration Reference](https://docs.theauth.dev/go/reference/configuration): The theauth.Config struct is the single wiring point for a theauth-go instance.
+- [API stability](https://docs.theauth.dev/go/reference/stability): This document captures what counts as the public API of theauth-go and what guarantees it carries.
+- [Storage Interface](https://docs.theauth.dev/go/reference/storage): The theauth.Storage interface is the single surface a custom backend must implement.
+- [Errors Reference](https://docs.theauth.dev/go/reference/errors): theauth-go exports sentinel errors and structured TheAuthError values.
+- [Metrics Reference](https://docs.theauth.dev/go/reference/metrics): theauth-go emits metrics via the pluggable Metrics adapter (see Wire OpenTelemetry Tracing for wiring details).
+- [Spans Reference](https://docs.theauth.dev/go/reference/spans): theauth-go emits spans via the pluggable Tracer adapter.
+- [Audit Events Reference](https://docs.theauth.dev/go/reference/audit-events): theauth-go emits audit events via EmitAudit.
+- [Threat Model](https://docs.theauth.dev/go/security/threat-model): This page summarizes the security design decisions in theauth-go and the threats it is built to resist.
+- [HTTP security](https://docs.theauth.dev/go/security/http-security): (theAuth).Handler() returns an http.Handler with every route Mount registers, for net/http without chi:
+- [Releases and Verification](https://docs.theauth.dev/go/security/releases): Every theauth-go release artifact is signed with cosign keyless signing via Sigstore OIDC (GitHub Actions identity).
+- [Benchmarks](https://docs.theauth.dev/go/security/benchmarks): theauth-go ships a benchmark gate that runs on every pull request and fails if any curated benchmark regresses more than 25% (the default threshold).
+- [SOC 2 Trust Services Criteria Mapping](https://docs.theauth.dev/go/security/compliance-soc2): How theauth-go maps to the AICPA Trust Services Criteria, and what the operator must still implement.
+- [GDPR Data Handling Reference](https://docs.theauth.dev/go/security/compliance-gdpr): Applies to: Deployments of theauth-go that process personal data of EU/EEA data subjects.
+- [General migration guide](https://docs.theauth.dev/go/migrations/migration-guide): This document captures the consumer-visible deltas between adjacent minor and major releases.
+- [Migrating to /v2](https://docs.theauth.dev/go/migrations/to-v2-module-path): Summary: the module path is now github.com/glincker/theauth-go/v2.
+- [Migrating from v2.3 to v2.4](https://docs.theauth.dev/go/migrations/v2.3-to-v2.4): Summary: All additions in v2.4 are fully additive.
+- [Migrating from v2.0 to v2.1](https://docs.theauth.dev/go/migrations/v2.0-to-v2.1): Summary: Internal architecture reorganization.
+- [Migrating from v1.0 to v2.0](https://docs.theauth.dev/go/migrations/v1.0-to-v2.0): v2.0 is additive.
+- [Migrating from v0.7 to v1.0](https://docs.theauth.dev/go/migrations/v0.7-to-v1.0): v1.0 is the first production-ready release.
+- [Changelog](https://docs.theauth.dev/go/changelog): All notable changes to theauth-go are recorded below.
