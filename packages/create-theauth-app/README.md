@@ -25,7 +25,7 @@ State of version 0.6.1, checked on 2026-12-05 with a packed build of this reposi
 | Template | Stack | State |
 | --- | --- | --- |
 | `hono-mcp` | Hono server, MCP OAuth 2.1 | Installs, typechecks and starts |
-| `next-saas` | Next.js App Router, theAuth | Installs, typechecks, builds, and `next dev` serves `/` and `/agents`. No sign-in screens: the sign-in and sign-out links return 404, and the agents list calls a route that does not exist |
+| `next-saas` | Next.js App Router, theAuth | Installs, typechecks and builds. Under `next dev`: sign up, sign in, sign out, and listing and creating your own agents. Production needs email verification and `THEAUTH_URL` first, see the template README |
 | `cloudflare-workers` | Hono on Workers, D1 | Installs, typechecks, passes `wrangler deploy --dry-run`, and creates and lists agents under `wrangler dev` with a local D1. Not tried on a deployed Worker |
 | `expo-mobile` | Expo Router, React Native | Coming soon |
 

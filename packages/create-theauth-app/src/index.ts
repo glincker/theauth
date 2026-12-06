@@ -39,9 +39,7 @@ export function nextSteps(rel: string, pm: PackageManager, template: Template): 
 	steps.push(`${runCmd} dev`);
 	if (template === "hono-mcp")
 		steps.push(`${runCmd} doctor   # checks the setup, add --live to probe the server`);
-	if (template === "next-saas") {
-		steps.push("", "Optional: sign-in UI as source you own", "npx @glinr/theauth-cli add sign-in");
-	}
+	if (template === "next-saas") steps.push("# open http://localhost:3000/sign-up");
 	return steps;
 }
 

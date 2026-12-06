@@ -12,7 +12,6 @@
   },
   "dependencies": {
     "@glinr/theauth-nextjs": "__WORKSPACE__",
-    "@glinr/theauth-react": "__WORKSPACE__",
     "__DB_DRIVER__": "__DB_DRIVER_VERSION__",
     "drizzle-orm": "^0.45.2",
     "@glinr/theauth": "__WORKSPACE__",

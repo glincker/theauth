@@ -4,9 +4,120 @@
 	box-sizing: border-box;
 }
 
+:root {
+	color-scheme: dark;
+}
+
 body {
 	margin: 0;
 	font-family: system-ui, -apple-system, sans-serif;
 	background: #0a0a0a;
 	color: #ededed;
+}
+
+a {
+	color: #c9a84c;
+}
+
+.page {
+	min-height: 100vh;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 1.25rem;
+	padding: 4rem 1rem;
+}
+
+.page-centered {
+	justify-content: center;
+	text-align: center;
+}
+
+.muted {
+	margin: 0;
+	color: #9a9a9a;
+}
+
+.error {
+	margin: 0;
+	color: #ff8a80;
+}
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 1rem;
+}
+
+.button {
+	display: inline-block;
+	padding: 0.6rem 1.4rem;
+	border: 0;
+	border-radius: 0.5rem;
+	background: #c9a84c;
+	color: #0a0a0a;
+	font: inherit;
+	font-weight: 600;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.button-secondary {
+	background: #333;
+	color: #ededed;
+}
+
+.button:disabled {
+	opacity: 0.6;
+	cursor: wait;
+}
+
+.form,
+.list {
+	width: 100%;
+	max-width: 24rem;
+}
+
+.form {
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
+}
+
+.form label {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+}
+
+.form label.inline {
+	flex-direction: row;
+	align-items: center;
+}
+
+.form input:not([type="checkbox"]) {
+	padding: 0.6rem;
+	border: 1px solid #444;
+	border-radius: 0.5rem;
+	background: #111;
+	color: inherit;
+	font: inherit;
+}
+
+.list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.list li {
+	display: flex;
+	justify-content: space-between;
+	gap: 1rem;
+	margin-bottom: 0.75rem;
+	padding: 1rem;
+	border-radius: 0.5rem;
+	background: #111;
+	overflow-wrap: anywhere;
 }

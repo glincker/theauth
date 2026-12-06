@@ -73,16 +73,45 @@ describe("starter regressions", () => {
 		});
 	}
 
-	it("next-saas keeps the provider behind a client boundary and has no schema push", async () => {
+	it("next-saas has no schema push", async () => {
 		const target = await scaffoldDemo("next-saas");
-		const layout = await readFile(join(target, "src/app/layout.tsx"), "utf-8");
-		expect(layout).not.toContain("@glinr/theauth-react");
-		const providers = await readFile(join(target, "src/app/providers.tsx"), "utf-8");
-		expect(providers.startsWith('"use client";')).toBe(true);
 		const manifest = await manifestOf(target);
 		expect(manifest.scripts).not.toHaveProperty(["db:push"]);
 		expect(manifest.devDependencies).not.toHaveProperty(["drizzle-kit"]);
 		expect(existsSync(join(target, "drizzle.config.ts"))).toBe(false);
+	});
+
+	it("next-saas ships sign-up, sign-in and sign-out on the library's routes", async () => {
+		const target = await scaffoldDemo("next-saas");
+		const read = (rel: string) => readFile(join(target, rel), "utf-8");
+		for (const page of ["sign-in", "sign-up"]) {
+			expect(await read(`src/app/${page}/page.tsx`)).toContain(`mode="${page}"`);
+		}
+		expect(await read("src/app/auth-form.tsx")).toContain("/api/auth/auth/email/");
+		expect(await read("src/app/sign-out-button.tsx")).toContain("/api/auth/auth/sign-out");
+		expect(await read("src/app/agents/create-agent-form.tsx")).toContain('"/api/auth/agents"');
+		const sources = (await allFiles(join(target, "src"))).filter((f) => /\.tsx?$/.test(f));
+		for (const file of sources) {
+			const text = await readFile(file, "utf-8");
+			// The session stays in the httpOnly cookie, and no page links to a missing route.
+			expect(text, file).not.toMatch(/localStorage|sessionStorage|console\.|style=\{/);
+			expect(text, file).not.toMatch(/href="\/api\//);
+			expect(text, file).not.toContain("@glinr/theauth-react");
+		}
+	});
+
+	it("next-saas keeps agent routes behind the default owner-scoped session check", async () => {
+		const target = await scaffoldDemo("next-saas");
+		const read = (rel: string) => readFile(join(target, rel), "utf-8");
+		const route = await read("src/app/api/auth/[...theauth]/route.ts");
+		expect(route).not.toMatch(/authenticate:|allowUnauthenticated|csrf:/);
+		const agents = await read("src/app/agents/page.tsx");
+		expect(agents).toContain('redirect("/sign-in")');
+		expect(agents).toContain("agent.list({ userId: user.id })");
+		const instance = await read("src/lib/theauth.ts");
+		expect(instance).toContain("agents: { enabled: true }");
+		expect(instance).toContain("beforeAgentCreate");
+		expect(instance).toContain("requireVerification: !isDev");
 	});
 
 	it("cloudflare-workers pins matching types, stubs unused drivers and skips boot migrations", async () => {

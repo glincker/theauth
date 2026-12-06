@@ -107,7 +107,7 @@ theAuth uses [Drizzle ORM](https://orm.drizzle.team) under the hood. You pick a 
     };
     ```
 
-    The D1 provider takes a `binding` instead of a `url`. Set `skipMigrations: true` if you create the tables yourself.
+    The D1 provider takes a `binding` instead of a `url`. theAuth creates and upgrades its tables on startup, sending the schema statements in `batch()` calls. In 2.1.0 this threw `unsupported provider "d1"`, so set `skipMigrations: true` there. Set it too if you create the tables yourself, for example with Wrangler migrations, which also keeps schema queries out of your requests.
   </Tab>
 </Tabs>
 

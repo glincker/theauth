@@ -25,7 +25,7 @@ npm create @glinr/theauth-app@latest
 
 `pnpm create @glinr/theauth-app@latest` and `bunx @glinr/create-theauth-app@latest` work the same way. Version 0.6.0 crashes on start with a `SyntaxError`; if npm still serves it, use `theauth init` below.
 
-The CLI asks for a directory, a template, a package manager and a database driver, and writes generated secrets to `.env` or `.dev.vars`. The templates are Hono MCP, Next.js SaaS and Cloudflare Workers. Fixes to the last two are not in 0.6.0 and need the next release (checked 2026-12-05). The Next.js template ships without sign-in screens.
+The CLI asks for a directory, a template, a package manager and a database driver, and writes generated secrets to `.env` or `.dev.vars`. The templates are Hono MCP, Next.js SaaS and Cloudflare Workers. Fixes to the last two are not in 0.6.0 and need the next release (checked 2026-12-05). The Next.js template has sign-up, sign-in and an agents page, and needs email verification set up before production.
 
 <Frame caption="Your app, the theAuth handler, a session cookie and a protected route.">
   <img src="/images/diagrams/theauth-add-to-existing-app.jpg" alt="Your app mounts the theAuth handler, theAuth issues a session cookie, and protected routes read that session." />
@@ -451,7 +451,7 @@ database_name = "theauth"
 database_id = "<your-database-id>"
 ```
 
-Run `npx wrangler d1 execute theauth --file=./theauth-schema.sql` to apply the schema yourself (and set `skipMigrations: true` inside `database`), or leave it at its default of `false` and theAuth creates the tables with `CREATE TABLE IF NOT EXISTS` on startup.
+Run `npx wrangler d1 execute theauth --file=./theauth-schema.sql` to apply the schema yourself (and set `skipMigrations: true` inside `database`), or leave it at its default of `false` and theAuth creates and upgrades the tables on startup (needs a version after 2.1.0). A Worker that calls `createTheAuth` on every request repeats that schema check each time, so apply the SQL yourself in production.
 
 <Info>
 `createTheAuth` is always async, not only with D1. Workers and Deno both support top-level await, so you can also initialize outside the handler if you use a module worker.

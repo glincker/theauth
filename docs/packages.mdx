@@ -14,7 +14,7 @@ Read these before you rely on theAuth in production.
 - **The cookie session cache is experimental and opt in.** It can lag a revocation by up to its `maxAge`. See [session hardening](/session-hardening).
 - **MySQL is not supported yet.** `provider: "mysql"` throws unless you pass `experimental: true`. The contract suite runs against MySQL 8.4 in CI.
 - **Postgres CI covers the contract suites.** The dialect and store contract suites run against Postgres 17 in CI, not the full test suite. Only the `pg` driver is supported.
-- **D1 is not tested in CI or by hand yet.** The generated SQLite SQL is applied with `skipMigrations: true`.
+- **D1 has not been tried on a deployed database.** Automatic migrations are tested against a stand-in binding in CI and were run by hand against local D1 under miniflare (2026-12-05).
 - **Client ID metadata documents (CIMD) on Workers and Deno.** Deno uses `node:dns` like Node. Workers need `createDohResolver()`, or `"none"` with `allowedHosts`. DNS rebinding cannot be fully closed without `allowedHosts`. See [CIMD](/mcp-client-id-metadata).
 - **No published third party security audit.** CI runs tests and CodeQL, which is not a substitute for one.
 
@@ -25,7 +25,7 @@ Read these before you rely on theAuth in production.
 | `sqlite` (sql.js) | Tests, CI, demos. In memory only. | Yes |
 | `sqlite-native` (better-sqlite3) | One process, a database file on disk. | Yes |
 | `postgres` (`pg`) | Several instances or real traffic. | Contract suites, Postgres 17 |
-| `d1` | Cloudflare Workers. | No |
+| `d1` | Cloudflare Workers. | Migrations only, against a stand-in binding |
 | `mysql` | Not supported yet, needs `experimental: true`. | Contract suites, MySQL 8.4 |
 
 The Prisma adapter reads and writes theAuth tables from code that already uses Prisma. Picking a store and a secondary store: [choose storage](/choose-storage).

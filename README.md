@@ -108,7 +108,7 @@ Checked against the npm registry on 2026-12-05. Details: [what npm serves](docs/
 | `@glinr/theauth-cli`, `@glinr/theauth-client`, `@glinr/theauth-mcp` | 1.4.0, 1.3.0 and 2.0.0 on npm |
 | `@glinr/create-theauth-app` | 0.6.0 on npm crashes on start with a `SyntaxError`. Fixes for that and for the Next.js and Cloudflare Workers templates are in this repository and need the 0.6.1 release; until then install the packages directly |
 | SAML | Experimental, no independent audit |
-| Databases | SQLite is tested in CI. Postgres 17 and MySQL 8.4 contract suites run in [their own workflow](.github/workflows/db-matrix.yml). MySQL still needs `experimental: true`. D1 is untested ([details](docs/packages.mdx)) |
+| Databases | SQLite is tested in CI. Postgres 17 and MySQL 8.4 contract suites run in [their own workflow](.github/workflows/db-matrix.yml). MySQL still needs `experimental: true`. D1 is tested against a stand-in binding, not a deployed database ([details](docs/packages.mdx)) |
 
 Version rules are in [STABILITY.md](STABILITY.md).
 

@@ -1,5 +1,5 @@
 import { theAuthNextjs } from "@glinr/theauth-nextjs";
-import { getTheAuth } from "@/lib/theauth";
+import { getTheAuth, publicUrl } from "@/lib/theauth";
 
 // Build the handlers on first request so the database connection is not opened
 // while `next build` evaluates this module.
@@ -8,7 +8,15 @@ let handlers: Handlers | null = null;
 
 async function getHandlers(): Promise<Handlers> {
 	if (!handlers) {
-		handlers = theAuthNextjs(await getTheAuth(), { basePath: "/api/auth" });
+		const auth = await getTheAuth();
+		const origin = publicUrl();
+		// Management routes accept only a valid session and limit it to its own rows.
+		// Passing `authenticate` here would remove that limit.
+		handlers = theAuthNextjs(auth, {
+			basePath: "/api/auth",
+			routes: { mcp: false, explain: false, devices: false },
+			...(origin && { trustedOrigins: [origin] }),
+		});
 	}
 	return handlers;
 }
