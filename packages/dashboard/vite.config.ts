@@ -5,35 +5,26 @@ import { defineConfig } from "vite";
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
-	const isLib = mode === "lib";
+	// The library JavaScript and types come from tsc; "css" mode only compiles the embedder stylesheet.
+	const isCss = mode === "css";
 
 	return {
 		plugins: [react(), tailwindcss()],
 		define: {
 			"process.env.NODE_ENV": JSON.stringify(mode === "production" ? "production" : "development"),
 		},
-		build: isLib
+		build: isCss
 			? {
-					// Library mode: bundle as importable component for embedding
-					lib: {
-						entry: resolve(import.meta.dirname, "src/index.ts"),
-						name: "TheAuthDashboard",
-						formats: ["es"],
-						fileName: (format) => `index.${format}.js`,
-					},
+					outDir: "dist",
+					emptyOutDir: false,
+					copyPublicDir: false,
 					rollupOptions: {
-						// Externalize deps that should not be bundled
-						external: ["react", "react-dom", "react/jsx-runtime"],
-						output: {
-							globals: {
-								react: "React",
-								"react-dom": "ReactDOM",
-							},
-						},
+						input: resolve(import.meta.dirname, "src/lib.css"),
+						output: { assetFileNames: "styles.css" },
 					},
 				}
 			: {
-					// App mode: standalone SPA build
+					// App mode: standalone SPA build, served by the CLI dashboard command
 					outDir: "dist/app",
 					rollupOptions: {
 						input: resolve(import.meta.dirname, "index.html"),

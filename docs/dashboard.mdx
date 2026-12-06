@@ -52,6 +52,7 @@ When `THEAUTH_DASHBOARD_SECRET` is set, the dashboard shows a password prompt be
 
     ```tsx
     import { TheAuthDashboard } from '@glinr/theauth-dashboard';
+    import '@glinr/theauth-dashboard/styles.css';
 
     export default function AdminPage() {
       return (
@@ -62,6 +63,8 @@ When `THEAUTH_DASHBOARD_SECRET` is set, the dashboard shows a password prompt be
       );
     }
     ```
+
+    `styles.css` is compiled already, so your app does not need Tailwind. Its reset and base styles apply only inside the dashboard. Its utility classes have no prefix, so they can overlap with yours if your app also uses Tailwind.
 
     ### Component props
 
@@ -110,6 +113,7 @@ When `THEAUTH_DASHBOARD_SECRET` is set, the dashboard shows a password prompt be
     import { redirect } from 'next/navigation';
     import { getSession } from '@/lib/auth';
     import { TheAuthDashboard } from '@glinr/theauth-dashboard';
+    import '@glinr/theauth-dashboard/styles.css';
 
     export default async function AdminPage() {
       const session = await getSession();
