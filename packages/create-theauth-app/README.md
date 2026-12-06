@@ -4,53 +4,57 @@
 
 [npm](https://www.npmjs.com/package/@glinr/create-theauth-app) · [Source](https://github.com/glincker/theauth/tree/main/packages/create-theauth-app) · [Docs](https://docs.theauth.dev/quickstart) · [All packages](https://github.com/glincker/theauth#packages)
 
-Scaffold a theAuth app in one command.
+Scaffold a theAuth app in one command. Use version 0.6.1 or later: 0.6.0 crashes on start with `SyntaxError: Invalid or unexpected token`.
 
 ```bash
-npm create theauth-app@latest
+npm create @glinr/theauth-app@latest
 # or
-pnpm create theauth-app
+pnpm create @glinr/theauth-app@latest
 # or
-yarn create theauth-app
-# or
-bunx @glinr/create-theauth-app
+bunx @glinr/create-theauth-app@latest
 ```
 
-You'll be asked for a project directory, a template, and a database driver. The CLI then writes the project, installs deps, and prints the next commands to run.
+The unscoped name `theauth-app` is not on npm, so keep the `@glinr/` scope.
 
-Part of [theAuth](https://theauth.dev), open-source auth for AI agents and humans. Docs: [docs.theauth.dev](https://docs.theauth.dev).
+The CLI asks for a project directory, a template, a package manager and, except for Cloudflare Workers, a database driver. It writes the project with generated secrets in `.env` (or `.dev.vars`) and prints the next commands. It does not install dependencies.
 
 ## Templates
 
-| Template | Status | Stack |
+State of version 0.6.1, checked on 2026-12-05 with a packed build of this repository and npm 10.9.7. The `next-saas` and `cloudflare-workers` fixes are not in 0.6.0.
+
+| Template | Stack | State |
 | --- | --- | --- |
-| `next-saas` | available | Next.js App Router · Drizzle · theAuth auth |
-| `hono-mcp` | available | Hono server · MCP OAuth 2.1 |
-| `cloudflare-workers` | available | Hono on Workers · D1 database |
-| `expo-mobile` | coming soon | Expo Router · React Native |
+| `hono-mcp` | Hono server, MCP OAuth 2.1 | Installs, typechecks and starts |
+| `next-saas` | Next.js App Router, theAuth | Installs, typechecks, builds, and `next dev` serves `/` and `/agents`. No sign-in screens: the sign-in and sign-out links return 404, and the agents list calls a route that does not exist |
+| `cloudflare-workers` | Hono on Workers, D1 | Installs, typechecks, passes `wrangler deploy --dry-run`, and creates and lists agents under `wrangler dev` with a local D1. Not tried on a deployed Worker |
+| `expo-mobile` | Expo Router, React Native | Coming soon |
 
 ## Database drivers
 
-- `better-sqlite3` (default): local SQLite file, survives restarts (native build, prebuilt binaries for common platforms)
+- `better-sqlite3` (default): local SQLite file, survives restarts (native build)
 - `pg`: Postgres (you provide the connection string)
-
-## What you get
-
-A working Next.js app with:
-
-- `createTheAuth` already wired in `lib/auth.ts`
-- Drizzle schema and migrations for the auth tables
-- Sign-in / sign-up routes using the prebuilt React components
-- `.env.example` with the secrets you need to fill in
 
 ## Next steps
 
+For the `hono-mcp` template:
+
 ```bash
 cd my-theauth-app
-pnpm install
-cp .env.example .env       # then set THEAUTH_SECRET
-pnpm db:push
-pnpm dev
+npm install
+npm run dev
+```
+
+The server listens on port 3001 and creates the auth tables on first boot. `npm run doctor` checks the setup.
+
+`next-saas` uses the same three commands, listens on port 3000 and creates the tables on the first request to `/api/auth`.
+
+For `cloudflare-workers`, create the local D1 tables before the first run:
+
+```bash
+cd my-theauth-app
+npm install
+npm run db:migrate:local
+npm run dev
 ```
 
 ## Links

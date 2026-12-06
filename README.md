@@ -10,22 +10,34 @@
   </picture>
 </p>
 
-# theAuth: TypeScript auth library
+# theAuth
 
-**Self-hosted auth for people and AI agents.** Each agent gets its own token, scoped permissions, delegation and an audit trail, in your app and your database.
+Auth for your users and the AI agents acting for them, in your app and your database. Each agent gets its own token, scoped permissions, a delegation chain back to a person and an audit trail with an optional hash chain you can verify. MIT licensed.
 
 [![npm](https://img.shields.io/npm/v/@glinr/theauth?label=npm)](https://www.npmjs.com/package/@glinr/theauth)
 [![CI](https://github.com/glincker/theauth/actions/workflows/ci.yml/badge.svg)](https://github.com/glincker/theauth/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/glincker/theauth/actions/workflows/codeql.yml/badge.svg)](https://github.com/glincker/theauth/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/glincker/theauth/badge)](https://scorecard.dev/viewer/?uri=github.com/glincker/theauth)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/glincker/theauth?style=flat&logo=github)](https://github.com/glincker/theauth/stargazers)
 
 ```bash
-npm install @glinr/theauth@1.2.0
+npm install @glinr/theauth
 ```
 
-[Quickstart](#quickstart) · [Security](SECURITY.md) · [Status](#status) · [Compare](#how-it-compares) · [Docs](https://docs.theauth.dev)
+Then the [quickstart](#quickstart) below creates an agent and checks a permission in about 20 lines.
+
+**Can I trust it?**
+
+- Young project: first commit 2026-03-21, small team, no independent audit. SAML is experimental. Version rules are in [STABILITY.md](STABILITY.md), and per-package maturity and known limits are in [packages and status](docs/packages.mdx).
+- An optional audit hash chain with signed checkpoints and receipts that the Go library can verify too ([audit receipts](https://docs.theauth.dev/audit-receipts)). The two libraries' chain formats are not interchangeable.
+- An MCP OAuth 2.1 authorization server (`@glinr/theauth/mcp`) and adapters for Next.js, Hono, Express, Fastify, NestJS, Nuxt, SvelteKit, Astro, SolidStart and TanStack.
+- Security reports: [SECURITY.md](SECURITY.md).
+
+Using an AI assistant? `claude mcp add --transport http theauth-docs https://docs.theauth.dev/mcp`, or run `npx @glinr/theauth-cli mcp` for local docs and project tools.
+
+[Quickstart](#quickstart) · [Docs](https://docs.theauth.dev) · [Go version](https://github.com/glincker/theauth-go) · [Compare](#how-it-compares)
+
+If it saved you from writing auth by hand, a star helps others find it.
 
 ## Quickstart
 
@@ -58,7 +70,7 @@ console.log(read.allowed, write.allowed); // true false
 console.log(write.reason); // why it was denied
 ```
 
-`agent.token` is returned when the agent is created. Next: the [documentation](https://docs.theauth.dev) and [examples](examples). Both follow this repository, which is ahead of npm (see [Status](#status)).
+`agent.token` is returned when the agent is created. Next: the [documentation](https://docs.theauth.dev) and [examples](examples). Both follow this repository, which can be ahead of npm between releases (see [Status](#status)).
 
 ## What it solves
 
@@ -72,38 +84,37 @@ console.log(write.reason); // why it was denied
 
 ## Features
 
-Everything in this table is exported by `@glinr/theauth` 1.2.0 on npm.
+These areas ship in `@glinr/theauth` on npm.
 
 | | Area | What you get |
 |:-:|---|---|
 | <img src=".github/readme/icons/agent.svg" width="24" height="24" alt=""> | **Agents** | Agent tokens, rotation, revocation, permissions with constraints, delegation, approvals, budget policies |
 | <img src=".github/readme/icons/observe.svg" width="24" height="24" alt=""> | **Audit** | Query and export, optional tamper-evident chain with verification |
 | <img src=".github/readme/icons/server.svg" width="24" height="24" alt=""> | **MCP and OAuth** | MCP authorization server, token exchange, DPoP proof checks, client ID metadata documents |
-| <img src=".github/readme/icons/signin.svg" width="24" height="24" alt=""> | **Sign-in** | Magic links, email codes, phone, username and password, 48 OAuth providers and presets |
+| <img src=".github/readme/icons/signin.svg" width="24" height="24" alt=""> | **Sign-in** | Email and password, magic links, email codes, phone, username, 48 OAuth providers and presets |
 | <img src=".github/readme/icons/passkey.svg" width="24" height="24" alt=""> | **Passkeys and MFA** | WebAuthn passkeys and TOTP |
 | <img src=".github/readme/icons/enterprise.svg" width="24" height="24" alt=""> | **Teams and SSO** | Organizations, admin, API keys, OIDC SSO, SCIM, SAML (experimental) |
-| <img src=".github/readme/icons/storage.svg" width="24" height="24" alt=""> | **Storage** | SQLite and Postgres through Drizzle, Cloudflare D1 binding |
+| <img src=".github/readme/icons/storage.svg" width="24" height="24" alt=""> | **Storage** | SQLite, Postgres and libSQL through Drizzle, Cloudflare D1 binding |
 | <img src=".github/readme/icons/terminal.svg" width="24" height="24" alt=""> | **Moving in** | User import and lazy password migration in `@glinr/theauth/migrate` |
 
 ## Status
 
-Checked against the npm registry on 2026-12-03. Details and the full package list: [what npm serves](docs/NPM-STATUS.md).
+Checked against the npm registry on 2026-12-05. Details: [what npm serves](docs/NPM-STATUS.md).
 
 | Area | State |
 |---|---|
-| `@glinr/theauth` | 1.2.0 on npm. This repository is at 2.0.0, which is **not published** |
-| Only in the repository | Built-in email and password, `auth.user`, the `@glinr/theauth/http` handler and the other [2.0.0 changes](packages/core/CHANGELOG.md) |
-| Framework adapters, email and gateway packages | Published, but they accept core below 1.0. Installing an adapter or the email package together with core makes npm pick core 0.8.0 |
-| `@glinr/theauth-cli` | Version 1.2.0 on npm does not install |
-| `@glinr/theauth-client`, `@glinr/theauth-mcp` | 1.1.1 on npm, install cleanly |
+| `@glinr/theauth` | 2.1.0 on npm |
+| Framework adapters, email and gateway packages | Published and accept core 2.x. `@glinr/theauth-email` 5.0.0 needs core 2.1.0 or later |
+| `@glinr/theauth-cli`, `@glinr/theauth-client`, `@glinr/theauth-mcp` | 1.4.0, 1.3.0 and 2.0.0 on npm |
+| `@glinr/create-theauth-app` | 0.6.0 on npm crashes on start with a `SyntaxError`. Fixes for that and for the Next.js and Cloudflare Workers templates are in this repository and need the 0.6.1 release; until then install the packages directly |
 | SAML | Experimental, no independent audit |
-| Databases | SQLite is tested in CI. Postgres is run by hand, D1 is untested, MySQL is not supported ([details](docs/packages.mdx)) |
+| Databases | SQLite is tested in CI. Postgres 17 and MySQL 8.4 contract suites run in [their own workflow](.github/workflows/db-matrix.yml). MySQL still needs `experimental: true`. D1 is untested ([details](docs/packages.mdx)) |
 
 Version rules are in [STABILITY.md](STABILITY.md).
 
 ## How it compares
 
-| | theAuth 1.2.0 | Better Auth | Auth.js | Clerk | Auth0 |
+| | theAuth 2.1.0 | Better Auth | Auth.js | Clerk | Auth0 |
 |---|---|---|---|---|---|
 | Runs as | Library | Library or self-hosted server | Library | Hosted service | Hosted service |
 | Passkeys | Yes | Plugin | Experimental | Paid in production | Yes |
@@ -120,15 +131,14 @@ A blank cell means we did not verify it. Sources, retrieval dates and when each 
 |---|---|
 | Private vulnerability reporting, or support@glinr.com | [Security policy](SECURITY.md) |
 | Tests, CodeQL, OSV scan, dependency review, Scorecard | [Workflows](.github/workflows) |
-| 610 test files under `packages/` (counted 2026-12-03) | [packages](packages) |
-| npm provenance attestation on `@glinr/theauth` 1.2.0 | [npm](https://www.npmjs.com/package/@glinr/theauth/v/1.2.0) |
+| 638 test files under `packages/` (counted 2026-12-05) | [packages](packages) |
+| npm provenance attestation on `@glinr/theauth` 2.1.0 | [npm](https://www.npmjs.com/package/@glinr/theauth/v/2.1.0) |
 | MIT license, governance and maintainers | [License](LICENSE), [Governance](GOVERNANCE.md), [Maintainers](MAINTAINERS.md) |
 
 Know before you adopt: the first commit is dated 2026-03-21 and there has been no third party security audit.
 
 ## Contribute
 
-- **Star** [glincker/theauth](https://github.com/glincker/theauth) if it is useful to you.
 - **Ask or report** in [Discussions](https://github.com/glincker/theauth/discussions), [issues](https://github.com/glincker/theauth/issues) or the [GLINR Discord](https://discord.gg/Ar5pcaZB99).
 - **Contribute** with [CONTRIBUTING](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md).
 

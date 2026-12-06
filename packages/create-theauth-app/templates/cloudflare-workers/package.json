@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
+    "db:migrate:local": "node scripts/d1-migrations.mjs && wrangler d1 migrations apply DB --local",
+    "db:migrate": "node scripts/d1-migrations.mjs && wrangler d1 migrations apply DB --remote",
     "deploy": "wrangler deploy",
     "doctor": "npx @glinr/theauth-cli doctor",
     "typecheck": "tsc --noEmit"
@@ -15,8 +17,8 @@
     "hono": "^4.12.0"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20260418.1",
+    "@cloudflare/workers-types": "^5.20261201.1",
     "typescript": "^5.9.0",
-    "wrangler": "^4.83.0"
+    "wrangler": "^4.171.0"
   }
 }

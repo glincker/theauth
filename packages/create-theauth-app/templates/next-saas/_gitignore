@@ -4,3 +4,5 @@ node_modules
 *.db
 .turbo
 dist
+*.db-shm
+*.db-wal

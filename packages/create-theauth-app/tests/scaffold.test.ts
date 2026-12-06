@@ -63,7 +63,7 @@ describe("scaffold: next-saas", () => {
 			"src/app/page.tsx",
 			"src/app/agents/page.tsx",
 			".env.example",
-			"drizzle.config.ts",
+			"src/app/providers.tsx",
 			"next.config.mjs",
 			"tsconfig.json",
 		];

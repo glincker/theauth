@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, symlinkSync } from "node:fs";
-import { readdir, readFile, rm } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { nextSteps } from "../src/index.js";
 import { fillSecrets, scaffold } from "../src/scaffold.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -35,6 +36,96 @@ async function allFiles(dir: string): Promise<string[]> {
 	}
 	return out;
 }
+
+async function scaffoldDemo(template: string): Promise<string> {
+	const target = tempDir();
+	await scaffold({
+		targetDir: target,
+		template,
+		appName: "demo",
+		dbDriver: "better-sqlite3",
+		dbUrl: "./theauth.db",
+	});
+	return target;
+}
+
+type Manifest = {
+	scripts: Record<string, string>;
+	devDependencies: Record<string, string>;
+};
+
+async function manifestOf(target: string): Promise<Manifest> {
+	return JSON.parse(await readFile(join(target, "package.json"), "utf-8")) as Manifest;
+}
+
+describe("starter regressions", () => {
+	for (const template of TEMPLATES) {
+		it(`${template}: every printed run step names a script in package.json`, async () => {
+			const { scripts } = await manifestOf(await scaffoldDemo(template));
+			for (const pm of ["npm", "pnpm", "yarn", "bun"] as const) {
+				const run = pm === "npm" ? "npm run " : `${pm} `;
+				const names = nextSteps("demo", pm, template)
+					.filter((step) => step.startsWith(run) && step !== `${pm} install`)
+					.map((step) => step.slice(run.length).split(" ")[0] ?? "");
+				expect(names).toContain("dev");
+				for (const name of names) expect(scripts, `${run}${name}`).toHaveProperty([name]);
+			}
+		});
+	}
+
+	it("next-saas keeps the provider behind a client boundary and has no schema push", async () => {
+		const target = await scaffoldDemo("next-saas");
+		const layout = await readFile(join(target, "src/app/layout.tsx"), "utf-8");
+		expect(layout).not.toContain("@glinr/theauth-react");
+		const providers = await readFile(join(target, "src/app/providers.tsx"), "utf-8");
+		expect(providers.startsWith('"use client";')).toBe(true);
+		const manifest = await manifestOf(target);
+		expect(manifest.scripts).not.toHaveProperty(["db:push"]);
+		expect(manifest.devDependencies).not.toHaveProperty(["drizzle-kit"]);
+		expect(existsSync(join(target, "drizzle.config.ts"))).toBe(false);
+	});
+
+	it("cloudflare-workers pins matching types, stubs unused drivers and skips boot migrations", async () => {
+		const target = await scaffoldDemo("cloudflare-workers");
+		const { devDependencies } = await manifestOf(target);
+		// wrangler 4.171.0 peers on @cloudflare/workers-types ^5.
+		expect(devDependencies["@cloudflare/workers-types"]).toMatch(/^\^5\./);
+		expect(devDependencies.wrangler).toBe("^4.171.0");
+		const wrangler = await readFile(join(target, "wrangler.toml"), "utf-8");
+		for (const name of ["pg", "mysql2", "better-sqlite3", "@libsql/client"]) {
+			expect(wrangler).toContain(`"${name}" = "./src/unused-db-driver.cjs"`);
+		}
+		expect(existsSync(join(target, "src/unused-db-driver.cjs"))).toBe(true);
+		const worker = await readFile(join(target, "src/worker.ts"), "utf-8");
+		expect(worker).toContain("skipMigrations: true");
+	});
+
+	it("cloudflare-workers writes one file per migration and keeps existing ones", async () => {
+		const target = await scaffoldDemo("cloudflare-workers");
+		const core = join(target, "node_modules", "@glinr", "theauth");
+		mkdirSync(core, { recursive: true });
+		await writeFile(join(core, "package.json"), '{"type":"module","exports":"./index.js"}');
+		const sql =
+			"/* Migration 0000: baseline */\n\nSELECT 1;\n\n/* Migration 0001: two-words */\n\nSELECT 2;\n";
+		await writeFile(
+			join(core, "index.js"),
+			`export const migrationSql = () => ${JSON.stringify(sql)};`,
+		);
+		const run = () =>
+			execFileSync(process.execPath, ["scripts/d1-migrations.mjs"], {
+				cwd: target,
+				encoding: "utf-8",
+			});
+		const baseline = join(target, "migrations", "0000_baseline.sql");
+
+		run();
+		const files = (await readdir(join(target, "migrations"))).sort();
+		expect(files).toEqual(["0000_baseline.sql", "0001_two_words.sql"]);
+		await writeFile(baseline, "edited");
+		expect(run()).toBe("");
+		expect(await readFile(baseline, "utf-8")).toBe("edited");
+	});
+});
 
 describe("templates on real storage", () => {
 	for (const template of TEMPLATES) {

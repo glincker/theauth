@@ -54,7 +54,7 @@ The docs site serves a remote MCP server with a search tool over these docs. It 
 claude mcp add --transport http theauth-docs https://docs.theauth.dev/mcp
 ```
 
-For Cursor, VS Code, Codex and Gemini CLI, add the same URL as a remote (HTTP) server. Config file names change between releases, so check each tool's MCP docs. The Go docs are not part of this server.
+For Cursor, VS Code, Codex and Gemini CLI, add the same URL as a remote (HTTP) server. Config file names change between releases, so check each tool's MCP docs. Its search also returns the [Go library docs](/go/getting-started/overview).
 
 ## Rule files
 
@@ -82,7 +82,7 @@ The rules require:
 
 For assistants that fetch context from URLs:
 
-- [`/llms.txt`](https://docs.theauth.dev/llms.txt): one line per page.
-- [`/llms-full.txt`](https://docs.theauth.dev/llms-full.txt): the full text of every page.
+- [`/llms.txt`](https://docs.theauth.dev/llms.txt): one line per page, TypeScript and Go.
+- [`/llms-full.txt`](https://docs.theauth.dev/llms-full.txt): the full text of every TypeScript page.
 
-Regenerate with `node scripts/generate-llms.mjs`. Add `--check` to fail when they are stale. The Go docs are not included.
+Regenerate with `node scripts/generate-llms.mjs`. Add `--check` to fail when they are stale.

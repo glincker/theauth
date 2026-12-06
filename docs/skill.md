@@ -15,6 +15,10 @@ Docs: https://docs.theauth.dev (full text at https://docs.theauth.dev/llms-full.
 2. Never print or commit secrets. Session and MCP signing secrets come from environment variables.
 3. Verify against the docs page or the installed types. Do not invent options.
 
+## Building in Go?
+
+This skill covers the TypeScript SDK. For the Go library (`github.com/glincker/theauth-go/v2`), do not translate these snippets. Read the [Go library docs](https://docs.theauth.dev/go/getting-started/overview) and the Go [rules for coding assistants](https://raw.githubusercontent.com/glincker/theauth-go/main/llms.txt).
+
 ## Install
 
 ```bash

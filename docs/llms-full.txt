@@ -356,7 +356,15 @@ theAuth does two jobs, and you can use either one alone or both together. Pick t
   </Card>
 </CardGroup>
 
-Want a full app instead? `pnpm create @glinr/theauth-app` scaffolds a Next.js SaaS, a Hono MCP server or a Cloudflare Worker with theAuth wired up (also `npm create`, `yarn create`, `bun create`). The CLI asks for a directory, a template, a package manager and a database driver. It writes a `.env` with generated secrets and adds a `doctor` script. The generated code creates the owner with `theauth.user.create` and stores data in a SQLite file. The Hono MCP template still keeps MCP clients, codes and tokens in memory, because database backed MCP stores are not available yet.
+Want a full app instead? With `@glinr/create-theauth-app` 0.6.1 or later:
+
+```bash title="terminal"
+npm create @glinr/theauth-app@latest
+```
+
+`pnpm create @glinr/theauth-app@latest` and `bunx @glinr/create-theauth-app@latest` work the same way. Version 0.6.0 crashes on start with a `SyntaxError`; if npm still serves it, use `theauth init` below.
+
+The CLI asks for a directory, a template, a package manager and a database driver, and writes generated secrets to `.env` or `.dev.vars`. The templates are Hono MCP, Next.js SaaS and Cloudflare Workers. Fixes to the last two are not in 0.6.0 and need the next release (checked 2026-12-05). The Next.js template ships without sign-in screens.
 
 ## Fastest start: theauth init
 
@@ -1018,7 +1026,7 @@ If your provider speaks OIDC, `genericOIDC` covers it with a discovery URL and a
 
 Source: https://docs.theauth.dev/packages
 
-All packages live in the [theAuth monorepo](https://github.com/glincker/theauth) and publish under `@glinr/`. Versions below come from each `package.json` in the repository on 2026-10-31. These are not always what npm serves: npm `latest` for `@glinr/theauth` was 1.2.0 that day, so check `npm view <package> version` before you rely on a 2.x feature. Maturity follows the version: stable is 1.0 or later, beta is 0.2 to 0.9, experimental is 0.1. See [STABILITY.md](https://github.com/glincker/theauth/blob/main/STABILITY.md) for what a version bump promises.
+All packages live in the [theAuth monorepo](https://github.com/glincker/theauth) and publish under `@glinr/`. Versions below come from each `package.json` in the repository on 2026-12-05. These are not always what npm serves (`@glinr/theauth-agent-frameworks` and `@glinr/theauth-conformance` were not on npm that day), so check `npm view <package> version`. Maturity follows the version: stable is 1.0 or later, beta is 0.2 to 0.9, experimental is 0.1. See [STABILITY.md](https://github.com/glincker/theauth/blob/main/STABILITY.md) for what a version bump promises.
 
 ## Known limits
 
@@ -1026,8 +1034,8 @@ Read these before you rely on theAuth in production.
 
 - **SAML is experimental.** The verifier is our own code, built on Web Crypto. It passes tests against xmllint and xml-crypto output and has had no independent audit. If you need an audit today, put an audited SAML library in front and pass the identity to your own session code.
 - **The cookie session cache is experimental and opt in.** It can lag a revocation by up to its `maxAge`. See [session hardening](/session-hardening).
-- **MySQL is not supported.** `provider: "mysql"` throws unless you pass `experimental: true`, and the baseline schema does not apply on a real server yet.
-- **Postgres is tested by hand, not in CI.** The full suite runs against Postgres 14 before each release. Only the `pg` driver is supported.
+- **MySQL is not supported yet.** `provider: "mysql"` throws unless you pass `experimental: true`. The contract suite runs against MySQL 8.4 in CI.
+- **Postgres CI covers the contract suites.** The dialect and store contract suites run against Postgres 17 in CI, not the full test suite. Only the `pg` driver is supported.
 - **D1 is not tested in CI or by hand yet.** The generated SQLite SQL is applied with `skipMigrations: true`.
 - **Client ID metadata documents (CIMD) on Workers and Deno.** Deno uses `node:dns` like Node. Workers need `createDohResolver()`, or `"none"` with `allowedHosts`. DNS rebinding cannot be fully closed without `allowedHosts`. See [CIMD](/mcp-client-id-metadata).
 - **No published third party security audit.** CI runs tests and CodeQL, which is not a substitute for one.
@@ -1038,9 +1046,9 @@ Read these before you rely on theAuth in production.
 |---|---|---|
 | `sqlite` (sql.js) | Tests, CI, demos. In memory only. | Yes |
 | `sqlite-native` (better-sqlite3) | One process, a database file on disk. | Yes |
-| `postgres` (`pg`) | Several instances or real traffic. | No, run by hand |
+| `postgres` (`pg`) | Several instances or real traffic. | Contract suites, Postgres 17 |
 | `d1` | Cloudflare Workers. | No |
-| `mysql` | Not supported. | No |
+| `mysql` | Not supported yet, needs `experimental: true`. | Contract suites, MySQL 8.4 |
 
 The Prisma adapter reads and writes theAuth tables from code that already uses Prisma. Picking a store and a secondary store: [choose storage](/choose-storage).
 
@@ -1048,17 +1056,17 @@ The Prisma adapter reads and writes theAuth tables from code that already uses P
 
 | Package | Version | Maturity | What it does |
 |---|---|---|---|
-| [`@glinr/theauth`](https://github.com/glincker/theauth/tree/main/packages/core) | 2.0.0 | Stable | Agent identity, delegation, MCP OAuth 2.1 server, DPoP, passkeys, audit |
-| [`@glinr/theauth-email`](https://github.com/glincker/theauth/tree/main/packages/auth/email) | 4.1.1 | Stable | Email and password sign in |
+| [`@glinr/theauth`](https://github.com/glincker/theauth/tree/main/packages/core) | 2.1.0 | Stable | Agent identity, delegation, MCP OAuth 2.1 server, DPoP, passkeys, audit |
+| [`@glinr/theauth-email`](https://github.com/glincker/theauth/tree/main/packages/auth/email) | 5.0.0 | Stable | Email and password sign in |
 | [`@glinr/theauth-mcp`](https://github.com/glincker/theauth/tree/main/packages/mcp) | 2.0.0 | Stable | Read-only MCP server to inspect agents, permissions and audit |
 | [`@glinr/theauth-gateway`](https://github.com/glincker/theauth/tree/main/packages/gateway) | 4.2.0 | Stable | Auth proxy in front of any API or MCP server |
-| [`@glinr/theauth-cli`](https://github.com/glincker/theauth/tree/main/packages/cli) | 1.3.0 | Stable | `init`, `doctor`, migrations, dashboard (also `npx theauth`) |
-| [`@glinr/theauth-client`](https://github.com/glincker/theauth/tree/main/packages/client) | 1.2.0 | Stable | TypeScript client for the REST API |
+| [`@glinr/theauth-cli`](https://github.com/glincker/theauth/tree/main/packages/cli) | 1.4.0 | Stable | `init`, `doctor`, migrations, dashboard (also `npx theauth`) |
+| [`@glinr/theauth-client`](https://github.com/glincker/theauth/tree/main/packages/client) | 1.3.0 | Stable | TypeScript client for the REST API |
 | [`@glinr/theauth-plugin-discovery`](https://github.com/glincker/theauth/tree/main/packages/plugins/discovery) | 4.0.2 | Stable | A2A agent card discovery |
 | [`@glinr/theauth-plugin-telemetry`](https://github.com/glincker/theauth/tree/main/packages/plugins/telemetry) | 4.1.0 | Stable | OpenTelemetry spans from auth events |
-| [`@glinr/theauth-react`](https://github.com/glincker/theauth/tree/main/packages/react) | 0.8.0 | Beta | React hooks |
-| [`@glinr/theauth-vue`](https://github.com/glincker/theauth/tree/main/packages/vue) | 0.4.0 | Beta | Vue 3 composables |
-| [`@glinr/theauth-svelte`](https://github.com/glincker/theauth/tree/main/packages/svelte) | 0.4.0 | Beta | Svelte stores |
+| [`@glinr/theauth-react`](https://github.com/glincker/theauth/tree/main/packages/react) | 0.9.0 | Beta | React hooks |
+| [`@glinr/theauth-vue`](https://github.com/glincker/theauth/tree/main/packages/vue) | 0.4.1 | Beta | Vue 3 composables |
+| [`@glinr/theauth-svelte`](https://github.com/glincker/theauth/tree/main/packages/svelte) | 0.4.1 | Beta | Svelte stores |
 | [`@glinr/theauth-expo`](https://github.com/glincker/theauth/tree/main/packages/expo) | 0.5.0 | Beta | React Native and Expo client |
 | [`@glinr/theauth-electron`](https://github.com/glincker/theauth/tree/main/packages/electron) | 0.4.0 | Beta | Electron client |
 | [`@glinr/theauth-ui`](https://github.com/glincker/theauth/tree/main/packages/ui) | 0.4.0 | Beta | Prebuilt auth components |
@@ -1076,18 +1084,18 @@ Every adapter wraps one core handler, so all of them serve the same routes with 
 
 | Adapter | Version | Docs |
 |---|---|---|
-| `@glinr/theauth-hono` | 6.0.0 | [Hono](/adapters/hono) |
-| `@glinr/theauth-nextjs` | 6.0.0 | [Next.js](/adapters/nextjs) |
-| `@glinr/theauth-express` | 6.0.0 | [Express](/adapters/express) |
-| `@glinr/theauth-fastify` | 6.0.0 | [Fastify](/adapters/fastify) |
-| `@glinr/theauth-nestjs` | 6.0.0 | [NestJS](/adapters/nestjs) |
-| `@glinr/theauth-nuxt` | 6.0.0 | [Nuxt](/adapters/nuxt) |
-| `@glinr/theauth-sveltekit` | 6.0.0 | [SvelteKit](/adapters/sveltekit) |
-| `@glinr/theauth-astro` | 6.0.0 | [Astro](/adapters/astro) |
-| `@glinr/theauth-solidstart` | 6.0.0 | [SolidStart](/adapters/solidstart) |
-| `@glinr/theauth-tanstack` | 6.0.0 | [TanStack Start](/adapters/tanstack) |
-| `@glinr/theauth-prisma` | 4.1.0 | [Prisma](/prisma) |
-| `@glinr/theauth-nextjs-auth` | 1.0.0 | Next.js client for external auth backends |
+| `@glinr/theauth-hono` | 6.1.0 | [Hono](/adapters/hono) |
+| `@glinr/theauth-nextjs` | 6.1.0 | [Next.js](/adapters/nextjs) |
+| `@glinr/theauth-express` | 6.1.0 | [Express](/adapters/express) |
+| `@glinr/theauth-fastify` | 6.1.0 | [Fastify](/adapters/fastify) |
+| `@glinr/theauth-nestjs` | 6.1.0 | [NestJS](/adapters/nestjs) |
+| `@glinr/theauth-nuxt` | 6.1.0 | [Nuxt](/adapters/nuxt) |
+| `@glinr/theauth-sveltekit` | 6.1.0 | [SvelteKit](/adapters/sveltekit) |
+| `@glinr/theauth-astro` | 6.1.0 | [Astro](/adapters/astro) |
+| `@glinr/theauth-solidstart` | 6.1.0 | [SolidStart](/adapters/solidstart) |
+| `@glinr/theauth-tanstack` | 6.1.0 | [TanStack Start](/adapters/tanstack) |
+| `@glinr/theauth-prisma` | 4.2.0 | [Prisma](/prisma) |
+| `@glinr/theauth-nextjs-auth` | 1.1.0 | Next.js client for external auth backends |
 
 Mounting Hono, for example:
 
@@ -2961,7 +2969,7 @@ These are returned by the code, not invented for the docs. For the complete list
 
 **Management routes:** `401 UNAUTHORIZED` "Authentication required" from the adapter guard when the caller is not signed in or `authenticate` returned `null`.
 
-**Device flow** (`/auth/device/token`): `authorization_pending` (keep polling), `slow_down` (the interval grew by 5 seconds, use the new one), `access_denied`, `expired_token`. `/auth/device/authorize` answers `401 login_required`, `403 access_denied`, `400 invalid_request`, `429`.
+**Device flow** (`/auth/device/token`): `authorization_pending` (keep polling), `slow_down` (the interval grew by 5 seconds, use the new one), `access_denied`, `expired_token`, `invalid_grant` (the poll's `client_id` differs from the code request's). `/auth/device/authorize` answers `401 login_required`, `403 access_denied`, `400 invalid_request`, `429`.
 
 **MCP and OAuth server:**
 
@@ -3049,7 +3057,7 @@ The docs site serves a remote MCP server with a search tool over these docs. It 
 claude mcp add --transport http theauth-docs https://docs.theauth.dev/mcp
 ```
 
-For Cursor, VS Code, Codex and Gemini CLI, add the same URL as a remote (HTTP) server. Config file names change between releases, so check each tool's MCP docs. The Go docs are not part of this server.
+For Cursor, VS Code, Codex and Gemini CLI, add the same URL as a remote (HTTP) server. Config file names change between releases, so check each tool's MCP docs. Its search also returns the [Go library docs](/go/getting-started/overview).
 
 ## Rule files
 
@@ -3077,10 +3085,10 @@ The rules require:
 
 For assistants that fetch context from URLs:
 
-- [`/llms.txt`](https://docs.theauth.dev/llms.txt): one line per page.
-- [`/llms-full.txt`](https://docs.theauth.dev/llms-full.txt): the full text of every page.
+- [`/llms.txt`](https://docs.theauth.dev/llms.txt): one line per page, TypeScript and Go.
+- [`/llms-full.txt`](https://docs.theauth.dev/llms-full.txt): the full text of every TypeScript page.
 
-Regenerate with `node scripts/generate-llms.mjs`. Add `--check` to fail when they are stale. The Go docs are not included.
+Regenerate with `node scripts/generate-llms.mjs`. Add `--check` to fail when they are stale.
 
 ---
 
@@ -5539,7 +5547,7 @@ export const theauth = await createTheAuth({
 | `POST /auth/email/resend-verification` | `{ email }` | `204`, whether or not the address exists |
 | `POST /auth/email/forgot-password` | `{ email }` | `204` (needs `passwordReset`) |
 | `POST /auth/email/reset-password` | `{ token, password }` | `200 { success: true }` (needs `passwordReset`) |
-| `POST /auth/email/change-password` | `{ current, newPassword }` | `200 { success: true }`, signed-in user only |
+| `POST /auth/email/change-password` | `{ current, newPassword }` | `200 { success: true, session? }`, signed-in user only. Ends every session, see below |
 
 Errors are `{ error: { code, message } }` with one of `INVALID_EMAIL`, `INVALID_PASSWORD`, `INVALID_CREDENTIALS` (401), `EMAIL_NOT_VERIFIED` (403), `INVALID_TOKEN`, `EMAIL_TAKEN` (409, only with verification off) or `SIGN_IN_LOCKED` (429 with `Retry-After`). A sign-in that the [sign-in gate](/sign-in-gate) holds back answers like the username module does.
 
@@ -5547,7 +5555,7 @@ Errors are `{ error: { code, message } }` with one of `INVALID_EMAIL`, `INVALID_
 
 - **Verification on (default).** Sign-up creates the account and sends the email, but creates no session. Sign-in checks the password first and only then answers `EMAIL_NOT_VERIFIED`, so someone who guesses an address learns nothing.
 - **Taken addresses look new.** Sign-up for an address that already has a user answers the same `201 { verificationRequired: true }`. It never attaches a password to the existing user, so an address that signed up through Google cannot be claimed by someone else. A password account that is still unverified gets a fresh verification email; its password does not change.
-- **A reset proves the inbox.** A completed password reset marks the address verified and replaces the password, which also clears an account that someone else pre-registered with your address.
+- **A reset proves the inbox.** A completed reset through `POST /auth/email/reset-password` marks the address verified and replaces the password. It ends sessions according to `passwordReset.revokeSessionsOnReset` (default on), and other sign-in methods (linked providers, passkeys) stay. Only a contested account, one someone signed up for again with a different password while it was unverified, has its earlier credentials removed. Keep `requireVerification` on (the default) so a password cannot sign in until its address is proven.
 - **Lockout and rate limits** follow the [username module](#failed-sign-in-lockout) (`emailPassword.lockout`, same defaults) and each route has a per-IP limit.
 - **Credentials** live in the same table as username accounts, so password reset, forced password change and two-factor through the gate work unchanged. Accounts imported with `theauth migrate` (credential keyed by the lowercase address) sign in here too.
 
@@ -5583,6 +5591,10 @@ The [client bindings](/react) take `emailPassword: true` and talk to these route
 
 `theauth.emailPassword` is the module behind the routes: `signUp`, `signIn`, `verifyEmail`, `resendVerification`, `changePassword` and `markVerified`. They throw `EmailPasswordError` (with a `code`), `LoginLockedError` or `SignInGateError`.
 
+### A second sign-up for an unverified address
+
+If someone signs up again for an address that is not verified yet, with a different password, neither password is trusted: nobody can tell which caller owns the mailbox. The verification link then verifies the address, removes the earlier credentials and returns `passwordResetRequired: true`. Send the user to your reset page. Completing a password reset does the same. A normal sign-up, or a repeat with the same password, keeps working as before.
+
 ## Option 1a: The email plugin (`@glinr/theauth-email`), legacy
 
 <Warning>
@@ -5610,6 +5622,10 @@ const theauth = await createTheAuth({
 ```
 
 It registers `POST /auth/sign-up`, `/auth/sign-in`, `/auth/verify-email`, `/auth/request-reset`, `/auth/reset-password` and `/auth/change-password`. To move to the core module, replace the plugin with the `emailPassword`, `emailVerification` and `passwordReset` config keys and point your client at `/auth/email/*`. The plugin keeps its accounts in `theauth_email_accounts`, so existing users need to reset their password once or be imported.
+
+A password change ends all of the user's sessions. If the request presented one, the response carries a replacement `session` that expires no later than the old one, with `session.token` included only for `Authorization: Bearer` requests. A cookie caller gets the new token in the cookie only. Set `revokeSessionsOnPasswordChange: false` to leave sessions in place. This applies to the plugin and to the core `emailPassword` and `username` modules.
+
+The plugin handles a repeated sign-up for an unverified address the same way: `POST /auth/verify-email` answers with `passwordResetRequired: true`.
 
 ## Option 1b: Username as the identifier
 
@@ -5828,6 +5844,8 @@ if (res.status === 403) {
 `POST /auth/username/change-password`
 
 Requires the caller to know the current password. The module does not read the session for you, pass the authenticated `userId` from your own session lookup.
+
+A password change ends all of the user's sessions. When calling `changePassword` yourself, pass `{ request }` as the fourth argument: if that request carries one of the user's sessions, `result.session` is its replacement, expiring no later than the old one. Otherwise `result.session` is `null`. The HTTP handler also sets or clears the cookie to match, and puts `session.token` in the response body only when the request used `Authorization: Bearer`. Set `username.revokeSessionsOnPasswordChange: false` to leave sessions in place.
 
 <Warning>
   The HTTP handler takes `userId` from the request body and does not check the caller's session. Do not expose `change-password` or `change-username` to browsers as-is. Resolve the session on your server and call `theauth.username.changePassword(userId, current, newPassword)` and `theauth.username.changeUsername(userId, newUsername)` instead.
@@ -6276,6 +6294,8 @@ The handler does not set a cookie, so your app stores the session token.
 <ParamField path="codeLength" type="number" default={6}>Number of digits in the generated code.</ParamField>
 <ParamField path="codeExpiry" type="number" default="300 (5 min)">Code validity window in seconds.</ParamField>
 <ParamField path="maxAttempts" type="number" default={5}>Verification attempts allowed per code before it stops being accepted.</ParamField>
+<ParamField path="attemptLimit" type="{ max: number; window: number }" default="{ max: 10, window: 3600 }">Wrong guesses allowed for one phone number across all codes sent to it, in `window` seconds. A correct code clears the count.</ParamField>
+<ParamField path="attemptStorage" type="SecondaryStorage">Where that count lives. `createTheAuth` passes its `rateLimit` storage; a module you build yourself keeps it in memory.</ParamField>
 
 ## Related
 
@@ -7333,7 +7353,7 @@ const theauth = await createTheAuth({
 
 All plugin endpoints require an authenticated request, resolved from either a configured `auth.adapter` or an `auth.session` token (`Authorization: Bearer` header or the `theauth_session` cookie). `twoFactor()` works with any primary auth method.
 
-Instead of the plugin you can pass the same options as a top-level `totp` key to `createTheAuth`. That exposes `theauth.totp` (`setup`, `enable`, `verify`, `disable`, `isEnabled`, `regenerateBackupCodes`, `handleRequest`), which is `null` when the key is absent. The module's own `handleRequest` serves `POST /auth/2fa/setup`, `/enable`, `/verify`, `/disable` and `/backup-codes` with a `userId` in the body and no session check, so call the methods from server code rather than exposing that handler to browsers.
+Instead of the plugin you can pass the same options as a top-level `totp` key to `createTheAuth`. That exposes `theauth.totp` (`setup`, `enable`, `verify`, `disable`, `isEnabled`, `regenerateBackupCodes`, `handleRequest`), which is `null` when the key is absent. The module's own `handleRequest` serves `POST /auth/2fa/setup`, `/enable`, `/verify`, `/disable` and `/backup-codes` for the signed-in user and answers 401 without one. Replacing an enabled factor through `/setup` needs a current `code`.
 
 </Step>
 
@@ -7360,7 +7380,7 @@ const res = await fetch('/api/theauth/auth/2fa/enroll', {
 const { secret, uri, backupCodes } = await res.json(); // [!code highlight]
 ```
 
-Render `uri` (an `otpauth://` URL) as a QR code in your UI with a QR library of your choice. The user scans it with their authenticator app, or enters `secret` manually. Show `backupCodes` once at this point. Only hashes are stored, so they cannot be retrieved again. Calling enroll again replaces the secret and backup codes and turns 2FA off until the new secret is confirmed.
+Render `uri` (an `otpauth://` URL) as a QR code in your UI with a QR library of your choice. The user scans it with their authenticator app, or enters `secret` manually. Show `backupCodes` once at this point. Only hashes are stored, so they cannot be retrieved again. Calling enroll again replaces the secret and backup codes and turns 2FA off until the new secret is confirmed. When 2FA is already on, send a current TOTP code or an unused backup code as `code`, or the answer is 403 `TOTP_ALREADY_ENABLED`.
 
 </Step>
 
@@ -7413,6 +7433,10 @@ Codes are accepted within one 30-second step either side of the current time by 
 ## Backup codes
 
 Ten single-use backup codes are generated at enrollment (`backupCodeCount`). Each is an 8-character code from an alphabet that leaves out `0`, `O`, `1` and `I`. A backup code can be submitted in place of a TOTP code at the verify and disable endpoints, useful when the user has lost access to their authenticator app. A used backup code cannot be reused, and the response reports `usedBackupCode: true`.
+
+## Guess limit
+
+A user gets 5 authenticator or backup code attempts per 300 seconds across the verify, enable, disable, backup codes and re-enrolment routes and the sign-in gate challenge. After that the routes answer 429 `TOTP_RATE_LIMITED` with `Retry-After`, and the gate reports `too_many_attempts`. A correct code clears the count. Change the budget with `attemptLimit: { max, window }`. Counts live in the `rateLimit` [secondary storage](/secondary-storage), which is process memory unless you configure one, so set a shared store when you run several instances. Calling `theauth.totp.verify()` from your own route is not limited.
 
 ### Regenerate backup codes
 
@@ -12268,8 +12292,21 @@ await theauth.org!.createRole(org.id, {
   Set `allowCustomRoles: false` in the `org` config (or the plugin options) to restrict orgs to the built-in roles only.
 </Note>
 
+## Adding members
+
+Invitations are the way to add someone over HTTP: the invited user accepts. Adding an existing user directly would put them in an organization without asking, so the route is closed by default. Open it for the cases your app can justify, for example a user who belongs to the same verified domain:
+
+```ts
+org: {
+  authorizeMemberAttach: ({ actorId }) => platformStaff.has(actorId),
+}
+```
+
 ## Configuration reference
 
+<ParamField path="authorizeMemberAttach" type="(input) => boolean | Promise<boolean>">
+  Approves `POST /auth/org/:orgId/members`, which adds a user who has not agreed to join. Receives `{ orgId, userId, role, actorId }`. Without it the route answers 403. `addMember` called from your own server code is not affected.
+</ParamField>
 <ParamField path="defaultRoles" type="OrgRole[]">Roles created for new organizations. Defaults to the four built-in roles.</ParamField>
 <ParamField path="maxMembers" type="number" default={100}>Maximum members per organization.</ParamField>
 <ParamField path="maxOrgsPerUser" type="number" default={5}>Maximum organizations a user can create.</ParamField>
@@ -12294,7 +12331,7 @@ All plugin routes require an authenticated user.
 
 ### `theauth.org.handleRequest` (module)
 
-The module's own handler serves a larger set of paths. It does no authentication, so only mount it behind your own checks.
+The module's own handler serves a larger set of paths for the signed-in user and answers 401 without one (a standalone module may opt into `trustedServerUse`). Reads need membership, changes need an owner or admin, and only an owner can grant or change the `owner` role. Nobody can create, hand out, change or revoke a role holding permissions they do not hold (the same rule applies to the `organization()` plugin). An invitation is accepted only by the account with the invited email, once that address is verified; set `allowUnverifiedInvitationAccept: true` to skip the verification requirement.
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -12304,7 +12341,7 @@ The module's own handler serves a larger set of paths. It does no authentication
 | PATCH | `/auth/org/:orgId` | Update organization |
 | DELETE | `/auth/org/:orgId` | Delete organization |
 | GET | `/auth/org/:orgId/members` | List members |
-| POST | `/auth/org/:orgId/members` | Add member |
+| POST | `/auth/org/:orgId/members` | Add an existing user. Refused unless `authorizeMemberAttach` approves |
 | PATCH | `/auth/org/:orgId/members/:userId` | Update member role |
 | DELETE | `/auth/org/:orgId/members/:userId` | Remove member |
 | POST | `/auth/org/:orgId/invite` | Send invitation |
@@ -12530,7 +12567,7 @@ const theauth = await createTheAuth({
 
 The connection routes answer `403` with code `SSO_CONNECTION_ROUTE_FORBIDDEN` when the function resolves `false` or throws. It receives a clone of the request, so it can read the body. The check is a yes or no for the whole request: to limit an admin to one org, read the org id (or connection id) from the request and compare it yourself.
 
-Without `authorizeConnectionRoutes`, `handleRequest` leaves the connection routes open to any caller. It logs one warning through your configured `logger`, and `theauth doctor` reports `sso.connection_routes_open`. The direct methods (`createConnection`, `listConnections`, `removeConnection`) are never gated.
+Without `authorizeConnectionRoutes`, the connection routes need the session of an `admin.adminUserIds` member: 401 without a session, 403 for anyone else. The direct methods (`createConnection`, `listConnections`, `removeConnection`) are never gated. A connection claims an email domain, so check domain ownership before letting organization admins create one.
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -12648,7 +12685,7 @@ const { session, impersonating } = await theauth.admin!.impersonate('admin_abc',
 await theauth.admin!.stopImpersonation(session.token);
 ```
 
-`impersonate` throws if `allowImpersonation` is `false`, if no session manager is configured, or if the first argument is not in `adminUserIds`. The returned `session.expiresAt` and the `impersonationExpiresAt` metadata reflect `impersonationTtlSeconds`, but the session record itself expires after `auth.session.maxAge` (7 days by default). Call `stopImpersonation` when the support session ends.
+`impersonate` throws if `allowImpersonation` is `false`, if no session manager is configured, or if the first argument is not in `adminUserIds`. The session ends after `impersonationTtlSeconds`, or after `auth.session.maxAge` if that is shorter, and the returned `session.expiresAt` says when.
 
 ## Force password reset
 
@@ -12685,7 +12722,7 @@ With the `admin()` plugin, all endpoints require an authenticated admin:
 
 The plugin has no stop-impersonation endpoint, call `theauth.admin.stopImpersonation` from your own code.
 
-The module's own `theauth.admin.handleRequest` is a different, unauthenticated surface (it serves the same paths but takes `adminUserId` in the body for impersonation and adds `POST /auth/admin/stop-impersonation`). Do not expose it to the internet without your own admin check.
+The module's own `theauth.admin.handleRequest` serves the same paths, plus `POST /auth/admin/impersonate/:userId` and `POST /auth/admin/stop-impersonation`. All but stop-impersonation need a signed-in `adminUserIds` member, and the acting admin is that user. Impersonation sessions are refused.
 
 ## Related
 
@@ -12805,7 +12842,20 @@ const theauth = await createTheAuth({
 | DELETE | `/auth/api-keys/:id` | Revoke one of the user's keys, returns `{ revoked: true }` |
 | POST | `/auth/api-keys/:id/rotate` | Rotate one of the user's keys |
 
-The module's own `theauth.apiKeys.handleRequest` serves similar paths but takes `userId` from the request body or path and does no authentication. Do not expose it directly to clients.
+The module's own `theauth.apiKeys.handleRequest` serves similar paths for the signed-in user. It answers 401 without one, and a user touches only their own keys, unless a standalone module opts into `trustedServerUse`.
+
+### Which permissions a user can put on a key
+
+A key made over HTTP can only carry permissions the signed-in user holds. Tell theAuth what those are with `grantablePermissions` (`*` covers everything, `files:*` covers `files:` followed by anything). Without it, only an empty `permissions` list is accepted, and anything else answers 403 `permissions_not_grantable` with the refused entries in `denied`.
+
+```ts
+apiKeys({
+  grantablePermissions: (userId) => permissionsFor(userId),
+  adminOverride: (userId) => isPlatformAdmin(userId), // optional, lifts the cap
+});
+```
+
+Organization roles are not used as grants: anyone can create an organization and define its roles. Calls to `theauth.apiKeys.create()` from your own code are not capped. Rotating a key keeps its permissions, so review keys created over HTTP before you upgraded.
 
 ## Related
 
@@ -21841,7 +21891,7 @@ This mounts three endpoints under your TheAuth base path:
 | Endpoint | Caller | Purpose |
 | --- | --- | --- |
 | `POST /auth/device/code` | the CLI | Returns `device_code`, `user_code`, `verification_uri`, `verification_uri_complete`, `expires_in`, `interval`. |
-| `POST /auth/device/token` | the CLI | Poll. Returns `authorization_pending`, `slow_down`, `access_denied`, `expired_token`, or the token. |
+| `POST /auth/device/token` | the CLI | Poll, with the same `client_id` as the code request. Returns `authorization_pending`, `slow_down`, `access_denied`, `expired_token`, or the token. |
 | `POST /auth/device/authorize` | your `/device` page | The signed-in user approves or denies. |
 
 Your `/device` page reads `user_code` from the URL, shows who is asking, and posts to the authorize endpoint with the user's session cookie:
@@ -22022,7 +22072,6 @@ When `theauth.config.mjs` or `theauth.config.js` is present, the doctor reads it
 | `password.min_length_low` | warn | `username.password.minLength` is under 12 (default 8) |
 | `password.pbkdf2_iterations_low` | warn | an iteration override (`username`, `passwordReset`, or `THEAUTH_PBKDF2_ITERATIONS`) resolves below 600000 |
 | `saml.tracker_in_memory` | warn | SAML providers are set with neither `sso.storage` nor `secondaryStorage` |
-| `sso.connection_routes_open` | warn | `sso` is configured without `sso.authorizeConnectionRoutes`, so `sso.handleRequest` would serve connection create, list and delete to any caller |
 | `mcp.offline_no_jti_denylist` | warn | MCP revocation mode is `offline` (config or `THEAUTH_MCP_REVOCATION_MODE`) and no `mcp.jtiDenylist` is set |
 | `cimd.no_host_allowlist` | warn | `mcp.clientIdMetadataDocuments` is enabled with no `allowedHosts` and no `resolver` |
 | `mcp.consent_page_missing` | warn | MCP is enabled with no `mcp.consentPage`, so codes are issued without a consent screen |
@@ -23672,7 +23721,7 @@ IDs and timestamps are left out, so two runs print the same text. The cached ste
 
 # MCP OAuth 2.1
 
-Source: https://docs.theauth.dev/mcp
+Source: https://docs.theauth.dev/mcp.md
 
 <Note>Building in Go? See the [theAuth Go library docs](/go/getting-started/overview).</Note>
 
@@ -33545,6 +33594,8 @@ For a method other than `password`, the flag only blocks users who actually have
 
 The flag clears on a completed password change or reset. Any password change also revokes every trusted device of that user.
 
+A completed forced change also ends the user's earlier sessions (`username.revokeSessionsOnPasswordChange`, default `true`), and `POST /auth/sign-in/password-change` issues a new one. If sessions cannot be revoked, the change fails. If you register your own password changer, revoke sessions inside it.
+
 ## Where it applies
 
 | Path | Gated | How a challenge comes back |
@@ -33646,6 +33697,7 @@ Impersonation sessions are neither counted nor limited. The gate's routes answer
 These are the places the gate is not yet as strong as it looks.
 
 - **Counters live in process memory.** Wrong-code attempts and used challenges are tracked per process. Behind several instances, the attempt limit is effectively multiplied by the instance count, and a used challenge can be presented once more to another instance until it expires (default five minutes). A restart resets the counters. The map is cleared when it grows past 10,000 entries.
+- **Authenticator guesses are also counted per user.** Starting a new challenge does not buy new TOTP attempts: see the [guess limit](/auth/two-factor). That count uses the `rateLimit` secondary storage.
 - **Not every sign-in path is gated.** SIWE has no session-issuing path in this library, so the `siwe` method name is reserved and has no call site. Anonymous sessions and admin impersonation are left ungated on purpose, because they do not check a user credential. SSO sign-in is not listed in the table above and is not gated.
 - **Stateless sessions are gated only when you pass `signInGate`.** `createStatelessSessions` and `createJwtSessionModule` do not go through `sessionManager.create`, so `maxConcurrent` and `onRevoke` do not apply to them. The gate uses `sub` as the user id, so it only has an effect when `sub` is a local user id.
 - **Forced password change reaches every gated method** for users who have a password credential, including phone, email OTP, one-tap and device sign-ins, even when `require2faFor` is not set. Social-only accounts that an admin flagged are not locked out.
@@ -34021,7 +34073,7 @@ The linter reads the real `createTheAuth` config (`TheAuthConfig`). Settings tha
 
 <a id="sec-api-keys-no-scope-resolver"></a>
 ### sec.api_keys.no_scope_resolver (low)
-`apiKeys` is set without `grantablePermissions` and there is no `org` module. Self service creation then fails closed and can only mint keys with an empty permission list. With the org module present, core defaults the cap to the creator's org roles (see below), so the linter stays quiet. A resolver is a function, so a JSON config can never carry one: lint the `.mjs` config for this rule.
+`apiKeys` is set without `grantablePermissions`. Self service creation then fails closed and can only mint keys with an empty permission list. The `org` module does not change that. A resolver is a function, so a JSON config can never carry one: lint the `.mjs` config for this rule.
 
 <a id="sec-device-path-matching-off"></a>
 ### sec.device.path_matching_off (medium)
@@ -35419,7 +35471,7 @@ When the token is missing or `validateToken` returns `null`, the stream sends a 
 ```
 
 <Warning>
-  If you set `requireAuth: true` but do not provide `validateToken`, any non-empty token is accepted. Always supply `validateToken` in production.
+  With `requireAuth` on (the default) and no `validateToken`, every connection is refused.
 </Warning>
 
 To disable auth for local development or internal-only deployments:
@@ -35454,7 +35506,7 @@ interface EventStreamConfig {
   requireAuth?: boolean;
 
   // Validate the token and return a subscriber ID (userId or agentId), or null.
-  // If omitted while requireAuth is true, any non-empty token is accepted.
+  // If omitted while requireAuth is true, every connection is refused.
   validateToken?: (token: string) => Promise<string | null>;
 }
 ```
@@ -37579,6 +37631,7 @@ The database session manager already refused a banned user. The JWT session modu
 - Through `createTheAuth` nothing to wire: the handlers use your auth adapter, then the session token, like the TOTP and passkey handlers.
 - For a module built on its own (`createOrgModule(config, db, { resolveUser })`, `createApiKeyManagerModule(config, db, { resolveUser })`), pass a `resolveUser` that returns `{ id }` or null. With no resolver every route answers 401.
 - With a resolver, API key routes only reach the caller's own keys (403 otherwise). Org routes need membership to read and the `owner` or `admin` role to change anything. A member may remove themselves. `ownerId`, `invitedBy` and the accepting user are taken from the session, and a body value for another user is a 403.
+- Adding an existing user with `POST /auth/org/:orgId/members` is refused (403) unless `org.authorizeMemberAttach` returns `true`. Send an invitation instead.
 - Owner level stays with owners. Only an owner can grant the `owner` role (add, invite or role change), change or remove another owner, or delete the org. An admin who tries gets 403.
 - An invitation can only be accepted by the signed-in user whose email it was sent to (compared without case). Anyone else holding the invitation id gets 403. `GET /auth/org/:orgId/invitations` needs `owner` or `admin`, because the ids it returns work as join links.
 - `acceptInvitation` claims the invitation with one conditional write, so a second accept of the same invitation fails with "not pending" even when both run at once.
@@ -37659,7 +37712,7 @@ Sessions now remember how the user proved who they are, approvals can demand a f
 
 ## The approval hash now equals theauth-go's
 
-`hashApprovalAction`, the `argumentsHash` in the `approval.pending` webhook and the check that binds an approval to its arguments now use the canonical form of theauth-go (`packages/core/src/approval/canonical.ts`). The hash of an ordinary request (ASCII text, integers, plain objects) does not change. It changes for arguments that contain `<`, `>`, `&`, U+2028 or U+2029 in a string or key, object keys that sort differently by UTF-8 bytes than by UTF-16 units (an astral character against U+E000 to U+FFFF), `-0`, or a lone surrogate. A pending request is compared by recomputing both sides, so in flight approvals keep working. Only a hash you stored from an old webhook payload for such arguments no longer matches a fresh one.
+`hashApprovalAction`, the `argumentsHash` in the `approval.pending` webhook and the check that binds an approval to its arguments now use the canonical form of theauth-go (`packages/core/src/approval/canonical.ts`). The hash of an ordinary request (ASCII text, integers, plain objects) does not change. It changes for arguments that contain `<`, `>`, `&`, U+2028 or U+2029 in a string or key, object keys that sort differently by UTF-8 bytes than by UTF-16 units (an astral character against U+E000 to U+FFFF), or `-0`. A lone surrogate in a string now throws. A pending request is compared by recomputing both sides, so in flight approvals keep working. Only a hash you stored from an old webhook payload for such arguments no longer matches a fresh one.
 
 Arguments that cannot be hashed now fail closed. `NaN` and `Infinity` used to hash as `null`, so an approval for `{ amount: null }` covered `{ amount: NaN }`. They now throw, and the call is denied with `approval_arguments_mismatch`. A function or symbol value is refused the same way.
 
@@ -37683,7 +37736,7 @@ const theauth = await createTheAuth({
 });
 ```
 
-`*` covers everything, `agents:*` covers `agents:read` and `agents:read:own`. Without `grantablePermissions`, the `org` module (when configured) caps the key at what the creator's org roles allow through `org.hasPermission`. That check is an exact match on the role's permission strings, so a role entry such as `agents:*` does not cover a key asking for `agents:read` (owners pass for everything). If your roles use patterns, pass `grantablePermissions`. With neither, a self service request can only ask for an empty permission list, so keys with permissions stop working until you configure one. `theauth.apiKeys.create()` in your own server code and modules built with `trustedServerUse` are not capped. Rotating a key keeps the permissions it already has.
+`*` covers everything, `agents:*` covers `agents:read` and `agents:read:own`. Without `grantablePermissions` a self service request can only ask for an empty permission list, with or without the `org` module, so keys with permissions stop working until you configure one. `theauth.apiKeys.create()` in your own server code and modules built with `trustedServerUse` are not capped. Rotating a key keeps the permissions it already has.
 
 OIDC provider refresh tokens now belong to a family (RFC 9700 section 4.14.2). Presenting a refresh token that was already rotated, or losing a rotation race with it, revokes every token in the family. Access tokens already issued stay valid until they expire. Migration `0012-oidc-refresh-family` adds a nullable `family_id` column to `theauth_oidc_refresh_tokens`. With `database.skipMigrations`, apply it with `theauth db sql --dialect <sqlite|postgres|mysql> --from 0012`. Refresh tokens issued before the migration have no family, so reuse of one revokes all refresh tokens of that user and client.
 

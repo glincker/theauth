@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Two five-minute tracks. Add agent auth (identity, permissions, audit) or human auth (email and password), or both. Scaffold a Next.js SaaS with one command.
+description: Two five-minute tracks. Add agent auth (identity, permissions, audit) or human auth (email and password), or both. Or scaffold a Hono MCP server.
 icon: rocket
 ---
 
@@ -17,7 +17,15 @@ theAuth does two jobs, and you can use either one alone or both together. Pick t
   </Card>
 </CardGroup>
 
-Want a full app instead? `pnpm create @glinr/theauth-app` scaffolds a Next.js SaaS, a Hono MCP server or a Cloudflare Worker with theAuth wired up (also `npm create`, `yarn create`, `bun create`). The CLI asks for a directory, a template, a package manager and a database driver. It writes a `.env` with generated secrets and adds a `doctor` script. The generated code creates the owner with `theauth.user.create` and stores data in a SQLite file. The Hono MCP template still keeps MCP clients, codes and tokens in memory, because database backed MCP stores are not available yet.
+Want a full app instead? With `@glinr/create-theauth-app` 0.6.1 or later:
+
+```bash title="terminal"
+npm create @glinr/theauth-app@latest
+```
+
+`pnpm create @glinr/theauth-app@latest` and `bunx @glinr/create-theauth-app@latest` work the same way. Version 0.6.0 crashes on start with a `SyntaxError`; if npm still serves it, use `theauth init` below.
+
+The CLI asks for a directory, a template, a package manager and a database driver, and writes generated secrets to `.env` or `.dev.vars`. The templates are Hono MCP, Next.js SaaS and Cloudflare Workers. Fixes to the last two are not in 0.6.0 and need the next release (checked 2026-12-05). The Next.js template ships without sign-in screens.
 
 <Frame caption="Your app, the theAuth handler, a session cookie and a protected route.">
   <img src="/images/diagrams/theauth-add-to-existing-app.jpg" alt="Your app mounts the theAuth handler, theAuth issues a session cookie, and protected routes read that session." />
