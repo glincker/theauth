@@ -15,7 +15,7 @@ npm install -D tsx typescript @types/node
 npx tsx index.ts
 ```
 
-It needs a `@glinr/theauth` release that includes the taint guard. Until then, point the dependency at a local build of `packages/core`.
+It needs `@glinr/theauth` 2.1.0 or later.
 
 ## What it shows
 

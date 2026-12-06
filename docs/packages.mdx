@@ -4,19 +4,18 @@ description: Every theAuth package with its version and maturity, the supported 
 icon: boxes-stacked
 ---
 
-All packages live in the [theAuth monorepo](https://github.com/glincker/theauth) and publish under `@glinr/`. Versions below come from each `package.json` in the repository on 2026-12-05. These are not always what npm serves (`@glinr/theauth-agent-frameworks` and `@glinr/theauth-conformance` were not on npm that day), so check `npm view <package> version`. Maturity follows the version: stable is 1.0 or later, beta is 0.2 to 0.9, experimental is 0.1. See [STABILITY.md](https://github.com/glincker/theauth/blob/main/STABILITY.md) for what a version bump promises.
+All packages live in the [theAuth monorepo](https://github.com/glincker/theauth) and publish under `@glinr/`. Versions below come from each `package.json` in the repository on 2026-12-05. Check what npm serves with `npm view <package> version`. Maturity follows the version: stable is 1.0 or later, beta is 0.2 to 0.9, experimental is 0.1. See [STABILITY.md](https://github.com/glincker/theauth/blob/main/STABILITY.md) for what a version bump promises.
 
 ## Known limits
 
 Read these before you rely on theAuth in production.
 
-- **SAML is experimental.** The verifier is our own code, built on Web Crypto. It passes tests against xmllint and xml-crypto output and has had no independent audit. If you need an audit today, put an audited SAML library in front and pass the identity to your own session code.
+- **SAML is experimental.** The verifier is our own code, built on Web Crypto. It passes tests against xmllint and xml-crypto output. To use a separate SAML library, put it in front and pass the identity to your own session code.
 - **The cookie session cache is experimental and opt in.** It can lag a revocation by up to its `maxAge`. See [session hardening](/session-hardening).
 - **MySQL is not supported yet.** `provider: "mysql"` throws unless you pass `experimental: true`. The contract suite runs against MySQL 8.4 in CI.
 - **Postgres CI covers the contract suites.** The dialect and store contract suites run against Postgres 17 in CI, not the full test suite. Only the `pg` driver is supported.
 - **D1 has not been tried on a deployed database.** Automatic migrations are tested against a stand-in binding in CI and were run by hand against local D1 under miniflare (2026-12-05).
 - **Client ID metadata documents (CIMD) on Workers and Deno.** Deno uses `node:dns` like Node. Workers need `createDohResolver()`, or `"none"` with `allowedHosts`. DNS rebinding cannot be fully closed without `allowedHosts`. See [CIMD](/mcp-client-id-metadata).
-- **No published third party security audit.** CI runs tests and CodeQL, which is not a substitute for one.
 
 ## Supported databases
 
@@ -38,7 +37,7 @@ The Prisma adapter reads and writes theAuth tables from code that already uses P
 | [`@glinr/theauth-email`](https://github.com/glincker/theauth/tree/main/packages/auth/email) | 5.0.0 | Stable | Email and password sign in |
 | [`@glinr/theauth-mcp`](https://github.com/glincker/theauth/tree/main/packages/mcp) | 2.0.0 | Stable | Read-only MCP server to inspect agents, permissions and audit |
 | [`@glinr/theauth-gateway`](https://github.com/glincker/theauth/tree/main/packages/gateway) | 4.2.0 | Stable | Auth proxy in front of any API or MCP server |
-| [`@glinr/theauth-cli`](https://github.com/glincker/theauth/tree/main/packages/cli) | 1.4.0 | Stable | `init`, `doctor`, migrations, dashboard (also `npx theauth`) |
+| [`@glinr/theauth-cli`](https://github.com/glincker/theauth/tree/main/packages/cli) | 1.4.0 | Stable | `init`, `doctor`, migrations, dashboard (run with `npx @glinr/theauth-cli`) |
 | [`@glinr/theauth-client`](https://github.com/glincker/theauth/tree/main/packages/client) | 1.3.0 | Stable | TypeScript client for the REST API |
 | [`@glinr/theauth-plugin-discovery`](https://github.com/glincker/theauth/tree/main/packages/plugins/discovery) | 4.0.2 | Stable | A2A agent card discovery |
 | [`@glinr/theauth-plugin-telemetry`](https://github.com/glincker/theauth/tree/main/packages/plugins/telemetry) | 4.1.0 | Stable | OpenTelemetry spans from auth events |

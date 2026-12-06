@@ -142,7 +142,7 @@ When `apiKeys` has no `grantablePermissions` and the `org` module is on, a self 
 ## CI
 
 ```yaml
-- run: npx theauth doctor --security --fail-on high
+- run: npx @glinr/theauth-cli doctor --security --fail-on high
 ```
 
 The linter reads only the `TheAuthConfig` fields named above. A field it does not know is ignored, and a rule fires only on the unsafe value, so an unset optional field stays quiet unless the table says it fires when missing.

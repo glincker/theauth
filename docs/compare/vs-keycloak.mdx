@@ -4,9 +4,9 @@ description: A sourced comparison of theAuth and Keycloak on devices, delegation
 icon: key
 ---
 
-Keycloak is a mature identity server that you deploy and run. theAuth is a library you embed in your app. Of the products we checked, Keycloak comes closest to theAuth on device flows and delegation, so it is the one to read carefully if you need those. Every Keycloak fact below comes from its own documentation, fetched on 2026-10-18. Its latest release on that date was 26.8.1, published 2026-10-13.
+Keycloak is an identity server that you deploy and run. theAuth is a library you embed in your app. Of the products we checked, Keycloak comes closest to theAuth on device flows and delegation, so it is the one to read carefully if you need those. Every Keycloak fact below comes from its own documentation, fetched on 2026-10-18. Its latest release on that date was 26.8.1, published 2026-10-13.
 
-Status words for theAuth rows: "Published" means it is in npm `@glinr/theauth` 2.1.0 or in the Go module release named (v2.14.0). "Release branch" means it is in the repository and not in a published release.
+Status words for theAuth rows: "Published" means it is in npm `@glinr/theauth` 2.1.0 or in the Go module release named (v2.14.0).
 
 ## What Keycloak documents
 
@@ -46,9 +46,9 @@ On 2026-10-18 we did not find the following on the Keycloak pages we fetched. Th
 
 ## Where Keycloak is ahead
 
-- It is a full identity server with years of production use, a supported standards list, an admin console, themed login pages, and many database backends.
+- It is a full identity server with a supported standards list, an admin console, themed login pages, and many database backends.
 - Device Authorization Grant, CIBA and DPoP are marked Supported today. The theAuth device principal and MQTT work ship in npm 2.1.0 and Go v2.14.0.
-- It covers SAML, LDAP style federation and social login out of the box. Our SAML verifier has not had an independent audit.
+- It covers SAML, LDAP style federation and social login out of the box. SAML support in theAuth is experimental.
 
 ## Pick theAuth if
 

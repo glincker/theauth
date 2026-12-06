@@ -20,14 +20,13 @@ The CLI asks for a project directory, a template, a package manager and, except 
 
 ## Templates
 
-State of version 0.6.1, checked on 2026-12-05 with a packed build of this repository and npm 10.9.7. The `next-saas` and `cloudflare-workers` fixes are not in 0.6.0.
+State of version 0.6.1, checked on 2026-12-05 with a packed build of this repository and npm 10.9.7.
 
 | Template | Stack | State |
 | --- | --- | --- |
 | `hono-mcp` | Hono server, MCP OAuth 2.1 | Installs, typechecks and starts |
 | `next-saas` | Next.js App Router, theAuth | Installs, typechecks and builds. Under `next dev`: sign up, sign in, sign out, and listing and creating your own agents. Production needs email verification and `THEAUTH_URL` first, see the template README |
 | `cloudflare-workers` | Hono on Workers, D1 | Installs, typechecks, passes `wrangler deploy --dry-run`, and creates and lists agents under `wrangler dev` with a local D1. Not tried on a deployed Worker |
-| `expo-mobile` | Expo Router, React Native | Coming soon |
 
 ## Database drivers
 

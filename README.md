@@ -12,7 +12,9 @@
 
 # theAuth
 
-Auth for your users and the AI agents acting for them, in your app and your database. Each agent gets its own token, scoped permissions, a delegation chain back to a person and an audit trail with an optional hash chain you can verify. MIT licensed.
+Self-hosted auth for people and AI agents.
+
+Per-agent tokens, scoped permissions, delegation and an audit trail, in your app and database. MIT licensed.
 
 [![npm](https://img.shields.io/npm/v/@glinr/theauth?label=npm)](https://www.npmjs.com/package/@glinr/theauth)
 [![CI](https://github.com/glincker/theauth/actions/workflows/ci.yml/badge.svg)](https://github.com/glincker/theauth/actions/workflows/ci.yml)
@@ -20,22 +22,77 @@ Auth for your users and the AI agents acting for them, in your app and your data
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/glincker/theauth/badge)](https://scorecard.dev/viewer/?uri=github.com/glincker/theauth)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 
+[Quickstart](#quickstart) · [Docs](https://docs.theauth.dev) · [Examples](examples) · [Security](SECURITY.md) · [GLINR Discord](https://discord.gg/Ar5pcaZB99)
+
+## Install
+
 ```bash
 npm install @glinr/theauth
 ```
 
-Then the [quickstart](#quickstart) below creates an agent and checks a permission in about 20 lines.
+## Why teams rely on it
 
-**Can I trust it?**
-
-- Young project: first commit 2026-03-21, small team, no independent audit. SAML is experimental. Version rules are in [STABILITY.md](STABILITY.md), and per-package maturity and known limits are in [packages and status](docs/packages.mdx).
+- `@glinr/theauth` 2.1.0 is on npm with a [provenance attestation](https://www.npmjs.com/package/@glinr/theauth/v/2.1.0).
 - An optional audit hash chain with signed checkpoints and receipts that the Go library can verify too ([audit receipts](https://docs.theauth.dev/audit-receipts)). The two libraries' chain formats are not interchangeable.
+- Build, lint, typecheck and tests run in CI, along with CodeQL and an OSV dependency scan ([workflows](.github/workflows)).
 - An MCP OAuth 2.1 authorization server (`@glinr/theauth/mcp`) and adapters for Next.js, Hono, Express, Fastify, NestJS, Nuxt, SvelteKit, Astro, SolidStart and TanStack.
-- Security reports: [SECURITY.md](SECURITY.md).
+- MIT licensed, with private vulnerability reporting through [SECURITY.md](SECURITY.md). Version rules are in [STABILITY.md](STABILITY.md).
 
-Using an AI assistant? `claude mcp add --transport http theauth-docs https://docs.theauth.dev/mcp`, or run `npx @glinr/theauth-cli mcp` for local docs and project tools.
+## Set up with your AI assistant
 
-[Quickstart](#quickstart) · [Docs](https://docs.theauth.dev) · [Go version](https://github.com/glincker/theauth-go) · [Compare](#how-it-compares)
+<p>
+  <a href="docs/ai-assistants.mdx" title="Claude Code"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@main/public/icons/claude-code/default.svg" height="28" alt="Claude Code"></a>&nbsp;&nbsp;&nbsp;
+  <a href="docs/ai-assistants.mdx" title="Codex"><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@main/public/icons/codex/dark.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@main/public/icons/codex/light.svg" height="28" alt="Codex"></picture></a>&nbsp;&nbsp;&nbsp;
+  <a href="docs/ai-assistants.mdx" title="Cursor"><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@main/public/icons/cursor/dark.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@main/public/icons/cursor/light.svg" height="28" alt="Cursor"></picture></a>&nbsp;&nbsp;&nbsp;
+  <a href="docs/ai-assistants.mdx" title="VS Code"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@main/public/icons/visual-studio-code/default.svg" height="28" alt="VS Code"></a>&nbsp;&nbsp;&nbsp;
+  <a href="docs/ai-assistants.mdx"><b>Antigravity</b></a>&nbsp;&nbsp;&nbsp;
+  <a href="docs/ai-assistants.mdx" title="Gemini CLI"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@main/public/icons/gemini-cli/default.svg" height="28" alt="Gemini CLI"></a>&nbsp;&nbsp;&nbsp;
+</p>
+
+| Assistant | Add the docs MCP server |
+|---|---|
+| Claude Code | `claude mcp add --transport http theauth-docs https://docs.theauth.dev/mcp` |
+| Codex | `codex mcp add theauth-docs --url https://docs.theauth.dev/mcp` |
+| Cursor | [`.cursor/mcp.json` or install link](#mcp-config) |
+| VS Code | [Install in VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522theauth-docs%2522%252C%2522type%2522%253A%2522http%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fdocs.theauth.dev%252Fmcp%2522%257D) |
+| Antigravity | [`mcp_config.json`](#mcp-config) |
+| Gemini CLI | `gemini mcp add --transport http theauth-docs https://docs.theauth.dev/mcp` |
+
+<a name="mcp-config"></a>
+<details>
+<summary>Cursor and Antigravity config</summary>
+
+Cursor, in `.cursor/mcp.json`:
+
+```json
+{ "mcpServers": { "theauth-docs": { "url": "https://docs.theauth.dev/mcp" } } }
+```
+
+Or paste this install link into your browser:
+
+```text
+cursor://anysphere.cursor-deeplink/mcp/install?name=theauth-docs&config=eyJ1cmwiOiJodHRwczovL2RvY3MudGhlYXV0aC5kZXYvbWNwIn0%3D
+```
+
+Antigravity, in `.agents/mcp_config.json` (or `~/.gemini/config/mcp_config.json`):
+
+```json
+{ "mcpServers": { "theauth-docs": { "serverUrl": "https://docs.theauth.dev/mcp" } } }
+```
+
+</details>
+
+Or paste this into any assistant:
+
+```text
+Add theAuth (@glinr/theauth) to this app.
+Read https://docs.theauth.dev/llms.txt first.
+Use only APIs in the version published on npm and check them against its types.
+Add sign-in and one protected route. Run the app, then check that
+the route returns 401 without a session and 200 after signing in.
+```
+
+To write MCP config and rule files for Claude Code, Cursor and VS Code: `npx @glinr/theauth-cli init --agent`.
 
 If it saved you from writing auth by hand, a star helps others find it.
 
@@ -70,7 +127,7 @@ console.log(read.allowed, write.allowed); // true false
 console.log(write.reason); // why it was denied
 ```
 
-`agent.token` is returned when the agent is created. Next: the [documentation](https://docs.theauth.dev) and [examples](examples). Both follow this repository, which can be ahead of npm between releases (see [Status](#status)).
+`agent.token` is returned when the agent is created. Next: the [documentation](https://docs.theauth.dev) and [examples](examples). Package versions on npm are listed under [Status](#status).
 
 ## What it solves
 
@@ -106,8 +163,8 @@ Checked against the npm registry on 2026-12-05. Details: [what npm serves](docs/
 | `@glinr/theauth` | 2.1.0 on npm |
 | Framework adapters, email and gateway packages | Published and accept core 2.x. `@glinr/theauth-email` 5.0.0 needs core 2.1.0 or later |
 | `@glinr/theauth-cli`, `@glinr/theauth-client`, `@glinr/theauth-mcp` | 1.4.0, 1.3.0 and 2.0.0 on npm |
-| `@glinr/create-theauth-app` | 0.6.0 on npm crashes on start with a `SyntaxError`. Fixes for that and for the Next.js and Cloudflare Workers templates are in this repository and need the 0.6.1 release; until then install the packages directly |
-| SAML | Experimental, no independent audit |
+| `@glinr/create-theauth-app` | Use 0.6.1 or later |
+| SAML | Experimental |
 | Databases | SQLite is tested in CI. Postgres 17 and MySQL 8.4 contract suites run in [their own workflow](.github/workflows/db-matrix.yml). MySQL still needs `experimental: true`. D1 is tested against a stand-in binding, not a deployed database ([details](docs/packages.mdx)) |
 
 Version rules are in [STABILITY.md](STABILITY.md).
@@ -123,7 +180,7 @@ Version rules are in [STABILITY.md](STABILITY.md).
 | Agent identity | Yes | Plugin, not yet stable | | Agents act as the user | Early access |
 | Hosted dashboard | | Paid add-on | | Yes | Yes |
 
-A blank cell means we did not verify it. Sources, retrieval dates and when each of the others is the better pick: [docs/COMPARISON.md](docs/COMPARISON.md). Also read [when not to use theAuth](docs/when-not-to-use.mdx).
+A blank cell means we did not verify it. Sources, retrieval dates and when each of the others is the better pick: [docs/COMPARISON.md](docs/COMPARISON.md). See also [Choosing theAuth](docs/when-not-to-use.mdx).
 
 ## <img src=".github/readme/icons/shield.svg" width="24" height="24" alt=""> Trust and security
 
@@ -134,8 +191,6 @@ A blank cell means we did not verify it. Sources, retrieval dates and when each 
 | 638 test files under `packages/` (counted 2026-12-05) | [packages](packages) |
 | npm provenance attestation on `@glinr/theauth` 2.1.0 | [npm](https://www.npmjs.com/package/@glinr/theauth/v/2.1.0) |
 | MIT license, governance and maintainers | [License](LICENSE), [Governance](GOVERNANCE.md), [Maintainers](MAINTAINERS.md) |
-
-Know before you adopt: the first commit is dated 2026-03-21 and there has been no third party security audit.
 
 ## Contribute
 

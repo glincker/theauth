@@ -13,7 +13,7 @@ Part of [theAuth](https://theauth.dev), open-source auth for AI agents and human
 No install required. Run with `npx`:
 
 ```bash
-npx theauth <command>
+npx @glinr/theauth-cli <command>
 ```
 
 ## Commands
@@ -23,7 +23,7 @@ npx theauth <command>
 Prints setup instructions for adding theAuth to a project, including install steps, configuration scaffold, and adapter options:
 
 ```bash
-npx theauth init
+npx @glinr/theauth-cli init
 ```
 
 ### `migrate`
@@ -31,7 +31,7 @@ npx theauth init
 Runs database migrations (auto-applies schema on first run):
 
 ```bash
-npx theauth migrate
+npx @glinr/theauth-cli migrate
 ```
 
 ### `dashboard`
@@ -39,10 +39,10 @@ npx theauth migrate
 Launches the standalone admin UI on port 3100 by default:
 
 ```bash
-npx theauth dashboard
+npx @glinr/theauth-cli dashboard
 
 # Custom port and API URL
-npx theauth dashboard --port 4000 --api http://localhost:3000
+npx @glinr/theauth-cli dashboard --port 4000 --api http://localhost:3000
 ```
 
 ### `codemod rename`
@@ -50,8 +50,8 @@ npx theauth dashboard --port 4000 --api http://localhost:3000
 Migrates `Kavach*` names, `KAVACH_*` env vars and old import paths to TheAuth. Dry run by default:
 
 ```bash
-npx theauth codemod rename src
-npx theauth codemod rename src --write --include-env
+npx @glinr/theauth-cli codemod rename src
+npx @glinr/theauth-cli codemod rename src --write --include-env
 ```
 
 Reports `X-Kavach-*` headers, `kavach_*` table names and any other leftover mention without editing them. See the [migration guide](https://theauth.dev/docs/migrate/from-kavach).

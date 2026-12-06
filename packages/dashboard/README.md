@@ -41,10 +41,10 @@ The component connects to your theAuth API and renders the full admin interface,
 Run the dashboard without a React app using the CLI:
 
 ```bash
-npx theauth dashboard
+npx @glinr/theauth-cli dashboard
 # Starts on http://localhost:3100
 
-npx theauth dashboard --port 4000 --api http://localhost:3000
+npx @glinr/theauth-cli dashboard --port 4000 --api http://localhost:3000
 ```
 
 This starts a Hono server that serves the dashboard UI and proxies API requests to your theAuth backend.

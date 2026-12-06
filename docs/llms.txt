@@ -9,10 +9,10 @@ Install the SDK with `pnpm add @glinr/theauth`. These pages describe the reposit
 - [theAuth](https://docs.theauth.dev/): Open-source auth for AI agents and humans. Agent identity, permissions, delegation, audit and MCP OAuth, plus human sign in and 48 OAuth providers, in one TypeScript SDK.
 - [Core concepts](https://docs.theauth.dev/concepts): The mental model you need before touching code. Agents, permissions, delegation, audit, trust, MCP.
 - [Quickstart](https://docs.theauth.dev/quickstart): Two five-minute tracks. Add agent auth (identity, permissions, audit) or human auth (email and password), or both. Or scaffold a Hono MCP server.
-- [Dev mode: local agent auth server in one command](https://docs.theauth.dev/dev-mode): Start a local theAuth server with npx theauth dev. It seeds a demo user, two agents, a delegation and a policy check in under a minute.
+- [Dev mode: local agent auth server in one command](https://docs.theauth.dev/dev-mode): Start a local theAuth server with npx @glinr/theauth-cli dev. It seeds a demo user, two agents, a delegation and a policy check in under a minute.
 - [Works with](https://docs.theauth.dev/works-with): The frameworks, runtimes, identity providers, databases and client platforms theAuth works with.
 - [Packages and status](https://docs.theauth.dev/packages): Every theAuth package with its version and maturity, the supported databases, framework adapters and the known limits you should read before relying on it.
-- [What's new](https://docs.theauth.dev/whats-new): What changed in the TypeScript SDK across the agent accountability, tool guard and revocation work, and what the pending release contains.
+- [What's new](https://docs.theauth.dev/whats-new): What changed in the TypeScript SDK across the agent accountability, tool guard and revocation work.
 - [Add to an existing app](https://docs.theauth.dev/add-to-existing-app): Drop theAuth into an app that already has human auth. Clerk, Auth.js, better-auth, or your own.
 - [Configuration](https://docs.theauth.dev/configuration): Reference for the `createTheAuth()` options in `TheAuthConfig`. Covers database providers, agent settings, session config, password reset, and which options createTheAuth actually reads.
 - [Database setup](https://docs.theauth.dev/database): Configure theAuth with SQLite, native SQLite, libSQL (Turso), Postgres, or Cloudflare D1. MySQL is not supported in this release. Covers connection setup, migration, WAL mode for native SQLite, and skipping auto-migrations.
@@ -203,10 +203,10 @@ Install the SDK with `pnpm add @glinr/theauth`. These pages describe the reposit
 - [UI components](https://docs.theauth.dev/ui-components): Drop-in React components for sign-in, sign-up, password reset, 2FA, and OAuth buttons from @glinr/theauth-ui. Tailwind-based, wired to TheAuthProvider automatically.
 - [UI headless](https://docs.theauth.dev/ui-headless): Unstyled, accessible React components for session lists, API and agent tokens, device approval and step-up re-authentication from @glinr/theauth-ui-headless. You bring the copy and the CSS.
 - [Publish theAuth components and MCP server](https://docs.theauth.dev/publishing): Install theAuth React components with the shadcn CLI, or list the theAuth MCP server in the official MCP Registry for discovery.
-- [Admin dashboard](https://docs.theauth.dev/dashboard): Embed `TheAuthDashboard` from `@glinr/theauth-dashboard` to manage agents, permissions, delegation chains, and audit logs. Runs standalone via `npx theauth dashboard`.
+- [Admin dashboard](https://docs.theauth.dev/dashboard): Embed `TheAuthDashboard` from `@glinr/theauth-dashboard` to manage agents, permissions, delegation chains, and audit logs. Runs standalone via `npx @glinr/theauth-cli dashboard`.
 - [Terraform provider](https://docs.theauth.dev/terraform): Manage theAuth agents, permissions, API keys, and organizations as Terraform resources.
 - [Prisma adapter](https://docs.theauth.dev/prisma): Read and write the main theAuth tables through an existing PrismaClient via @glinr/theauth-prisma. Supports Prisma transactions without requiring Drizzle as a second ORM client.
-- [Compliance](https://docs.theauth.dev/compliance): How TheAuth audit records and access controls map to EU AI Act, NIST, SOC 2, and ISO 42001 themes. Reports and control mapping only, not a certification.
+- [Compliance](https://docs.theauth.dev/compliance): How TheAuth audit records and access controls map to EU AI Act, NIST, SOC 2, and ISO 42001 themes. Reports and control mapping.
 - [Verifiable credential exports](https://docs.theauth.dev/compliance/verifiable-credentials): Export audit records as signed W3C Verifiable Credentials that a third party can verify against your issuer key.
 - [GDPR data rights](https://docs.theauth.dev/gdpr): Data export, account deletion, and account anonymization endpoints that support GDPR data subject requests.
 - [Password breach checking](https://docs.theauth.dev/hibp): Reject or warn on passwords found in known data breaches using the HaveIBeenPwned Pwned Passwords API and theAuth's createHibpModule.
@@ -261,7 +261,7 @@ Install the SDK with `pnpm add @glinr/theauth`. These pages describe the reposit
 - [theAuth vs Hanko](https://docs.theauth.dev/compare/vs-hanko): theAuth versus Hanko across passkey support, OAuth providers, agent identity, MCP OAuth, RBAC, and licensing. Includes a clear decision framework for each tool.
 - [theAuth vs Casdoor](https://docs.theauth.dev/compare/vs-casdoor): theAuth as an in-process TypeScript library versus Casdoor as a standalone Go IAM service. Compares MCP OAuth 2.1, agent identity, LDAP, RBAC, and deployment model.
 - [theAuth vs paid auth platforms](https://docs.theauth.dev/compare/vs-paid): theAuth versus Clerk and Auth0: open-source self-hosted against managed platforms. Covers cost, data residency, agent identity gaps, and when each fits.
-- [When not to use theAuth](https://docs.theauth.dev/when-not-to-use): Cases where another auth tool fits better than theAuth, with links to Better Auth, Auth.js, Clerk, Auth0, Keycloak and lower-level Go libraries.
+- [Choosing theAuth](https://docs.theauth.dev/when-not-to-use): What theAuth is for and when another kind of tool fits better, with links to Better Auth, Auth.js, Clerk, Auth0, Keycloak and lower-level Go libraries.
 
 ## Go library docs
 
@@ -326,7 +326,7 @@ A separate library from the TypeScript SDK. Rules for coding assistants are in h
 - [HTTP security](https://docs.theauth.dev/go/security/http-security): (theAuth).Handler() returns an http.Handler with every route Mount registers, for net/http without chi:
 - [Releases and Verification](https://docs.theauth.dev/go/security/releases): Every theauth-go release artifact is signed with cosign keyless signing via Sigstore OIDC (GitHub Actions identity).
 - [Benchmarks](https://docs.theauth.dev/go/security/benchmarks): theauth-go ships a benchmark gate that runs on every pull request and fails if any curated benchmark regresses more than 25% (the default threshold).
-- [SOC 2 Trust Services Criteria Mapping](https://docs.theauth.dev/go/security/compliance-soc2): How theauth-go maps to the AICPA Trust Services Criteria, and what the operator must still implement. This is a mapping, not a certification.
+- [SOC 2 Trust Services Criteria Mapping](https://docs.theauth.dev/go/security/compliance-soc2): How theauth-go maps to the AICPA Trust Services Criteria, and what the operator must still implement.
 - [GDPR Data Handling Reference](https://docs.theauth.dev/go/security/compliance-gdpr): Applies to: Deployments of theauth-go that process personal data of EU/EEA data subjects.
 - [General migration guide](https://docs.theauth.dev/go/migrations/migration-guide): This document captures the consumer-visible deltas between adjacent minor and major releases.
 - [Migrating to /v2](https://docs.theauth.dev/go/migrations/to-v2-module-path): Summary: the module path is now github.com/glincker/theauth-go/v2.

@@ -298,7 +298,6 @@ for _, d := range p.AuthorizationDetails() {
 - **Opaque tokens are not authenticated.** The validator verifies JWT access tokens (RFC 9068). A token that is not a three segment JWT is rejected. Introspection is used to walk delegation chains, not to accept opaque tokens.
 - **`securitySchemes` is advisory.** Clients may ignore it, and nothing checks that it matches your guards.
 - **The authorization server decides `acr` and `auth_time`.** The resource server cannot raise authentication strength. If your issuer does not put these claims in access tokens, a step-up policy that depends on them can never be satisfied.
-- **No certification claims.** These controls implement the named RFC behaviors. They are not a statement of conformance or compliance with any program.
 
 ## Next steps
 
