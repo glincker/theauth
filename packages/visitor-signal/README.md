@@ -8,6 +8,8 @@ The output is an advisory hint. It is not an identifier of a person, not an auth
 
 ## Install
 
+Not on npm yet (checked 2026-12-05 with `npm view`), so the command below fails until it is published.
+
 ```bash
 pnpm add @glinr/theauth-visitor-signal
 ```

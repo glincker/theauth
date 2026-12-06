@@ -38691,7 +38691,7 @@ Set `THEAUTH_ROLLOUT=10` to start at 10%, then raise it over days as you validat
 ## FAQ
 
 **Does theAuth support all the OAuth providers better-auth has?**
-No. We ship 48 OAuth providers: 22 first-class (Apple, Atlassian, Discord, Dropbox, Figma, GitHub, GitLab, Google, Kakao, Kick, Linear, LinkedIn, Microsoft, Notion, PayPal, Reddit, Slack, Spotify, Twitch, Twitter/X, Vercel, Zoom) and 26 legacy presets (for example Auth0, Keycloak, Okta and Cognito). Any provider with a standard OAuth 2.0 authorization code flow works via the generic provider factory, but you write the config by hand. If a specific provider matters to you, open an issue.
+No. We ship 50 OAuth providers: 24 first-class (Apple, Atlassian, Cloudflare, Discord, Dropbox, Figma, GitHub, GitLab, Google, Kakao, Kick, Linear, LinkedIn, Microsoft, Notion, Paybin, PayPal, Reddit, Slack, Spotify, Twitch, Twitter/X, Vercel, Zoom) and 26 legacy presets (for example Auth0, Keycloak, Okta and Cognito). Any provider with a standard OAuth 2.0 authorization code flow works via the generic provider factory, but you write the config by hand. If a specific provider matters to you, open an issue.
 
 **Is Prisma supported?**
 Partly. `createTheAuth` itself takes `database: { provider, url }` and runs on Drizzle. `@glinr/theauth-prisma` gives you `createPrismaAdapter(prisma)` to read and write theAuth tables from code that already uses Prisma, it does not replace the core instance. See the [Prisma adapter docs](/prisma).
@@ -39803,7 +39803,7 @@ Yes, unless you run a side-by-side rollout. Clerk session cookies cannot be veri
 No. Clerk does not export live OAuth access or refresh tokens. Users re-authorise the provider on first sign-in after migration. If your app calls provider APIs using those tokens, plan for a grace period.
 
 **Does theAuth have an equivalent of Clerk's Organizations UI?**
-Not hosted. The `organization` plugin has the same model (organization, membership, role). You build the UI. The [example app](https://github.com/glincker/theauth/tree/main/packages/create-theauth-app/templates/next-saas) has a minimal organization page to copy.
+Not hosted. The `organization` plugin has the same model (organization, membership, role). You build the UI.
 
 **What about Clerk's waitlist, age gate, or impersonation features?**
 - Waitlist: not in theAuth core. Gate sign-up in your own route handler.
@@ -41919,7 +41919,7 @@ Auth is a crowded space. Every fact on these pages was checked on 2026-10-18, an
 
 <CardGroup cols={2}>
   <Card title="theAuth vs better-auth" icon="code-compare" href="/compare/vs-ba">
-    Both are MIT TypeScript libraries and both ship an MCP OAuth 2.1 server and an agent plugin or module. better-auth is the larger project with the larger community. theAuth adds delegation chains, approvals bound to arguments, an audit chain, devices and a Go library, some of which are on the release branch and not yet in a published release (npm `@glinr/theauth` is 1.2.0). The page lists each row with its source.
+    Both are MIT TypeScript libraries and both ship an MCP OAuth 2.1 server and an agent plugin or module. better-auth is the larger project with the larger community. theAuth adds delegation chains, approvals bound to arguments, an audit chain, devices and a Go library, These ship in npm `@glinr/theauth` 2.1.0 and the Go module v2.14.0. The page lists each row with its source.
   </Card>
   <Card title="theAuth vs Keycloak" icon="key" href="/compare/vs-keycloak">
     Keycloak is the closest rival on devices and delegation: CIBA, Device Grant, DPoP and RFC 8693 are supported, with delegation and SPIFFE in Preview. It is a server you deploy, not a library. The page shows where its own docs stop.
@@ -41945,7 +41945,7 @@ better-auth and theAuth are both open-source TypeScript auth libraries, and they
 
 better-auth is the larger project with the larger community, and it has an agent plugin of its own. Its latest stable release on 2026-10-31 was v1.7.14, published 2026-10-26 (GitHub API). This page lists what each documents, with the source for each row, so you can check the rows that matter to you. Where we did not verify a row for better-auth, we left it out instead of guessing. Last checked: 2026-10-31. The "did not find" statements below were last fetched on 2026-10-18 and have not all been re-read.
 
-Status words for theAuth rows: "Published" means it is in the npm release `@glinr/theauth` 1.2.0 (`latest` on 2026-10-31) or the Go release named. "Release branch" means it is in the repository and not in a published npm release.
+Status words for theAuth rows: "Published" means it is in the npm release `@glinr/theauth` 2.1.0 (`latest` on 2026-12-05) or the Go release named. "Release branch" means it is in the repository and not in a published npm release.
 
 A migration guide is available: [Migrate from better-auth](/migrate/from-better-auth).
 
@@ -41971,17 +41971,17 @@ These come from our own repository. For each of the five differentiators below w
 
 | Capability | theAuth | theAuth status |
 |---|---|---|
-| Approvals bound to the arguments the human saw, with a mismatch code | Canonical hash of action, resource and arguments, spent once | Release branch |
-| Tamper evident audit chain with Ed25519 signed checkpoints and portable receipts | Chained rows, Merkle tree head signed with Ed25519, inclusion and consistency proofs | Published (1.2.0) |
-| Verifier in TypeScript for the Go library's signed head checkpoints | Detects tail truncation of a Go chain | Release branch |
-| Revocation that reaches issued MCP tokens | A signed delegation claim and a shared denylist, checked live, cached or offline | Release branch |
-| Devices as principals: enrollment, offline signed policy bundles | `device` principal with the same permissions, delegation and audit | Release branch |
-| MQTT broker authorization | Backend for EMQX and Mosquitto, tested against EMQX 5.8.6 and Mosquitto 2.0.15 | Release branch (Go) |
-| ROS 2 permissions | Export to SROS2 and DDS Security files, tested with enforcement on ROS 2 Humble | Release branch |
-| Go library with the same model | Memory, SQLite, Postgres and MySQL stores | Published (Go v2.12.0) |
+| Approvals bound to the arguments the human saw, with a mismatch code | Canonical hash of action, resource and arguments, spent once | Published (npm 2.1.0) |
+| Tamper evident audit chain with Ed25519 signed checkpoints and portable receipts | Chained rows, Merkle tree head signed with Ed25519, inclusion and consistency proofs | Published (npm 2.1.0) |
+| Verifier in TypeScript for the Go library's signed head checkpoints | Detects tail truncation of a Go chain | Published (npm 2.1.0) |
+| Revocation that reaches issued MCP tokens | A signed delegation claim and a shared denylist, checked live, cached or offline | Published (npm 2.1.0) |
+| Devices as principals: enrollment, offline signed policy bundles | `device` principal with the same permissions, delegation and audit | Published (npm 2.1.0) |
+| MQTT broker authorization | Backend for EMQX and Mosquitto, tested against EMQX 5.8.6 and Mosquitto 2.0.15 | Published (Go v2.14.0) |
+| ROS 2 permissions | Export to SROS2 and DDS Security files, tested with enforcement on ROS 2 Humble | Published (npm 2.1.0) |
+| Go library with the same model | Memory, SQLite, Postgres and MySQL stores | Published (Go v2.14.0) |
 | No `node:crypto` imports in core | Runs on Workers, Deno and Bun | Published |
 
-"Release branch" means the code is written and tested but is not in the npm or Go release you get today (npm `@glinr/theauth` is 1.2.0). Check the [GitHub releases](https://github.com/glincker/theauth/releases) before you rely on a row.
+"Release branch" means the code is written and tested but is not in the npm or Go release you get today (npm `@glinr/theauth` is 2.1.0). Check the [GitHub releases](https://github.com/glincker/theauth/releases) before you rely on a row.
 
 ## Where better-auth is ahead or equal
 
@@ -41995,7 +41995,7 @@ These come from our own repository. For each of the five differentiators below w
 
 - Your app runs AI agents, devices or robots that need their own identity, scoped permissions, delegation and an audit trail.
 - You want one model across TypeScript and Go services.
-- You need approvals tied to the exact arguments, or revocation that reaches tokens already issued, and you can run the release branch or wait for the release.
+- You need approvals tied to the exact arguments, or revocation that reaches tokens already issued. Both ship in npm `@glinr/theauth` 2.1.0.
 
 ## Pick better-auth if
 
@@ -42033,7 +42033,7 @@ Source: https://docs.theauth.dev/compare/vs-keycloak
 
 Keycloak is a mature identity server that you deploy and run. theAuth is a library you embed in your app. Of the products we checked, Keycloak comes closest to theAuth on device flows and delegation, so it is the one to read carefully if you need those. Every Keycloak fact below comes from its own documentation, fetched on 2026-10-18. Its latest release on that date was 26.8.1, published 2026-10-13.
 
-Status words for theAuth rows: "Published" means it is in npm `@glinr/theauth` 1.2.0. "Release branch" means it is on `release/agent-wave9-2026-10-18` and not in a published release.
+Status words for theAuth rows: "Published" means it is in npm `@glinr/theauth` 2.1.0 or in the Go module release named (v2.14.0). "Release branch" means it is in the repository and not in a published release.
 
 ## What Keycloak documents
 
@@ -42065,22 +42065,22 @@ On 2026-10-18 we did not find the following on the Keycloak pages we fetched. Th
 |---|---|---|
 | Form factor | Library in your process, with a Go library alongside | Published |
 | Delegation chains between agents, revoked as a cascade | `agent.revoke()` revokes the delegation chains downstream | Published |
-| Approvals bound to action, resource and arguments, spent once | Canonical hash with a mismatch code | Release branch |
-| Revocation that reaches issued MCP tokens | Signed delegation claim and shared denylist | Release branch |
-| Devices as principals with offline signed policy bundles | `device` principal | Release branch |
-| MQTT broker authorization | EMQX and Mosquitto backends | Release branch (Go) |
-| ROS 2 permissions | SROS2 and DDS Security export | Release branch |
+| Approvals bound to action, resource and arguments, spent once | Canonical hash with a mismatch code | Published (npm 2.1.0) |
+| Revocation that reaches issued MCP tokens | Signed delegation claim and shared denylist | Published (npm 2.1.0) |
+| Devices as principals with offline signed policy bundles | `device` principal | Published (npm 2.1.0) |
+| MQTT broker authorization | EMQX and Mosquitto backends | Published (Go v2.14.0) |
+| ROS 2 permissions | SROS2 and DDS Security export | Published (npm 2.1.0) |
 
 ## Where Keycloak is ahead
 
 - It is a full identity server with years of production use, a supported standards list, an admin console, themed login pages, and many database backends.
-- Device Authorization Grant, CIBA and DPoP are marked Supported today. The theAuth device work is not in a published release.
+- Device Authorization Grant, CIBA and DPoP are marked Supported today. The theAuth device principal and MQTT work ship in npm 2.1.0 and Go v2.14.0.
 - It covers SAML, LDAP style federation and social login out of the box. Our SAML verifier has not had an independent audit.
 
 ## Pick theAuth if
 
 - You want auth as a library inside a TypeScript or Go app, with agents and devices as principals.
-- You need approvals tied to exact arguments or revocation that reaches issued tokens, and you can run the release branch or wait for it.
+- You need approvals tied to exact arguments or revocation that reaches issued tokens. Both ship in npm `@glinr/theauth` 2.1.0.
 
 ## Pick Keycloak if
 
@@ -42117,7 +42117,7 @@ A migration guide from Hanko is coming soon.
 | License | MIT | AGPL (backend), MIT (JS SDK) |
 | Primary focus | Agent-first auth SDK | Passkey-first auth |
 | TypeScript SDK | Yes, first-party | Yes, first-party |
-| Named OAuth providers | 48 (22 first class, 26 presets) | ~3 (Google, Apple, GitHub) |
+| Named OAuth providers | 50 (24 first class, 26 presets) | ~3 (Google, Apple, GitHub) |
 | Passkey support | Yes | Yes, core focus |
 | MCP OAuth 2.1 server | Built in | Not shipped |
 | Agent identity | First-class `AgentIdentity` entity | Not shipped |
@@ -42236,7 +42236,7 @@ The tradeoff is real too. You run on their service, and the bill scales with you
 
 **Agent identity in the core.** theAuth models agents directly: `AgentIdentity`, delegation chains, ephemeral sessions and cost attribution are part of the library. Clerk and Auth0 now document MCP and agent features of their own, so compare what each one covers . Auth0 documents Token Vault and CIBA for agents ([Auth0 for AI Agents](https://auth0.com/docs/get-started/auth0-for-ai-agents), read 2026-10-31). Clerk lists Agent Task create and revoke methods in its [documentation index](https://clerk.com/docs/llms.txt) (read 2026-10-31). We have not compared these against theAuth feature by feature, so check each vendor's docs for the rows that matter to you.
 
-Status: npm `@glinr/theauth` `latest` was 1.2.0 on 2026-10-31. Some pieces named here are in the repository at 2.0.0 and not yet published. See [Packages and status](/packages).
+Status: npm `@glinr/theauth` `latest` is 2.1.0 (checked 2026-12-05 with `npm view`). See [Packages and status](/packages).
 
 ## When managed platforms make sense
 

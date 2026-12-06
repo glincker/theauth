@@ -6,7 +6,7 @@ icon: key
 
 Keycloak is a mature identity server that you deploy and run. theAuth is a library you embed in your app. Of the products we checked, Keycloak comes closest to theAuth on device flows and delegation, so it is the one to read carefully if you need those. Every Keycloak fact below comes from its own documentation, fetched on 2026-10-18. Its latest release on that date was 26.8.1, published 2026-10-13.
 
-Status words for theAuth rows: "Published" means it is in npm `@glinr/theauth` 1.2.0. "Release branch" means it is on `release/agent-wave9-2026-10-18` and not in a published release.
+Status words for theAuth rows: "Published" means it is in npm `@glinr/theauth` 2.1.0 or in the Go module release named (v2.14.0). "Release branch" means it is in the repository and not in a published release.
 
 ## What Keycloak documents
 
@@ -38,22 +38,22 @@ On 2026-10-18 we did not find the following on the Keycloak pages we fetched. Th
 |---|---|---|
 | Form factor | Library in your process, with a Go library alongside | Published |
 | Delegation chains between agents, revoked as a cascade | `agent.revoke()` revokes the delegation chains downstream | Published |
-| Approvals bound to action, resource and arguments, spent once | Canonical hash with a mismatch code | Release branch |
-| Revocation that reaches issued MCP tokens | Signed delegation claim and shared denylist | Release branch |
-| Devices as principals with offline signed policy bundles | `device` principal | Release branch |
-| MQTT broker authorization | EMQX and Mosquitto backends | Release branch (Go) |
-| ROS 2 permissions | SROS2 and DDS Security export | Release branch |
+| Approvals bound to action, resource and arguments, spent once | Canonical hash with a mismatch code | Published (npm 2.1.0) |
+| Revocation that reaches issued MCP tokens | Signed delegation claim and shared denylist | Published (npm 2.1.0) |
+| Devices as principals with offline signed policy bundles | `device` principal | Published (npm 2.1.0) |
+| MQTT broker authorization | EMQX and Mosquitto backends | Published (Go v2.14.0) |
+| ROS 2 permissions | SROS2 and DDS Security export | Published (npm 2.1.0) |
 
 ## Where Keycloak is ahead
 
 - It is a full identity server with years of production use, a supported standards list, an admin console, themed login pages, and many database backends.
-- Device Authorization Grant, CIBA and DPoP are marked Supported today. The theAuth device work is not in a published release.
+- Device Authorization Grant, CIBA and DPoP are marked Supported today. The theAuth device principal and MQTT work ship in npm 2.1.0 and Go v2.14.0.
 - It covers SAML, LDAP style federation and social login out of the box. Our SAML verifier has not had an independent audit.
 
 ## Pick theAuth if
 
 - You want auth as a library inside a TypeScript or Go app, with agents and devices as principals.
-- You need approvals tied to exact arguments or revocation that reaches issued tokens, and you can run the release branch or wait for it.
+- You need approvals tied to exact arguments or revocation that reaches issued tokens. Both ship in npm `@glinr/theauth` 2.1.0.
 
 ## Pick Keycloak if
 

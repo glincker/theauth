@@ -523,7 +523,7 @@ Yes, unless you run a side-by-side rollout. Clerk session cookies cannot be veri
 No. Clerk does not export live OAuth access or refresh tokens. Users re-authorise the provider on first sign-in after migration. If your app calls provider APIs using those tokens, plan for a grace period.
 
 **Does theAuth have an equivalent of Clerk's Organizations UI?**
-Not hosted. The `organization` plugin has the same model (organization, membership, role). You build the UI. The [example app](https://github.com/glincker/theauth/tree/main/packages/create-theauth-app/templates/next-saas) has a minimal organization page to copy.
+Not hosted. The `organization` plugin has the same model (organization, membership, role). You build the UI.
 
 **What about Clerk's waitlist, age gate, or impersonation features?**
 - Waitlist: not in theAuth core. Gate sign-up in your own route handler.
