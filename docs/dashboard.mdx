@@ -1,6 +1,6 @@
 ---
 title: Admin dashboard
-description: Embed `TheAuthDashboard` from `@glinr/theauth-dashboard` to manage agents, permissions, delegation chains, and audit logs. Runs standalone via `npx theauth dashboard`.
+description: Embed `TheAuthDashboard` from `@glinr/theauth-dashboard` to manage agents, permissions, delegation chains, and audit logs. Runs standalone via `npx @glinr/theauth-cli dashboard`.
 icon: table-columns
 ---
 
@@ -21,7 +21,7 @@ It ships in two forms:
 The fastest way to see the dashboard in action:
 
 ```bash
-npx theauth dashboard
+npx @glinr/theauth-cli dashboard
 ```
 
 This starts a full theAuth instance with in-memory SQLite, seeds sample data (3 agents, permissions, audit entries, a delegation chain), and serves the dashboard on `http://localhost:3100` (set another port with `--port`).
@@ -29,7 +29,7 @@ This starts a full theAuth instance with in-memory SQLite, seeds sample data (3 
 To add a login screen:
 
 ```bash
-THEAUTH_DASHBOARD_SECRET=your-secret npx theauth dashboard
+THEAUTH_DASHBOARD_SECRET=your-secret npx @glinr/theauth-cli dashboard
 ```
 
 When `THEAUTH_DASHBOARD_SECRET` is set, the dashboard shows a password prompt before granting access. Without it, the server prints a warning and the dashboard login accepts anyone (suitable for local development only).
@@ -52,6 +52,7 @@ When `THEAUTH_DASHBOARD_SECRET` is set, the dashboard shows a password prompt be
 
     ```tsx
     import { TheAuthDashboard } from '@glinr/theauth-dashboard';
+    import '@glinr/theauth-dashboard/styles.css';
 
     export default function AdminPage() {
       return (
@@ -62,6 +63,8 @@ When `THEAUTH_DASHBOARD_SECRET` is set, the dashboard shows a password prompt be
       );
     }
     ```
+
+    `styles.css` is compiled already, so your app does not need Tailwind. Its reset and base styles apply only inside the dashboard. Its utility classes have no prefix, so they can overlap with yours if your app also uses Tailwind.
 
     ### Component props
 
@@ -110,6 +113,7 @@ When `THEAUTH_DASHBOARD_SECRET` is set, the dashboard shows a password prompt be
     import { redirect } from 'next/navigation';
     import { getSession } from '@/lib/auth';
     import { TheAuthDashboard } from '@glinr/theauth-dashboard';
+    import '@glinr/theauth-dashboard/styles.css';
 
     export default async function AdminPage() {
       const session = await getSession();
@@ -128,7 +132,7 @@ When `THEAUTH_DASHBOARD_SECRET` is set, the dashboard shows a password prompt be
     Run the dashboard without writing any frontend code:
 
     ```bash
-    npx theauth dashboard --port 3100
+    npx @glinr/theauth-cli dashboard --port 3100
     ```
 
     This starts a demo server with in-memory SQLite and sample data. The data is not persisted. For a persistent setup, embed the React component in your app and point it at your own backend.
@@ -150,7 +154,7 @@ When `THEAUTH_DASHBOARD_SECRET` is set, the dashboard shows a password prompt be
     ### Example with auth
 
     ```bash
-    THEAUTH_DASHBOARD_SECRET=my-admin-password npx theauth dashboard --port 3100
+    THEAUTH_DASHBOARD_SECRET=my-admin-password npx @glinr/theauth-cli dashboard --port 3100
     ```
 
     Open `http://localhost:3100` and enter the password to access the dashboard.

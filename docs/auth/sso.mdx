@@ -155,7 +155,7 @@ The verifier assumes an attacker can post any XML to the ACS endpoint and can ho
 - Certificate chain or expiry validation. Rotate keys by updating `cert`.
 - More than one Assertion per Response.
 
-The SAML verifier is our own code, written for Workers compatibility (Web Crypto only, no Node APIs). It is tested against xmllint and xml-crypto output, but it has not had an independent audit. If you need that assurance today, put an audited SAML library in front of theAuth and pass the resulting identity to your own session code.
+The SAML verifier is our own code, written for Workers compatibility (Web Crypto only, no Node APIs). It is experimental and tested against xmllint and xml-crypto output. To use a separate SAML library, put it in front of theAuth and pass the resulting identity to your own session code.
 
 ## OIDC flow
 

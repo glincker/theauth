@@ -47,7 +47,7 @@ All providers share one versioned schema (`theauth_schema_migrations`, see [Data
 | `postgres` | Not yet | The dialect suite runs the full instance (users, sessions, agents, delegation, audit chain, MCP OAuth stores, GDPR erasure) against Postgres 14 when `THEAUTH_TEST_PG_URL` is set |
 | `libsql` | Not yet | The store contract suite (14 checks) against a real libSQL file, through the provider and through a bring your own handle. A remote Turso database is untested |
 | `mysql` | No | Not supported in this release |
-| `d1` | Not yet | Not yet. The generated SQLite SQL (`theauth db sql --dialect sqlite`) is applied with `skipMigrations: true` |
+| `d1` | Automatic migrations, against a stand-in binding (`packages/core/tests/migrate-d1.test.ts`) | Migrations, agent create and `authorize` against local D1 under miniflare (2026-12-05). Not tried on a deployed database |
 
 > Postgres works through the `pg` driver. We run the full test suite against Postgres 14 by hand before each release; it is not in CI yet. Timestamps are stored as integer epoch seconds, the same as SQLite, so use `to_timestamp(created_at)` when you query the tables yourself. The store contract also ran behind a transaction mode pooler (PgBouncer) and, through a bring your own handle, on Neon's WebSocket driver against a local Postgres (see [Turso, Neon and Supabase](/hosted-databases)). Other Postgres drivers (postgres.js, PGlite) are not supported yet.
 >

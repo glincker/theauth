@@ -107,7 +107,7 @@ backend reports `ErrAuditChainUnsupported`.
 
 ## Additive surface (token agent id)
 
-New in the next release, all additive: `APIToken.AgentID`,
+New in v2.11.0, all additive: `APIToken.AgentID`,
 `MintAgentTokenInput.AgentID`, `MintAPITokenInput.AgentID` and the optional
 storage capability `APITokenAgentStorage` (`APITokensByAgentID`). Agent
 suspend and revoke now cut minted tokens by exact agent id; tokens minted
@@ -117,7 +117,7 @@ backends should add the nullable `agent_id` column and implement
 
 ## Additive surface (audit chain on Postgres and MySQL)
 
-New in the next release, all additive. The Postgres and MySQL stores now keep
+New in v2.11.0, all additive. The Postgres and MySQL stores now keep
 the same tamper-evident audit hash chain as SQLite: `ChainSupported()` is true
 and `VerifyAuditChain` returns a real result instead of
 `ErrAuditChainUnsupported`. The hash input, the keyed pseudonyms

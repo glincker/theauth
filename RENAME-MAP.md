@@ -2,7 +2,7 @@
 
 The project was first called KavachOS, briefly used `Auth*` names, and settled on `TheAuth*`. This page lists every renamed export, and what else changed with the rename.
 
-| Name family | `@glinr/theauth` 0.5.0 (on npm) | Next release (current `main`) |
+| Name family | `@glinr/theauth` 0.5.0 | 0.6.0 and later |
 |---|---|---|
 | `Kavach*`, `createKavach`, `KAVACH_*` | Exported as deprecated aliases | **Removed** |
 | `Auth*`, `createAuth`, `AUTH_*` | Exported as deprecated aliases | Still exported as deprecated aliases, removal in a future major version |

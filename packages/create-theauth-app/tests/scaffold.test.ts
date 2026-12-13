@@ -63,7 +63,9 @@ describe("scaffold: next-saas", () => {
 			"src/app/page.tsx",
 			"src/app/agents/page.tsx",
 			".env.example",
-			"drizzle.config.ts",
+			"src/app/sign-in/page.tsx",
+			"src/app/sign-up/page.tsx",
+			"src/lib/session.ts",
 			"next.config.mjs",
 			"tsconfig.json",
 		];
@@ -231,7 +233,7 @@ describe("scaffold: dependency versions", () => {
 		expect(pkg.dependencies["@glinr/theauth-nextjs"]).toBe(
 			`^${await workspaceVersion("adapters/nextjs")}`,
 		);
-		expect(pkg.dependencies["@glinr/theauth-react"]).toBe(`^${await workspaceVersion("react")}`);
+		expect(pkg.dependencies["@glinr/theauth"]).toBe(`^${await workspaceVersion("core")}`);
 	});
 
 	it("lists the sqlite driver and zod the template needs", async () => {

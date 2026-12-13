@@ -95,6 +95,15 @@ export async function getSchemaStatus(
 
 /** Runs statements, tolerating only "already exists" so a re-run over a partly upgraded database is safe. */
 async function runStatements(exec: SqlExecutor, statements: string[]): Promise<void> {
+	if (exec.batch && statements.length > 1) {
+		try {
+			await exec.batch(statements);
+			return;
+		} catch (error) {
+			// The batch rolled back as a whole, so replay it one statement at a time.
+			if (!isAlreadyExistsError(error)) throw error;
+		}
+	}
 	for (const sql of statements) {
 		try {
 			await exec.run(sql);

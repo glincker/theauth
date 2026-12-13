@@ -265,7 +265,7 @@ Migration `0016-persistent-sessions` creates `theauth_session_families` and `the
 
 On SQL Server, `applyMssqlSchema` creates the same tables. With Prisma, [add the two models](/persistent-sessions-adapters#prisma) to your schema.
 
-On Cloudflare D1, or with `database.skipMigrations: true`, apply it yourself: `theauth db sql --dialect sqlite --from 0016`.
+With `database.skipMigrations: true`, apply it yourself: `theauth db sql --dialect sqlite --from 0016`.
 
 ## Trade-offs
 

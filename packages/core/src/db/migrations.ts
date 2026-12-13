@@ -36,7 +36,7 @@ export async function ensureSchema(db: Database, config: TheAuthConfig): Promise
 		await createTables(db, provider, config);
 		return;
 	}
-	// D1 has no raw executor, so its schema cannot be inspected from here.
+	// D1 is not checked here: Workers often boot per request, and each check spends their query limit.
 	if (provider === "d1") return;
 	await assertAuditSecretsLayout(createExecutor(db, provider));
 	const status = await getSchemaStatus(db, provider, config);

@@ -1,3 +1,5 @@
+"use client";
+
 // Main component export
 
 export type { AuthApiClient, TheAuthApiClient } from "./api/client.js";

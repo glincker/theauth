@@ -12,6 +12,8 @@ export interface SqlExecutor {
 	dialect: Dialect;
 	run(sql: string): Promise<void>;
 	all(sql: string): Promise<SqlRow[]>;
+	/** Sends all statements as one transaction. Set for D1, which limits queries per invocation. */
+	batch?(statements: string[]): Promise<void>;
 }
 
 /** What a runtime step knows about the boot it runs in. */

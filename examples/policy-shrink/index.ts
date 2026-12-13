@@ -12,7 +12,7 @@ import {
 
 const auth = await createTheAuth({
 	database: { provider: "sqlite", url: ":memory:" },
-	agents: { auditAll: true },
+	agents: { enabled: true, auditAll: true },
 });
 
 const now = new Date();

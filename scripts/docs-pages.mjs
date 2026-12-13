@@ -48,18 +48,19 @@ export function stripMdx(body) {
 		.trim();
 }
 
-/**
- * Load every documented page. Excludes the Go docs (docs/go), which describe a
- * different SDK. Returns pages in navigation order, then any leftovers.
- */
-export function loadDocs(docsDir) {
+/** The hosted docs MCP endpoint owns /mcp, so that page is only readable as Markdown. */
+const URL_OVERRIDES = { mcp: `${SITE_URL}/mcp.md` };
+
+const isGoSlug = (slug) => slug === "go" || slug.startsWith("go/");
+
+function loadPages(docsDir, include) {
 	const nav = JSON.parse(readFileSync(join(docsDir, "docs.json"), "utf8")).navigation;
 	const slugs = [];
 	collectSlugs(nav, slugs);
 	const seen = new Set();
 	const pages = [];
 	for (const slug of slugs) {
-		if (seen.has(slug) || slug.startsWith("go/") || slug === "go") continue;
+		if (seen.has(slug) || !include(slug)) continue;
 		seen.add(slug);
 		const file = join(docsDir, `${slug}.mdx`);
 		if (!existsSync(file)) continue;
@@ -68,9 +69,19 @@ export function loadDocs(docsDir) {
 			slug,
 			title: meta.title ?? slug,
 			description: meta.description ?? "",
-			url: `${SITE_URL}/${slug === "index" ? "" : slug}`,
+			url: URL_OVERRIDES[slug] ?? `${SITE_URL}/${slug === "index" ? "" : slug}`,
 			body: stripMdx(body),
 		});
 	}
 	return pages;
+}
+
+/** TypeScript docs in navigation order. Feeds llms files and the CLI search index. */
+export function loadDocs(docsDir) {
+	return loadPages(docsDir, (slug) => !isGoSlug(slug));
+}
+
+/** Go library docs (docs/go) in navigation order, listed separately in llms.txt. */
+export function loadGoDocs(docsDir) {
+	return loadPages(docsDir, isGoSlug);
 }

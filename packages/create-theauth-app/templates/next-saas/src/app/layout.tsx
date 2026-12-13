@@ -1,4 +1,3 @@
-import { TheAuthProvider } from "@glinr/theauth-react";
 import type { ReactNode } from "react";
 import "./globals.css";
 
@@ -10,9 +9,7 @@ export const metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
 	return (
 		<html lang="en">
-			<body>
-				<TheAuthProvider basePath="/api/auth">{children}</TheAuthProvider>
-			</body>
+			<body>{children}</body>
 		</html>
 	);
 }

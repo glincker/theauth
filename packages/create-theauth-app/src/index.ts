@@ -25,26 +25,29 @@ function printBanner(): void {
 	p.intro(`${bold(green("TheAuth"))} ${green("·")} Auth OS for AI agents`);
 }
 
-function printNextSteps(targetDir: string, pm: PackageManager, template: Template): void {
-	const rel = targetDir.startsWith(process.cwd())
-		? targetDir.slice(process.cwd().length + 1)
-		: targetDir;
+/** The commands printed after scaffolding. Exported so tests can check each one exists. */
+export function nextSteps(rel: string, pm: PackageManager, template: Template): string[] {
 	const runCmd = pm === "npm" ? "npm run" : pm;
 	const envStep =
 		template === "cloudflare-workers"
 			? `# .dev.vars was created with a generated SESSION_SECRET`
 			: `# .env was created with generated secrets (gitignored)`;
 	const steps = [`cd ${rel}`, `${pm} install`, envStep];
-	if (template === "next-saas") {
-		steps.push(`${runCmd} db:push`);
+	if (template === "cloudflare-workers") {
+		steps.push(`${runCmd} db:migrate:local`);
 	}
 	steps.push(`${runCmd} dev`);
 	if (template === "hono-mcp")
 		steps.push(`${runCmd} doctor   # checks the setup, add --live to probe the server`);
-	if (template === "next-saas") {
-		steps.push("", "Optional: sign-in UI as source you own", "npx @glinr/theauth-cli add sign-in");
-	}
-	p.note(steps.join("\n"), "Next steps");
+	if (template === "next-saas") steps.push("# open http://localhost:3000/sign-up");
+	return steps;
+}
+
+function printNextSteps(targetDir: string, pm: PackageManager, template: Template): void {
+	const rel = targetDir.startsWith(process.cwd())
+		? targetDir.slice(process.cwd().length + 1)
+		: targetDir;
+	p.note(nextSteps(rel, pm, template).join("\n"), "Next steps");
 	p.outro(`${bold(green("Done."))} Happy building.`);
 }
 
@@ -71,7 +74,7 @@ export async function main(): Promise<void> {
 						{
 							value: "next-saas",
 							label: "Next.js SaaS",
-							hint: "App Router · Drizzle · TheAuth auth",
+							hint: "App Router · TheAuth auth",
 						},
 						{
 							value: "hono-mcp",

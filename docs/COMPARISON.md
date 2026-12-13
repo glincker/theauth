@@ -2,7 +2,7 @@
 
 All sources were read on 2026-12-03. Products change, so follow the link before you decide. "Not verified" means we did not confirm it, not that it is missing.
 
-The theAuth column describes `@glinr/theauth` 1.2.0, the version on npm that day, checked by installing it. See [what npm serves](NPM-STATUS.md). The package is MIT, runs inside your app and keeps data in your database.
+The theAuth column was first checked against `@glinr/theauth` 1.2.0 on that day. On 2026-12-05 npm served 2.1.0, which adds built-in email and password. See [what npm serves](NPM-STATUS.md). The package is MIT, runs inside your app and keeps data in your database.
 
 ## Better Auth
 
@@ -17,7 +17,7 @@ The theAuth column describes `@glinr/theauth` 1.2.0, the version on npm that day
 | Agent identity | Plugin with delegated and autonomous agents, marked not yet stable | [agent auth](https://www.better-auth.com/docs/plugins/agent-auth) |
 | Dashboard | Paid add-on | [infrastructure](https://www.better-auth.com/docs/infrastructure/introduction) |
 
-Pick it when you want a TypeScript library with a plugin for most of the list above and an optional paid dashboard. Its email and password sign in is built in, which theAuth 1.2.0 on npm does not have.
+Pick it when you want a TypeScript library with a plugin for most of the list above and an optional paid dashboard.
 
 ## Auth.js
 

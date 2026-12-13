@@ -7,12 +7,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "db:push": "drizzle-kit push",
-    "doctor": "npx @glinr/theauth-cli doctor"
+    "doctor": "npx @glinr/theauth-cli doctor",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@glinr/theauth-nextjs": "__WORKSPACE__",
-    "@glinr/theauth-react": "__WORKSPACE__",
     "__DB_DRIVER__": "__DB_DRIVER_VERSION__",
     "drizzle-orm": "^0.45.2",
     "@glinr/theauth": "__WORKSPACE__",
@@ -25,7 +24,6 @@
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "drizzle-kit": "^0.30.0",
     "typescript": "^5.9.0"
   }
 }

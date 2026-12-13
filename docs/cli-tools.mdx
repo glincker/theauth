@@ -22,9 +22,9 @@ Options: `--dir <path>`, `--overwrite`, `--dry-run`, `--registry <dir|url>`. See
 ## init
 
 ```bash
-npx theauth init                          # asks for framework and database
-npx theauth init --framework hono --yes   # no prompts
-npx theauth init --framework nextjs --db postgres
+npx @glinr/theauth-cli init                         # asks for framework and database
+npx @glinr/theauth-cli init --framework hono --yes  # no prompts
+npx @glinr/theauth-cli init --framework nextjs --db postgres
 ```
 
 Options:
@@ -54,10 +54,10 @@ Re-running `init` is safe: files that exist are reported as `skipped` and left a
 ## doctor
 
 ```bash
-npx theauth doctor
-npx theauth doctor --json                                       # for CI
-npx theauth doctor --live http://localhost:3000/api/theauth     # also call the running server
-npx theauth doctor --fail-on warn                               # exit 1 on warnings too
+npx @glinr/theauth-cli doctor
+npx @glinr/theauth-cli doctor --json                                    # for CI
+npx @glinr/theauth-cli doctor --live http://localhost:3000/api/theauth  # also call the running server
+npx @glinr/theauth-cli doctor --fail-on warn                            # exit 1 on warnings too
 ```
 
 Reads the process environment plus `.env` and `.env.local` in the current directory (the process environment wins), then checks:
@@ -146,10 +146,10 @@ A check counts as its `severity` when it has one (config rules and some live che
 ## secret
 
 ```bash
-npx theauth secret                          # 64 hex characters
-npx theauth secret --env SESSION_SECRET     # SESSION_SECRET=...
-npx theauth secret --bytes 48 --format base64url --count 3
-npx theauth secret --json
+npx @glinr/theauth-cli secret                       # 64 hex characters
+npx @glinr/theauth-cli secret --env SESSION_SECRET  # SESSION_SECRET=...
+npx @glinr/theauth-cli secret --bytes 48 --format base64url --count 3
+npx @glinr/theauth-cli secret --json
 ```
 
 Uses `node:crypto`. Bytes range from 16 to 128.

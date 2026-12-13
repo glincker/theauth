@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, symlinkSync } from "node:fs";
-import { readdir, readFile, rm } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { nextSteps } from "../src/index.js";
 import { fillSecrets, scaffold } from "../src/scaffold.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -35,6 +36,125 @@ async function allFiles(dir: string): Promise<string[]> {
 	}
 	return out;
 }
+
+async function scaffoldDemo(template: string): Promise<string> {
+	const target = tempDir();
+	await scaffold({
+		targetDir: target,
+		template,
+		appName: "demo",
+		dbDriver: "better-sqlite3",
+		dbUrl: "./theauth.db",
+	});
+	return target;
+}
+
+type Manifest = {
+	scripts: Record<string, string>;
+	devDependencies: Record<string, string>;
+};
+
+async function manifestOf(target: string): Promise<Manifest> {
+	return JSON.parse(await readFile(join(target, "package.json"), "utf-8")) as Manifest;
+}
+
+describe("starter regressions", () => {
+	for (const template of TEMPLATES) {
+		it(`${template}: every printed run step names a script in package.json`, async () => {
+			const { scripts } = await manifestOf(await scaffoldDemo(template));
+			for (const pm of ["npm", "pnpm", "yarn", "bun"] as const) {
+				const run = pm === "npm" ? "npm run " : `${pm} `;
+				const names = nextSteps("demo", pm, template)
+					.filter((step) => step.startsWith(run) && step !== `${pm} install`)
+					.map((step) => step.slice(run.length).split(" ")[0] ?? "");
+				expect(names).toContain("dev");
+				for (const name of names) expect(scripts, `${run}${name}`).toHaveProperty([name]);
+			}
+		});
+	}
+
+	it("next-saas has no schema push", async () => {
+		const target = await scaffoldDemo("next-saas");
+		const manifest = await manifestOf(target);
+		expect(manifest.scripts).not.toHaveProperty(["db:push"]);
+		expect(manifest.devDependencies).not.toHaveProperty(["drizzle-kit"]);
+		expect(existsSync(join(target, "drizzle.config.ts"))).toBe(false);
+	});
+
+	it("next-saas ships sign-up, sign-in and sign-out on the library's routes", async () => {
+		const target = await scaffoldDemo("next-saas");
+		const read = (rel: string) => readFile(join(target, rel), "utf-8");
+		for (const page of ["sign-in", "sign-up"]) {
+			expect(await read(`src/app/${page}/page.tsx`)).toContain(`mode="${page}"`);
+		}
+		expect(await read("src/app/auth-form.tsx")).toContain("/api/auth/auth/email/");
+		expect(await read("src/app/sign-out-button.tsx")).toContain("/api/auth/auth/sign-out");
+		expect(await read("src/app/agents/create-agent-form.tsx")).toContain('"/api/auth/agents"');
+		const sources = (await allFiles(join(target, "src"))).filter((f) => /\.tsx?$/.test(f));
+		for (const file of sources) {
+			const text = await readFile(file, "utf-8");
+			// The session stays in the httpOnly cookie, and no page links to a missing route.
+			expect(text, file).not.toMatch(/localStorage|sessionStorage|console\.|style=\{/);
+			expect(text, file).not.toMatch(/href="\/api\//);
+			expect(text, file).not.toContain("@glinr/theauth-react");
+		}
+	});
+
+	it("next-saas keeps agent routes behind the default owner-scoped session check", async () => {
+		const target = await scaffoldDemo("next-saas");
+		const read = (rel: string) => readFile(join(target, rel), "utf-8");
+		const route = await read("src/app/api/auth/[...theauth]/route.ts");
+		expect(route).not.toMatch(/authenticate:|allowUnauthenticated|csrf:/);
+		const agents = await read("src/app/agents/page.tsx");
+		expect(agents).toContain('redirect("/sign-in")');
+		expect(agents).toContain("agent.list({ userId: user.id })");
+		const instance = await read("src/lib/theauth.ts");
+		expect(instance).toContain("agents: { enabled: true }");
+		expect(instance).toContain("beforeAgentCreate");
+		expect(instance).toContain("requireVerification: !isDev");
+	});
+
+	it("cloudflare-workers pins matching types, stubs unused drivers and skips boot migrations", async () => {
+		const target = await scaffoldDemo("cloudflare-workers");
+		const { devDependencies } = await manifestOf(target);
+		// wrangler 4.171.0 peers on @cloudflare/workers-types ^5.
+		expect(devDependencies["@cloudflare/workers-types"]).toMatch(/^\^5\./);
+		expect(devDependencies.wrangler).toBe("^4.171.0");
+		const wrangler = await readFile(join(target, "wrangler.toml"), "utf-8");
+		for (const name of ["pg", "mysql2", "better-sqlite3", "@libsql/client"]) {
+			expect(wrangler).toContain(`"${name}" = "./src/unused-db-driver.cjs"`);
+		}
+		expect(existsSync(join(target, "src/unused-db-driver.cjs"))).toBe(true);
+		const worker = await readFile(join(target, "src/worker.ts"), "utf-8");
+		expect(worker).toContain("skipMigrations: true");
+	});
+
+	it("cloudflare-workers writes one file per migration and keeps existing ones", async () => {
+		const target = await scaffoldDemo("cloudflare-workers");
+		const core = join(target, "node_modules", "@glinr", "theauth");
+		mkdirSync(core, { recursive: true });
+		await writeFile(join(core, "package.json"), '{"type":"module","exports":"./index.js"}');
+		const sql =
+			"/* Migration 0000: baseline */\n\nSELECT 1;\n\n/* Migration 0001: two-words */\n\nSELECT 2;\n";
+		await writeFile(
+			join(core, "index.js"),
+			`export const migrationSql = () => ${JSON.stringify(sql)};`,
+		);
+		const run = () =>
+			execFileSync(process.execPath, ["scripts/d1-migrations.mjs"], {
+				cwd: target,
+				encoding: "utf-8",
+			});
+		const baseline = join(target, "migrations", "0000_baseline.sql");
+
+		run();
+		const files = (await readdir(join(target, "migrations"))).sort();
+		expect(files).toEqual(["0000_baseline.sql", "0001_two_words.sql"]);
+		await writeFile(baseline, "edited");
+		expect(run()).toBe("");
+		expect(await readFile(baseline, "utf-8")).toBe("edited");
+	});
+});
 
 describe("templates on real storage", () => {
 	for (const template of TEMPLATES) {

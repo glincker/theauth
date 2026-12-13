@@ -1,3 +1,5 @@
+"use client";
+
 export type { RefreshSessionResult, SignInOptions, TabOptions } from "@glinr/theauth-client";
 export type { AuthProviderProps, TheAuthProviderProps } from "./context.js";
 export {

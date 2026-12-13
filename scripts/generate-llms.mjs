@@ -4,22 +4,32 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadDocs, SITE_URL } from "./docs-pages.mjs";
+import { loadDocs, loadGoDocs, SITE_URL } from "./docs-pages.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const docsDir = join(root, "docs");
 
-export function buildLlms(pages) {
+const GO_RULES_URL = "https://raw.githubusercontent.com/glincker/theauth-go/main/llms.txt";
+
+const toLink = (p) => `- [${p.title}](${p.url})${p.description ? `: ${p.description}` : ""}`;
+
+export function buildLlms(pages, goPages) {
 	const index = [
 		"# theAuth",
 		"",
 		"> Open-source auth for AI agents and humans. Agent identity, delegation, MCP OAuth 2.1, passkeys and SSO for TypeScript.",
 		"",
-		"Install the SDK with `pnpm add @glinr/theauth`. These pages describe the repository, which can be ahead of npm: on 2026-12-03 npm served 1.2.0 of the core package. Check https://github.com/glincker/theauth/blob/main/docs/NPM-STATUS.md. The full text of every page is in llms-full.txt.",
+		"Install the SDK with `pnpm add @glinr/theauth`. These pages describe the repository, which can be ahead of npm, so check `npm view @glinr/theauth version`. The full text of every TypeScript page is in llms-full.txt. For the Go library (`github.com/glincker/theauth-go/v2`), use the Go section at the end.",
 		"",
 		"## Docs",
 		"",
-		...pages.map((p) => `- [${p.title}](${p.url})${p.description ? `: ${p.description}` : ""}`),
+		...pages.map(toLink),
+		"",
+		"## Go library docs",
+		"",
+		`A separate library from the TypeScript SDK. Rules for coding assistants are in ${GO_RULES_URL}.`,
+		"",
+		...goPages.map(toLink),
 		"",
 	].join("\n");
 	const full = [
@@ -31,7 +41,8 @@ export function buildLlms(pages) {
 }
 
 const pages = loadDocs(docsDir);
-const { index, full } = buildLlms(pages);
+const goPages = loadGoDocs(docsDir);
+const { index, full } = buildLlms(pages, goPages);
 const targets = [
 	[join(docsDir, "llms.txt"), index],
 	[join(docsDir, "llms-full.txt"), full],
@@ -46,6 +57,6 @@ if (process.argv.includes("--check")) {
 } else {
 	for (const [p, c] of targets) writeFileSync(p, c);
 	process.stdout.write(
-		`Wrote ${pages.length} pages to docs/llms.txt and docs/llms-full.txt (${SITE_URL})\n`,
+		`Wrote ${pages.length} TypeScript and ${goPages.length} Go pages to docs/llms files (${SITE_URL})\n`,
 	);
 }

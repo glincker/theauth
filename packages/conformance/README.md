@@ -2,6 +2,8 @@
 
 Black-box agent-auth conformance checks for any OAuth 2.1 authorization server or MCP resource server. It works over plain HTTP, needs no secrets, and ends each check as pass, fail or skip. A skip always says why. Nothing is faked.
 
+The `npx` commands below use the npm package; check `npm view @glinr/theauth-conformance version` first. From a clone of this repository, run `pnpm --filter @glinr/theauth-conformance build`, then `node packages/conformance/dist/bin.js https://your-server`.
+
 ```bash
 npx @glinr/theauth-conformance https://your-server
 npx @glinr/theauth-conformance https://your-server --json
