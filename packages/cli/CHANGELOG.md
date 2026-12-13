@@ -1,5 +1,13 @@
 # @glinr/theauth-cli
 
+## 1.4.1
+
+### Patch Changes
+
+- Updated dependencies [e5f8165]
+  - @glinr/theauth@2.1.1
+  - @glinr/theauth-hono@6.1.0
+
 ## 1.4.0
 
 ### Minor Changes

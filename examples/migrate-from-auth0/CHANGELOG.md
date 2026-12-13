@@ -1,5 +1,12 @@
 # @glinr/theauth-example-migrate-from-auth0
 
+## 0.0.13
+
+### Patch Changes
+
+- Updated dependencies [e5f8165]
+  - @glinr/theauth@2.1.1
+
 ## 0.0.12
 
 ### Patch Changes
