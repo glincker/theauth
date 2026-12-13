@@ -1,5 +1,12 @@
 # marquee-demo
 
+## 0.1.15
+
+### Patch Changes
+
+- Updated dependencies [e5f8165]
+  - @glinr/theauth@2.1.1
+
 ## 0.1.14
 
 ### Patch Changes

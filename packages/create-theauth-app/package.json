@@ -1,6 +1,6 @@
 {
   "name": "@glinr/create-theauth-app",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Scaffold a TheAuth-powered app in seconds",
   "type": "module",
   "license": "MIT",
