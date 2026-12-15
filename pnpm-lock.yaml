@@ -252,8 +252,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/adapters/hono
       '@hono/node-server':
-        specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.27)
+        specifier: ^2.1.12
+        version: 2.1.12(hono@4.13.27)
       better-sqlite3:
         specifier: ^12.9.0
         version: 12.9.0
@@ -280,8 +280,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/adapters/hono
       '@hono/node-server':
-        specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.27)
+        specifier: ^2.1.12
+        version: 2.1.12(hono@4.13.27)
       better-sqlite3:
         specifier: ^12.9.0
         version: 12.9.0
@@ -460,8 +460,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/adapters/hono
       '@hono/node-server':
-        specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.27)
+        specifier: ^2.1.12
+        version: 2.1.12(hono@4.13.27)
       better-sqlite3:
         specifier: ^12.9.0
         version: 12.9.0
@@ -834,8 +834,8 @@ importers:
         specifier: workspace:*
         version: link:../adapters/hono
       '@hono/node-server':
-        specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.27)
+        specifier: ^2.1.12
+        version: 2.1.12(hono@4.13.27)
       hono:
         specifier: ^4.13.24
         version: 4.13.27
@@ -2779,8 +2779,8 @@ packages:
     peerDependencies:
       hono: ^4
 
-  '@hono/node-server@2.1.11':
-    resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
+  '@hono/node-server@2.1.12':
+    resolution: {integrity: sha512-OgjlUO5pFUPNRYfymDdtefyUZyzD8cEf5PspbyL/zypoJpQnJVpkllrVA52JUhIM4te4f7atommq9hqij4MqHQ==}
     engines: {node: '>=20'}
     peerDependencies:
       hono: ^4 || ^5.0.0-0
@@ -9995,10 +9995,6 @@ packages:
     resolution: {integrity: sha512-6KQ/+QxK49Z/p3HO6E5ZCZWNnCasyZLa5ExaVYyvPxUwKtbCPMKELJOqh7EqOle0t9cH/7d2TaaTRRa6Nhs4YQ==}
     engines: {node: '>=20.18.1'}
 
-  undici@7.30.2:
-    resolution: {integrity: sha512-mLyPQnHwUxaM/rideoK/+KL8DaAJLRl4aBCfmX444aCSLnIaomqPLtNRe2jdCYcsk5wZzXrDIQC8ZeYNRAYyIA==}
-    engines: {node: '>=20.18.1'}
-
   undici@7.30.5:
     resolution: {integrity: sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==}
     engines: {node: '>=20.18.1'}
@@ -11753,7 +11749,7 @@ snapshots:
       semver: 7.8.6
       sumchecker: 3.0.1
     optionalDependencies:
-      undici: 7.30.2
+      undici: 7.30.5
     transitivePeerDependencies:
       - supports-color
 
@@ -12155,7 +12151,7 @@ snapshots:
     dependencies:
       hono: 4.13.13
 
-  '@hono/node-server@2.1.11(hono@4.13.27)':
+  '@hono/node-server@2.1.12(hono@4.13.27)':
     dependencies:
       hono: 4.13.27
 
@@ -20521,9 +20517,6 @@ snapshots:
   undici-types@7.24.6: {}
 
   undici@7.24.8: {}
-
-  undici@7.30.2:
-    optional: true
 
   undici@7.30.5: {}
 
