@@ -230,8 +230,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/adapters/hono
       hono:
-        specifier: ^4.13.24
-        version: 4.13.27
+        specifier: ^5.0.0
+        version: 5.0.0
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^4.20260418.1
@@ -253,7 +253,7 @@ importers:
         version: link:../../packages/adapters/hono
       '@hono/node-server':
         specifier: ^2.1.13
-        version: 2.1.13(hono@4.13.27)
+        version: 2.1.13(hono@5.0.0)
       better-sqlite3:
         specifier: ^12.9.0
         version: 12.9.0
@@ -261,8 +261,8 @@ importers:
         specifier: ^0.45.2
         version: 0.45.4(@cloudflare/workers-types@4.20260418.1)(@libsql/client@0.17.2)(@opentelemetry/api@1.9.0)(@prisma/client@7.5.0(typescript@6.0.3))(@types/better-sqlite3@7.6.13)(@types/pg@8.20.0)(@types/sql.js@1.4.11)(better-sqlite3@12.9.0)(kysely@0.29.7)(mysql2@3.24.5(@types/node@25.9.13))(pg@8.20.0)(sql.js@1.14.1)
       hono:
-        specifier: ^4.13.24
-        version: 4.13.27
+        specifier: ^5.0.0
+        version: 5.0.0
     devDependencies:
       tsx:
         specifier: ^4.19.2
@@ -281,7 +281,7 @@ importers:
         version: link:../../packages/adapters/hono
       '@hono/node-server':
         specifier: ^2.1.13
-        version: 2.1.13(hono@4.13.27)
+        version: 2.1.13(hono@5.0.0)
       better-sqlite3:
         specifier: ^12.9.0
         version: 12.9.0
@@ -289,8 +289,8 @@ importers:
         specifier: ^0.45.2
         version: 0.45.4(@cloudflare/workers-types@4.20260418.1)(@libsql/client@0.17.2)(@opentelemetry/api@1.9.0)(@prisma/client@7.5.0(typescript@6.0.3))(@types/better-sqlite3@7.6.13)(@types/pg@8.20.0)(@types/sql.js@1.4.11)(better-sqlite3@12.9.0)(kysely@0.29.7)(mysql2@3.24.5(@types/node@25.9.13))(pg@8.20.0)(sql.js@1.14.1)
       hono:
-        specifier: ^4.13.24
-        version: 4.13.27
+        specifier: ^5.0.0
+        version: 5.0.0
     devDependencies:
       tsx:
         specifier: ^4.19.2
@@ -461,13 +461,13 @@ importers:
         version: link:../../packages/adapters/hono
       '@hono/node-server':
         specifier: ^2.1.13
-        version: 2.1.13(hono@4.13.27)
+        version: 2.1.13(hono@5.0.0)
       better-sqlite3:
         specifier: ^12.9.0
         version: 12.9.0
       hono:
-        specifier: ^4.13.24
-        version: 4.13.27
+        specifier: ^5.0.0
+        version: 5.0.0
     devDependencies:
       '@types/better-sqlite3':
         specifier: ^7.6.13
@@ -560,8 +560,8 @@ importers:
         specifier: workspace:*
         version: link:../../core
       hono:
-        specifier: ^4.13.24
-        version: 4.13.27
+        specifier: ^5.0.0
+        version: 5.0.0
       tsup:
         specifier: ^8.4.0
         version: 8.5.1(jiti@2.7.0)(postcss@8.5.35)(tsx@4.21.0)(typescript@6.0.3)(yaml@2.9.1)
@@ -835,10 +835,10 @@ importers:
         version: link:../adapters/hono
       '@hono/node-server':
         specifier: ^2.1.13
-        version: 2.1.13(hono@4.13.27)
+        version: 2.1.13(hono@5.0.0)
       hono:
-        specifier: ^4.13.24
-        version: 4.13.27
+        specifier: ^5.0.0
+        version: 5.0.0
     devDependencies:
       '@types/node':
         specifier: ^25.6.0
@@ -7050,6 +7050,10 @@ packages:
     resolution: {integrity: sha512-5C6wX4P3eIpQpE7bLNu5ED904q9OrKPP4DkXBlu/PAW20332ttTi/bbZF9j5PC60g7jkSxe6BOzkB6XLciq2mQ==}
     engines: {node: '>=16.9.0'}
 
+  hono@5.0.0:
+    resolution: {integrity: sha512-+EP4+PFiq78pifh+iQKBQFkavoP37i+ZAPaV1cVdU+fpBRe25Sp1M2pwZb01Ixt5d3GL5Hndtv9V9pGHgw7hxw==}
+    engines: {node: '>=22.12.0'}
+
   hookable@5.5.3:
     resolution: {integrity: sha512-Yc+BQe8SvoXH1643Qez1zqLRmbA5rCL+sSmk6TVos0LWVfNIB7PGncdlId77WzLGSIB5KaWgTaNTs2lNVEI6VQ==}
 
@@ -12151,9 +12155,9 @@ snapshots:
     dependencies:
       hono: 4.13.13
 
-  '@hono/node-server@2.1.13(hono@4.13.27)':
+  '@hono/node-server@2.1.13(hono@5.0.0)':
     dependencies:
-      hono: 4.13.27
+      hono: 5.0.0
 
   '@hono/standard-validator@0.4.0(@standard-schema/spec@1.1.0)(hono@4.13.27)':
     dependencies:
@@ -16689,6 +16693,8 @@ snapshots:
   hono@4.13.13: {}
 
   hono@4.13.27: {}
+
+  hono@5.0.0: {}
 
   hookable@5.5.3: {}
 
