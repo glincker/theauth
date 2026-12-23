@@ -43,7 +43,7 @@
   },
   "devDependencies": {
     "@glinr/theauth": "workspace:*",
-    "hono": "^4.13.24",
+    "hono": "^4.13.28",
     "tsup": "^8.4.0",
     "typescript": "^6.0.3",
     "vitest": "^4.1.11",
