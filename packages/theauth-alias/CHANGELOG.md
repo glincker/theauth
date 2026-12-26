@@ -1,5 +1,11 @@
 # theauth
 
+## 0.2.11
+
+### Patch Changes
+
+- @glinr/theauth-cli@1.4.3
+
 ## 0.2.10
 
 ### Patch Changes
