@@ -1,5 +1,23 @@
 # @glinr/theauth-example-admin-approval-flow
 
+## 0.0.6
+
+### Patch Changes
+
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+  - @glinr/theauth@3.0.0
+  - @glinr/theauth-mcp@2.0.1
+
 ## 0.0.5
 
 ### Patch Changes

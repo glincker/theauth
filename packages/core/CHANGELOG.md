@@ -1,5 +1,182 @@
 # theauth
 
+## 3.0.0
+
+### Major Changes
+
+- ca021a0: Tighten authorization constraint checks.
+
+  - Delegation keeps all of the parent's `allowedArgPatterns` and adds the child's (previously only the shared ones were kept).
+  - A delegated grant now carries the constraints of every parent rule that overlaps the requested resource and action, combined to the strictest. A broad grant can therefore require approval or deny in places where one narrower parent rule did not. Delegations created earlier keep their stored constraints: revoke and create them again.
+  - `guardTool` and `guardTools` pass the call arguments to the policy, so argument patterns apply and an approval is bound to those arguments. The arguments are now stored on approval requests and in audit rows. A string or array argument appears as `{ input: value }`.
+  - A permission with `allowedArgPatterns` now denies a call that sends no `arguments`. Send `{}` for a call that has none. Callers that cannot send arguments, such as the gateway's required permissions, are denied on such permissions.
+  - `relation` on a permission is now stored and returned by agent create and update, ephemeral sessions and the HTTP routes. It was dropped before, which made the permission unconditional. Permissions already stored that way have no relation: set them again.
+  - `authorize`, the vault and offline device bundles cannot evaluate a relation, so a permission with one does not grant there. A permission with a `relation` cannot be delegated. The vault also denies a permission that carries any constraint, since it cannot enforce one.
+  - The policy cache now keys on both `agentId` and `userId`, so one user's decision is not served to another, and `policy.invalidate` works with either.
+  - `policy.evaluate` applies `timeWindow`, `ipAllowlist` and the other constraints before it asks for or spends an approval, so a call that fails them is denied.
+  - Delegation is refused when an overlapping parent rule for the action has both a `relation` and constraints.
+  - A delegated `ipAllowlist` keeps the narrower entry when one address range contains the other.
+  - The approval hash covers every argument, including `approvalId`, `inputProvenance` and `theauth*` names, and rejects `Map`, `Set` and other non-plain objects. Approvals already pending for calls with those names must be requested again.
+  - A `relation` rule with constraints now blocks in offline device bundles.
+  - Denial reasons no longer contain argument values. Audit rows and the approval webhook carry arguments with secret-looking keys redacted and a size cap.
+  - The Python and Go SDKs send an empty `arguments` object when you set one. When you set none, the field is left out and patterned permissions deny. Approval requests keep the raw arguments, because the approval is bound to them.
+  - IP allowlist entries with a malformed prefix, such as `10.0.0.0/8abc` or one with a trailing space, now match nothing. Check stored entries before upgrading.
+
+- ca021a0: Stricter authorization defaults. Several of these change what an existing setup accepts, so read the ones you use. Each item names the option that restores the earlier behavior where there is one.
+
+  - HTTP management routes: a signed-in user can keep or narrow the permissions of their own agents, devices and enrollment tokens, but not add to them. Say what users may grant with `grantablePermissions` (a list, a function or `"any"`). A custom `authenticate` is not affected. The `agentRegistration` plugin has the same option for users who are not admins.
+  - MCP authorization: without a `consentPage`, only `preRegisteredClients` get an authorization code. Other clients get `CONSENT_REQUIRED` unless `skipConsent` allows them.
+  - MCP token exchange keeps the audience of the subject token. Set `tokenExchange.allowAudienceChange` to let an exchange target another configured resource.
+  - The MCP refresh and jwt-bearer grants check that the user owns the agent the client is bound to, as the authorization code grant already did.
+  - MCP client registration accepts only `http` and `https` redirect URIs for loopback hosts.
+  - A2A servers with `authenticate` serve a task only to the caller that created it. Tasks stored before this release have no recorded owner and are refused. Use `authorizeTask` to share tasks or admit older ones.
+  - Federation tokens must carry the federation token type and name the receiving instance. Pass `targetInstance` when issuing, or set `allowMissingAudience` on the receiver.
+  - `did:web` documents are fetched from public https hosts on the default port only, without following redirects, and must name the requested DID. On Workers, set `did.fetch.resolver`.
+  - SCIM answers 401 to every request while `bearerToken` is empty or unset.
+  - Admin API: `requiredApprovals` in the request body can raise the configured number of approvers, not lower it.
+  - Gateway policies cover other spellings of a path (letter case, percent-encoding, repeated slashes, dot segments). Set `caseSensitivePaths` for a case sensitive upstream.
+  - The gateway answers 400 to a path holding an encoded slash or backslash (`%2F`, `%5C`). Set `allowEncodedSlashes` if your upstream needs them.
+  - Gateway `HEAD` requests match `GET` policies, and a protected `/admin/` policy also covers `/admin`.
+  - A gateway behind TLS needs `agents.confirmation.dpop.resourceUrl` to verify DPoP proofs.
+  - Creating an agent over HTTP with permissions answers 403 until `grantablePermissions` is set.
+  - `@glinr/theauth-gateway` needs `@glinr/theauth` 3.0.0 or later.
+  - Every stored MCP client with another redirect scheme is refused at authorization, unless it is a client ID metadata document or listed in `preRegisteredClients`.
+  - A2A handlers receive `{ agentId, taskStore }` as an added argument. Write tasks with `context.taskStore`: with `authenticate` set, a new task that a handler writes to its own store object or to `server.taskStore` has no owner and is refused.
+  - `discoverInstance` fetches only public https hosts, so `http://localhost` no longer works.
+  - Gateway policies that list permissions always need a token, also with `requireAuth: false` or `public: true`.
+  - The gateway asks for proof of possession when an agent token is bound to a key or certificate, and accepts the `DPoP` scheme.
+
+- ca021a0: - SCIM PATCH that does not write `active` no longer ends sessions or revokes agents of a user whose temporary ban has expired.
+  - The sign-in gate uses the `twoFactor()` plugin's TOTP options, including `attemptStorage` and `allowCodeReuse`.
+  - `POST /auth/reset-password/otp` answers 400 for a locked code, the same as for an unknown address. `requestResetOtp` hands the send to `waitUntil` when you set it.
+- ca021a0: Core 3.0.0. Adapters and plugins accept core 2.x and 3.x. The email and gateway packages need core 3.0.0 or later.
+- ca021a0: Core now runs on zod 4.6.6, past the published zod 3 advisory, and the `mysql2` peer floor is 3.25.0. The generated OpenAPI document is unchanged.
+
+  What you may notice:
+
+  - Exported schema constants (`A2A*Schema`, `Mcp*Schema`, the verifiable credential schemas and others) are zod 4 objects. If you compose them with zod 3 schemas, read `_def` or use `.error.errors`, move to zod 4 (`.error.issues`).
+  - Validation messages and the `issues` entries in error details use zod 4 wording and codes. For example "Required" is now "Invalid input: expected string, received undefined".
+  - `defineEndpoint` accepts both zod 3 (3.24 or later) and zod 4 schemas, and `EndpointSchema` is exported.
+
+  Stricter or changed parsing to check: datetimes need seconds and a `+01:00` style offset; integers above 2^53-1 and `Infinity` are rejected; `.url()` fields are trimmed and have newlines removed; optional fields with defaults are filled in when you parse with an exported schema.
+
+- ca021a0: Before you upgrade: if your app has users who never verified their email, backfill `emailVerified` for the ones you trust, or set `keepUnverifiedCredentials` (under `passwordReset` and `emailVerification`, or on `@glinr/theauth-email`). Otherwise their first password reset or verification removes sign-in methods they added before it.
+
+  This release tightens account linking, organization routes, email proof and sign-in callbacks. Upgrade soon.
+
+  Account linking and OAuth:
+
+  - Breaking: `POST /auth/oauth/link` now takes `{ provider }` and returns `{ url }`. Send the browser there; the account the provider returns is linked in the callback. It no longer accepts `userInfo` or `tokens`, and it refuses impersonation sessions.
+  - `GET /auth/oauth/authorize/:provider` sets a cookie that the callback requires. Authorize and callback must share a host, and code that calls them without a browser must carry the cookie.
+  - `linkAccount` no longer keeps a stored refresh token when it assigns an unassigned account.
+  - A pending link completes only while the session that started it is still signed in. With an auth adapter, the callback needs a signed-in user.
+  - If you use `buildRedirectUri` to share one callback between your own OAuth calls and these routes (mixed OIDC or OAuth use), states created outside `authorize` and `link` are refused.
+  - If you ran the old link route, review rows in `theauth_oauth_accounts` that your users did not create.
+
+  Organization routes (`theauth.org.handleRequest` and the `organization()` plugin):
+
+  - The organization always comes from the URL path, and role, name and permission fields must have the right types.
+  - Changes now need the matching permission, not the `admin` role name. The plugin uses `members:invite`, `members:roles` and `members:remove`. With the default roles an admin can no longer rename the organization, change member roles or create roles. Grant `org:manage`, `members:roles` or `roles:manage` to keep that.
+  - Asking about another member's permissions needs `members:invite`.
+
+  Email proof:
+
+  - `@glinr/theauth-email` applies the same rules on verify and reset, and needs `@glinr/theauth` 3.0.0 or later. Verification keeps the password and second factors and ends sessions.
+  - A password reset on a never-verified address removes linked providers, passkeys, second factors, API keys, agents and sessions. Opt out with `passwordReset.keepUnverifiedCredentials`.
+  - A verification link on a never-verified address keeps the password and second factors and removes linked providers, passkeys, API keys, agents and sessions, unless the account's own session confirms it (`verify(token, { sessionUserId })`). Opt out with `emailVerification.keepUnverifiedCredentials`.
+  - A reset token mailed to the new address of a moved account now marks it verified.
+
+  SSO:
+
+  - The OIDC routes issue and check their own state and nonce. A `state` you pass in comes back as `relayState`, and a `nonce` query parameter is ignored.
+  - `GET /auth/sso/saml/:id` sets a `SameSite=None; Secure` cookie that the ACS route requires with a `RelayState`. Set `sso.samlBrowserBinding: false` if the sign-in starts on another host, or is started with `getSamlAuthUrl`.
+  - Sign-in starts are limited per connection and client IP (`sso.startRateLimitMax`, default 100) when `trustedProxy` provides the IP, and the OIDC `state` you pass is capped at 1024 characters. OIDC sign-ins stay valid for 600 seconds by default.
+  - Login limits count failed attempts only, per connection and client IP (`trustedProxy`). Without a known client IP a valid login is never refused.
+  - Connection routes refuse impersonation sessions, and `authorizeConnectionRoutes` receives `{ orgId }` as a second argument.
+
+- ca021a0: Tighter defaults for sign-in and tokens. Check these before upgrading.
+
+  - OAuth proxy: `code_challenge` is required and the app trades a one-time `code` at `POST /auth/oauth-proxy/token`. For installed apps that cannot be updated yet, `tokenDelivery: "redirect"` keeps tokens in the redirect URL and logs a warning, and updated apps can send `response_mode=code`.
+  - Stripe checkout endpoint: set `allowedPriceIds` (or `allowAnyPrice: true`). A caller's `trialDays` is ignored unless `allowClientTrialDays: true`.
+  - OTP and email OTP guesses are counted per address across codes. Email OTP: `attemptLimit` (`false` turns it off).
+  - TOTP codes are accepted once per time step (`allowCodeReuse: true` opts out) and each backup code once.
+  - API keys and OIDC grants stop working for banned or deactivated users. Ban and SCIM deactivation revoke OIDC refresh tokens, erasure deletes them.
+  - OIDC: scopes are limited to the client's (`enforceClientScopes: false` opts out) and access tokens need the `at+jwt` type (`acceptUntypedAccessTokens: true` accepts older ones).
+  - Email package: no session at sign-up until the address is verified (`sessionBeforeVerification: true` opts out), and banned users cannot sign in.
+  - Magic link and email OTP plugins run `databaseHooks` when they create users.
+  - Polar checkout endpoint: set `allowedProductIds` (or `allowAnyProduct: true`).
+  - Password reset emails are sent after the response. On serverless hosts set `waitUntil`.
+  - SCIM edits change `active` only when the request does, and unban clears a SCIM deactivation flag.
+  - `@glinr/theauth-email` needs `@glinr/theauth` 3.0.0 or later.
+  - Polar webhooks are processed once per delivery (409 while one is in progress). Outgoing webhooks add `x-theauth-signature-timestamped`, and `verifyWebhookSignature` takes an optional timestamp check.
+  - SCIM accepts `active` sent as text such as `"False"`, so those deprovision requests now take effect.
+  - Password reset waits for your send function unless you pass `waitUntil`. Pass it (Workers `ctx.waitUntil`) so response time does not reveal whether an address has an account.
+
+- ca021a0: Safer defaults for device approval, the OIDC provider, SIWE, SSO, phone sign-in and credentials. Upgrade soon.
+
+  Before you upgrade:
+
+  - **If you imported Supabase users with an earlier release and use phone sign-in:** run `theauth migrate import` again, with `phone_confirmed_at` in the export and `--apply`, before phone sign-in serves this version. The second run changes only phone keys. Until then those numbers do not sign in to their accounts, and a sign-in creates a new one.
+  - Read the dry run first (the same command without `--apply`). It prints a count per reason, such as `PHONE_KEYS` and `PHONE_IN_USE`, and `--json` lists each record. On a second run the `create` count is the number of export rows that matched no account: they are new to this database, or would become duplicates. Check them before you apply.
+  - If a number already signed in, a new account holds it and the run reports `PHONE_IN_USE` without changing either. That account has a random `@phone.local` address and no external id: move any data you need from it, delete it, and run the import again.
+  - A run never replaces a `verifiedPhone` an account already has, and a new imported user does not get a number another account holds.
+  - Device approval pages must call `POST /auth/device/lookup` and show the client and scope before Approve, and hosts should set `validateClient`. Neither happens by itself.
+  - `siwe()` and `createSiweModule()` throw without `verifySignature`, also in browser code that only builds messages. `unsafeSkipSignatureVerification: true` is for local development.
+  - OIDC `authorize` needs `consentGranted: true`, a client in `trustedClientIds`, or `requireConsent: false`. It returns `CONSENT_REQUIRED` otherwise.
+  - OIDC redirect URIs must be `https` or loopback `http`, with no fragment, at registration and at `authorize`, including stored clients. `allowedRedirectSchemes` adds others, such as a native app scheme or `http`.
+  - OIDC discovery omits `registration_endpoint` unless `advertiseRegistration: true`.
+  - SSO logins fail for an address outside the connection domain, subdomains and non-email SAML NameIDs included. `allowAnyEmailDomain: true` turns the check off. The result has `user.emailVerified`.
+  - The `deviceAuth()` session token response no longer carries `scope`. A custom `issueToken` still echoes it, or returns its own `scope` (`null` for none).
+  - Phone numbers from an earlier Supabase import no longer sign in by themselves, including on accounts the import adopted by email. `trustImportedPhones: true` restores them if every imported number was confirmed.
+  - The Supabase import needs `phone_confirmed_at`. Without it the number is kept as `unconfirmedPhone`. Numbers get the `+` that Supabase leaves out.
+  - New phone accounts get a random `@phone.local` address, not one built from the number.
+  - Guest upgrade trims and lowercases the address and answers 400 for an invalid one. Guest upgrade and email sign-up refuse `@phone.local`, `@username.local` and `@theauth.anonymous`.
+  - Impersonation sessions get 403 when they create or rotate API keys, register passkeys, set up TOTP, create an agent or rotate its token, register a device, create an enrollment token, add a device credential, link a SPIFFE ID, change an agent or device, create a delegation, mint an agent registration token, connect a vault provider or grant vault consent, authorize an MCP client or change the username. The same applies to creating an organization, inviting, adding or changing a member or role, accepting an invitation, upgrading a guest account, resuming a device and issuing a device bundle. A host that calls `mcp.approveConsent` itself must refuse impersonation there.
+  - An `expiresAt` that is not a date is refused with 400, and `apiKeys.create` throws.
+  - Rate limits count an IPv6 /64 as one client, and IPv4-mapped addresses as IPv4. Set `ipv6Subnet: 128` in the proxy or `rateLimit` settings to count each address. `withRateLimit` takes `ipv6Subnet` too. Password lockout by IP and SPIFFE limits always use /64.
+
+  Also new: `POST /auth/device/lookup` (and `lookup()` on the device module) returns the client and scope behind a user code, `validateClient` refuses unknown device clients, `rateLimitIpKey` is exported, and a `MigrationStore` may implement `updatePhoneKeys` and `isPhoneTaken` (a custom store without them is not updated by a second run and does not check for numbers in use).
+
+  TypeScript: `registration_endpoint` is optional on `OidcDiscoveryDocument`, and custom `DeviceAuthModule` implementations need `lookup`, and custom `SsoModule` implementations and mocks must return `user.emailVerified`.
+
+- ca021a0: Tighter checks for credentials, sessions, DIDs and MCP and OIDC tokens. Upgrade soon.
+
+  Before you upgrade:
+
+  - `verifyPresentation(vp, key)` uses `key` for the presentation only. Credential issuers are resolved with `resolveDidKey`, or pass `{ issuerKeyJwk }`. A `did:key` issuer that owns `key` still works.
+  - `holder` is `null` for an unsigned presentation, and must equal the signer of a JWT one.
+  - `did.verifyPresentation` needs `{ audience }` for a presentation that has one, and both DID checks need an active agent.
+  - `PATCH /auth/session/fields` writes only keys in `clientWritable` (default none), and both routes work only on your own sessions.
+  - `limited` federation trust passes read-only permissions, or the strings in `allowedPermissions`.
+  - Reusing a rotated JWT session refresh token ends the user's other refresh tokens.
+  - The OIDC provider refuses `refresh_token` for clients not registered for that grant.
+  - Two concurrent OIDC refreshes with one token now end that token's family, including what the winner received.
+
+  Also: banned users can no longer refresh or redeem `jwt-bearer` and `client_credentials` grants, a `resource` array in an assertion is enforced, ephemeral session budgets hold under parallel calls and end with their agent, token endpoints no longer fetch unknown client metadata, a replayed OIDC code ends its refresh token, JWT credentials honor `expirationDate`, `did:web` hosts cannot carry a path, and vault results include `tokenScopes`.
+
+  Also changed:
+
+  - The low-level `verifyPresentation(jwt, publicKeyJwk)` and the VC verifier refuse a presentation with `aud` unless you pass the expected `audience`.
+  - A key you pass for a `did:key` issuer or holder must be that DID's key. For other DIDs it must match what `resolveDidKey` returns, and `holder` is `null` when the DID cannot be resolved.
+  - `limited` federation trust reads a leading verb only as `read:<resource>`.
+  - An MCP module created without `auth` has no user table, so its `jwt-bearer` and `client_credentials` grants do not check for bans.
+  - An authorization code can only be spent by the client it was issued to.
+
+- ca021a0: Tighter rules for account erasure, provisioning and clients. Check these before upgrading.
+
+  - GDPR delete: `keepAuditLogs` is now set with `gdpr({ keepAuditLogs })` (default `true`) and ignored in the request body. `deleteOrganizations` removes only organizations where the user is the sole owner.
+  - Organizations: `ownerId` moves to another owner when the current one is removed or demoted. Groups created over SCIM have no owner member: `ownerId` holds a placeholder (`u_scim_group_owner`) that the SCIM user endpoints hide. Groups created earlier keep their stored owner until a member change removes them with no `owner` member left; then the placeholder takes over.
+  - SCIM users: emails are stored lowercase, duplicates are matched without case, and `active` changes and DELETE apply to every account on the same address. `active: true` lifts only bans that SCIM set. Deactivating a user with a temporary ban suspends its expiry until reactivation.
+  - SCIM PATCH: attribute names are case insensitive and may carry the core schema URN. Group PATCH applies `replace` on members and answers 400 to operations it does not support.
+  - SCIM groups: unknown member ids answer 400, and a change that removes the last owner answers 409.
+  - SPIFFE: a caller limited to its own resources must send a JWT-SVID `presentation`, or the certificate of its own TLS connection, to link an id.
+  - Polar checkout uses the account email and ignores `customerEmail` in the request.
+  - Trusted devices: set the cookie from `createDeviceCookie()` before calling `generateFingerprint`. Devices trusted earlier have to be trusted again.
+  - Shared signals: a stream's `aud` must be the receiver `id` or one of the `audiences` returned by `authenticate`. Existing streams keep their stored `aud`.
+  - Stripe: `client_reference_id` no longer links an unknown customer to a user unless you set `allowClientReferenceId: true`, and it is always ignored on Payment Link sessions. Checkouts made by `createCheckoutSession` already carry the user's customer id and are not affected. A checkout for a user who already has a different Stripe customer is ignored, which includes pricing table purchases made with a new customer.
+  - Electron: storage IPC accepts only the top frame of a local, app-scheme or localhost page. List remote origins in `setupTheAuthIpc(storage, { allowedOrigins })`.
+  - Extension: `signOut` waits for a token refresh in progress.
+
 ## 2.1.1
 
 ### Patch Changes

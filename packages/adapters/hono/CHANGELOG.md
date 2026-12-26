@@ -1,5 +1,11 @@
 # @glinr/theauth-hono
 
+## 6.1.1
+
+### Patch Changes
+
+- ca021a0: Core 3.0.0. Adapters and plugins accept core 2.x and 3.x. The email and gateway packages need core 3.0.0 or later.
+
 ## 6.1.0
 
 ### Minor Changes
