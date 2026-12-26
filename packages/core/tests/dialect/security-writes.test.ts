@@ -542,9 +542,14 @@ for (const [provider, url] of SERVERS) {
 			it("limits the HTTP route and clears the count on a correct code", async () => {
 				const user = await addUser(db);
 				const sessions = createSessionManager({ secret: SECRET }, db);
-				const totp = createTotpModule({ attemptStorage: databaseStorage(db) }, db, {
-					resolveUser: createRequestUserResolver(db, sessions, null),
-				});
+				const totp = createTotpModule(
+					// The guess budget is under test, and the same code is used twice.
+					{ attemptStorage: databaseStorage(db), allowCodeReuse: true },
+					db,
+					{
+						resolveUser: createRequestUserResolver(db, sessions, null),
+					},
+				);
 				const { token } = await sessions.create(user);
 				const record = await totp.setup(user);
 				expect((await totp.enable(user, await totpCode(record.secret))).enabled).toBe(true);

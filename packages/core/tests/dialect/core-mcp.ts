@@ -30,6 +30,8 @@ function mcpOnDatabase(auth: TheAuth, userId: string): McpAuthModule {
 			resource: RESOURCE,
 			scopes: ["openid", "offline_access", "mcp:read"],
 			jtiDenylist: createInMemoryJtiDenylist(),
+			// These cases cover storage, so consent is skipped; consent has its own tests.
+			skipConsent: true,
 		},
 		resolveUserId: async () => userId,
 	});
