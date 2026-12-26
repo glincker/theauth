@@ -30,6 +30,10 @@ jobs:
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing and Sigstore signing
+      attestations: write # provenance for the release tarballs
     # The npm trusted publishers are bound to this environment, which only main and release/* may use.
     environment: npm
     steps:
@@ -139,6 +143,7 @@ jobs:
       # (pnpm delegates the upload to npm). Failures are NOT swallowed. The only tolerated case is a
       # version that is already on the registry, which is checked explicitly per package before publishing.
       - name: Publish changed packages
+        id: publish
         if: steps.detect.outputs.changed_dirs != ''
         env:
           # No NODE_AUTH_TOKEN: each package has a trusted publisher on npmjs.com (repo glincker/theauth, workflow
@@ -159,4 +164,48 @@ jobs:
             fi
             echo "▲ Publishing $name@$version"
             (cd "$dir" && pnpm publish --access public --no-git-checks)
+            echo "$dir" >> "$RUNNER_TEMP/published-dirs"
           done
+
+      # The three steps below prepare assets for the GitHub release (attached by release.yml). The packages are
+      # already on npm at this point, so a failure here must not fail the run.
+      - name: Pack the published packages
+        id: pack
+        if: steps.publish.outcome == 'success'
+        continue-on-error: true
+        run: |
+          [ -s "$RUNNER_TEMP/published-dirs" ] || exit 0
+          out="$RUNNER_TEMP/release-assets"
+          mkdir -p "$out"
+          while read -r dir; do
+            (cd "$dir" && pnpm pack --pack-destination "$out")
+          done < "$RUNNER_TEMP/published-dirs"
+          (cd "$out" && sha256sum -- *.tgz > checksums.txt)
+          echo "dir=$out" >> "$GITHUB_OUTPUT"
+
+      - name: Attest provenance for the tarballs
+        id: provenance
+        if: steps.pack.outputs.dir != ''
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: |
+            ${{ steps.pack.outputs.dir }}/*.tgz
+            ${{ steps.pack.outputs.dir }}/checksums.txt
+
+      - name: Keep the provenance bundle with the tarballs
+        if: steps.provenance.outputs.bundle-path != ''
+        continue-on-error: true
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          OUT: ${{ steps.pack.outputs.dir }}
+        run: cp "$BUNDLE" "$OUT/provenance.intoto.jsonl"
+
+      - name: Hand the assets to the Release workflow
+        if: steps.provenance.outputs.bundle-path != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-assets
+          path: ${{ steps.pack.outputs.dir }}
+          if-no-files-found: error

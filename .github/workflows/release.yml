@@ -91,6 +91,21 @@ jobs:
             gh release create "$TAG" --target "$SHA" --title "theAuth ${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md" --discussion-category "$CATEGORY" $FLAGS
           fi
 
+      # publish.yml packed and attested what it published in the run that triggered this one. A manual dispatch has
+      # no such run, and a missing artifact must not fail the release.
+      - name: Attach the package tarballs and provenance
+        if: steps.meta.outputs.skip == 'false' && github.event_name == 'workflow_run'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PUBLISH_RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          out="$RUNNER_TEMP/release-assets"
+          gh run download "$PUBLISH_RUN" --name release-assets --dir "$out"
+          mv "$out/provenance.intoto.jsonl" "$out/theauth-$TAG.intoto.jsonl"
+          gh release upload "$TAG" "$out"/* --clobber
+
       # Releases and tags made with the default token do not start other workflows, so start the monthly
       # release discussion sync explicitly (workflow_dispatch is the one event allowed to chain).
       - name: Sync the release discussion
