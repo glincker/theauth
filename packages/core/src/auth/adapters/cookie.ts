@@ -34,7 +34,7 @@ const CookieAuthOptionsSchema = z.object({
 			name: z.string().default("name"),
 			image: z.string().default("avatar"),
 		})
-		.default({}),
+		.prefault({}),
 });
 
 export type CookieAuthOptions = z.input<typeof CookieAuthOptionsSchema>;

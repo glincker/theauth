@@ -33,7 +33,7 @@ export const A2AMessageSchema = z.object({
 	role: z.enum(["user", "agent"]),
 	parts: z.array(A2APartSchema).min(1),
 	createdAt: z.string(),
-	metadata: z.record(z.unknown()).optional(),
+	metadata: z.record(z.string(), z.unknown()).optional(),
 	referenceTaskIds: z.array(z.string()).optional(),
 });
 
@@ -59,7 +59,7 @@ export const A2AArtifactSchema = z.object({
 	name: z.string().optional(),
 	mimeType: z.string().optional(),
 	parts: z.array(A2APartSchema).min(1),
-	metadata: z.record(z.unknown()).optional(),
+	metadata: z.record(z.string(), z.unknown()).optional(),
 	createdAt: z.string(),
 });
 
@@ -71,15 +71,15 @@ export const A2ATaskSchema = z.object({
 	updatedAt: z.string(),
 	history: z.array(A2AMessageSchema).optional(),
 	artifacts: z.array(A2AArtifactSchema).optional(),
-	metadata: z.record(z.unknown()).optional(),
+	metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const A2AAgentSkillSchema = z.object({
 	id: z.string().min(1),
 	name: z.string().min(1),
 	description: z.string(),
-	inputSchema: z.record(z.unknown()).optional(),
-	outputSchema: z.record(z.unknown()).optional(),
+	inputSchema: z.record(z.string(), z.unknown()).optional(),
+	outputSchema: z.record(z.string(), z.unknown()).optional(),
 	supportedMediaTypes: z.array(z.string()).optional(),
 	tags: z.array(z.string()).optional(),
 });
@@ -116,7 +116,7 @@ export const A2AOAuth2FlowSchema = z.object({
 	authorizationUrl: z.string().optional(),
 	tokenUrl: z.string().optional(),
 	refreshUrl: z.string().optional(),
-	scopes: z.record(z.string()),
+	scopes: z.record(z.string(), z.string()),
 });
 
 export const A2AOAuth2SecuritySchemeSchema = A2ASecuritySchemeBaseSchema.extend({
@@ -163,13 +163,13 @@ export const A2AAgentCardSchema = z.object({
 	provider: A2AAgentProviderSchema.optional(),
 	capabilities: A2AAgentCapabilitiesSchema.optional(),
 	skills: z.array(A2AAgentSkillSchema).min(1),
-	securitySchemes: z.record(A2ASecuritySchemeSchema).optional(),
-	security: z.array(z.record(z.array(z.string()))).optional(),
+	securitySchemes: z.record(z.string(), A2ASecuritySchemeSchema).optional(),
+	security: z.array(z.record(z.string(), z.array(z.string()))).optional(),
 	defaultInputModes: z.array(z.string()).optional(),
 	defaultOutputModes: z.array(z.string()).optional(),
 	documentationUrl: z.string().url().optional(),
 	signature: A2AAgentCardSignatureSchema.optional(),
-	metadata: z.record(z.unknown()).optional(),
+	metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const A2ASendMessageConfigurationSchema = z.object({
@@ -181,7 +181,7 @@ export const A2ASendMessageConfigurationSchema = z.object({
 export const A2ASendMessageParamsSchema = z.object({
 	message: A2AMessageSchema,
 	configuration: A2ASendMessageConfigurationSchema.optional(),
-	metadata: z.record(z.unknown()).optional(),
+	metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const A2AGetTaskParamsSchema = z.object({
@@ -191,12 +191,12 @@ export const A2AGetTaskParamsSchema = z.object({
 
 export const A2ACancelTaskParamsSchema = z.object({
 	id: z.string().min(1),
-	metadata: z.record(z.unknown()).optional(),
+	metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const A2AJsonRpcRequestSchema = z.object({
 	jsonrpc: z.literal("2.0"),
 	id: z.union([z.string(), z.number()]),
 	method: z.string().min(1),
-	params: z.unknown(),
+	params: z.unknown().optional(),
 });

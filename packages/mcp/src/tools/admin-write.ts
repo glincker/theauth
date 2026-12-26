@@ -44,7 +44,7 @@ const WRITE_SHAPE = {
 		.describe("Id returned by an earlier pending call; pass it to execute once approved"),
 };
 
-type WriteArgs = z.objectOutputType<typeof WRITE_SHAPE, z.ZodTypeAny>;
+type WriteArgs = z.output<z.ZodObject<typeof WRITE_SHAPE>>;
 
 function text(value: unknown, isError = false) {
 	return {

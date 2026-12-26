@@ -94,14 +94,14 @@ const CreateEphemeralSessionSchema = z.object({
 			z.object({
 				resource: z.string().min(1),
 				actions: z.array(z.string().min(1)).min(1),
-				constraints: z.record(z.unknown()).optional(),
+				constraints: z.record(z.string(), z.unknown()).optional(),
 				relation: z.string().min(1).optional(),
 			}),
 		)
 		.min(1, "At least one permission is required"),
 	ttlSeconds: z.number().int().positive().optional(),
 	maxActions: z.number().int().positive().optional(),
-	metadata: z.record(z.unknown()).optional(),
+	metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 async function generateSessionToken(): Promise<{ token: string; hash: string }> {
@@ -139,8 +139,8 @@ export function createEphemeralSessionModule(
 	): Promise<Result<EphemeralSession>> {
 		const parsed = CreateEphemeralSessionSchema.safeParse(input);
 		if (!parsed.success) {
-			return fail("VALIDATION_ERROR", parsed.error.errors[0]?.message ?? "Invalid input", {
-				issues: parsed.error.errors,
+			return fail("VALIDATION_ERROR", parsed.error.issues[0]?.message ?? "Invalid input", {
+				issues: parsed.error.issues,
 			});
 		}
 

@@ -5,6 +5,7 @@ export type {
 	ApiOf,
 	EndpointDefinition,
 	EndpointInput,
+	EndpointSchema,
 	EndpointSchemas,
 	EndpointTypes,
 	TypedEndpoint,

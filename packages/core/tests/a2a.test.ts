@@ -8,6 +8,7 @@ import {
 	verifyAgentCard,
 } from "../src/a2a/agent-card.js";
 import { createA2AClient } from "../src/a2a/client.js";
+import { A2AJsonRpcRequestSchema } from "../src/a2a/schemas.js";
 import { createA2AServer } from "../src/a2a/server.js";
 import type { A2AAgentCard, A2AAuditEvent, A2AMessage, A2ATask } from "../src/a2a/types.js";
 import {
@@ -969,5 +970,10 @@ describe("A2A Zod Schemas", () => {
 		const msg = { ...makeMessage(), parts: [] };
 		const result = A2AMessageSchema.safeParse(msg);
 		expect(result.success).toBe(false);
+	});
+
+	it("accepts a JSON-RPC request without params", () => {
+		const request = { jsonrpc: "2.0", id: 1, method: "tasks/get" };
+		expect(A2AJsonRpcRequestSchema.safeParse(request).success).toBe(true);
 	});
 });

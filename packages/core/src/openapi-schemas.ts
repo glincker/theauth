@@ -54,7 +54,7 @@ export const AgentIntrospectionSchema = z.object({
 	exp: z.number().int().optional(),
 	iat: z.number().int().optional(),
 	cnf: z
-		.record(z.string())
+		.record(z.string(), z.string())
 		.describe("RFC 7800 confirmation claim: jkt for DPoP, x5t#S256 for mutual TLS")
 		.optional(),
 });
@@ -76,7 +76,7 @@ export const AgentSchema = z.object({
 	status: z.enum(["active", "revoked", "expired"]),
 	expiresAt: z.string().nullable(),
 	cnf: z
-		.record(z.string())
+		.record(z.string(), z.string())
 		.describe(
 			"Sender constraint of the token (RFC 7800): jkt for a DPoP key, x5t#S256 for a client certificate. Absent for a bearer token.",
 		)
@@ -98,7 +98,7 @@ export const AuditEntrySchema = z.object({
 	userId: z.string(),
 	action: z.string(),
 	resource: z.string(),
-	parameters: z.record(z.unknown()),
+	parameters: z.record(z.string(), z.unknown()),
 	result: z.enum(["allowed", "denied", "rate_limited", "escalated"]),
 	reason: z.string().optional(),
 	code: DecisionCodeSchema.optional(),
@@ -185,7 +185,7 @@ const TraceStepSchema = z.object({
 	]),
 	outcome: z.enum(["pass", "fail", "approval", "info", "warn"]),
 	detail: z.string(),
-	data: z.record(z.unknown()).optional(),
+	data: z.record(z.string(), z.unknown()).optional(),
 });
 
 const GrantSource = z.enum(["own", "delegation"]);
@@ -339,7 +339,7 @@ export const ApprovalConsumedSchema = z.object({ consumed: z.boolean(), approval
 export const ApprovalOpenInputSchema = z.object({
 	action: z.string().describe("Must look like admin:<name>"),
 	resource: z.string(),
-	arguments: z.record(z.unknown()).optional(),
+	arguments: z.record(z.string(), z.unknown()).optional(),
 	requiredApprovals: z
 		.number()
 		.int()
@@ -352,7 +352,7 @@ export const ApprovalOpenInputSchema = z.object({
 export const ApprovalConsumeInputSchema = z.object({
 	action: z.string(),
 	resource: z.string(),
-	arguments: z.record(z.unknown()).optional(),
+	arguments: z.record(z.string(), z.unknown()).optional(),
 });
 
 // MCP token introspection (RFC 7662). The response is bare, not wrapped in `{ data }`.

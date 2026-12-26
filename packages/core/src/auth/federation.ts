@@ -60,7 +60,7 @@ export function createFederationModule(config: FederationConfig): FederationModu
 	const parsed = FederationConfigSchema.safeParse(config);
 	if (!parsed.success) {
 		throw new Error(
-			`Invalid FederationConfig: ${parsed.error.errors.map((e) => e.message).join(", ")}`,
+			`Invalid FederationConfig: ${parsed.error.issues.map((e) => e.message).join(", ")}`,
 		);
 	}
 
@@ -324,7 +324,7 @@ export function createFederationModule(config: FederationConfig): FederationModu
 				success: false,
 				error: makeError(
 					"FEDERATION_INVALID_INSTANCE",
-					validated.error.errors.map((e) => e.message).join(", "),
+					validated.error.issues.map((e) => e.message).join(", "),
 				),
 			};
 		}

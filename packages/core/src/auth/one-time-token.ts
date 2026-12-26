@@ -82,7 +82,7 @@ const PURPOSE_VALUES = ["email-verify", "password-reset", "invitation", "custom"
 const createTokenInputSchema = z.object({
 	purpose: z.enum(PURPOSE_VALUES),
 	identifier: z.string().min(1, "identifier must not be empty"),
-	metadata: z.record(z.unknown()).optional(),
+	metadata: z.record(z.string(), z.unknown()).optional(),
 	ttlSeconds: z.number().int().positive().optional(),
 });
 
@@ -118,8 +118,8 @@ export function createOneTimeTokenModule(
 		if (!parsed.success) {
 			return {
 				success: false,
-				error: makeError("INVALID_INPUT", parsed.error.errors[0]?.message ?? "Invalid input", {
-					issues: parsed.error.errors,
+				error: makeError("INVALID_INPUT", parsed.error.issues[0]?.message ?? "Invalid input", {
+					issues: parsed.error.issues,
 				}),
 			};
 		}

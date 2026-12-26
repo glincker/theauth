@@ -214,7 +214,7 @@ export function createTransmitterEndpoints(tx: Transmitter): PluginEndpoint[] {
 
 	const subjectBody = z.object({
 		stream_id: z.string().min(1).max(256),
-		subject: z.unknown(),
+		subject: z.unknown().optional(),
 		verified: z.boolean().optional(),
 	});
 
@@ -278,7 +278,7 @@ export function createTransmitterEndpoints(tx: Transmitter): PluginEndpoint[] {
 					)
 					.optional(),
 			})
-			.default({}),
+			.prefault({}),
 		metadata: { ...limit(120), description: "RFC 8936 poll for security event tokens" },
 		async handler({ params, body }, ctx) {
 			const found = await owned(ctx.request, params.stream_id);

@@ -128,9 +128,9 @@ describe("starter regressions", () => {
 	it("cloudflare-workers pins matching types, stubs unused drivers and skips boot migrations", async () => {
 		const target = await scaffoldDemo("cloudflare-workers");
 		const { devDependencies } = await manifestOf(target);
-		// wrangler 4.171.0 peers on @cloudflare/workers-types ^5.
+		// wrangler 4.177.0 peers on @cloudflare/workers-types ^5.
 		expect(devDependencies["@cloudflare/workers-types"]).toMatch(/^\^5\./);
-		expect(devDependencies.wrangler).toBe("^4.171.0");
+		expect(devDependencies.wrangler).toBe("^4.177.0");
 		const wrangler = await readFile(join(target, "wrangler.toml"), "utf-8");
 		for (const name of ["pg", "mysql2", "better-sqlite3", "@libsql/client"]) {
 			expect(wrangler).toContain(`"${name}" = "./src/unused-db-driver.cjs"`);

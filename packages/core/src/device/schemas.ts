@@ -29,7 +29,7 @@ export const RegisterDeviceSchema = z.object({
 	hardwareId: HardwareIdSchema.optional(),
 	groups: GroupsSchema.optional(),
 	permissions: z.array(PermissionSchema).optional(),
-	metadata: z.record(z.unknown()).optional(),
+	metadata: z.record(z.string(), z.unknown()).optional(),
 	expiresAt: z.coerce.date().optional(),
 	credential: DeviceCredentialInputSchema.optional(),
 });
@@ -39,7 +39,7 @@ export const UpdateDeviceSchema = z.object({
 	kind: z.string().max(64).optional(),
 	groups: GroupsSchema.optional(),
 	permissions: z.array(PermissionSchema).optional(),
-	metadata: z.record(z.unknown()).optional(),
+	metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const DeviceReasonSchema = z.object({ reason: z.string().max(500).optional() });
@@ -62,7 +62,7 @@ export const EnrollDeviceSchema = z.object({
 	credential: DeviceCredentialInputSchema,
 	evidence: z.string().min(1).max(16_384).optional(),
 	nonce: z.string().min(1).max(128).optional(),
-	metadata: z.record(z.unknown()).optional(),
+	metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const TpmActivationRequestSchema = z.object({
@@ -96,7 +96,7 @@ export const TpmActivationSchema = z.object({
 export const DeviceAuthorizeSchema = z.object({
 	action: z.string().min(1),
 	resource: z.string().min(1),
-	arguments: z.record(z.unknown()).optional(),
+	arguments: z.record(z.string(), z.unknown()).optional(),
 	approvalId: z.string().min(1).optional(),
 	inputs: InputSourcesSchema.optional(),
 });
@@ -119,9 +119,9 @@ export const DeviceSchema = z.object({
 	statusReason: z.string().optional(),
 	groups: z.array(z.string()),
 	permissions: z.array(PermissionSchema),
-	metadata: z.record(z.unknown()),
+	metadata: z.record(z.string(), z.unknown()),
 	enrollmentId: z.string().optional(),
-	attestation: z.record(z.unknown()).optional(),
+	attestation: z.record(z.string(), z.unknown()).optional(),
 	expiresAt: z.string().nullable(),
 	lastSeenAt: z.string().nullable(),
 	lastSeenIp: z.string().optional(),
@@ -134,7 +134,7 @@ export const DeviceCredentialSchema = z.object({
 	deviceId: z.string(),
 	kind: z.enum(["psk", "jwk", "x509", "spiffe"]),
 	lookup: z.string(),
-	publicJwk: z.record(z.unknown()).optional(),
+	publicJwk: z.record(z.string(), z.unknown()).optional(),
 	status: z.enum(["active", "revoked"]),
 	expiresAt: z.string().nullable(),
 	lastUsedAt: z.string().nullable(),
@@ -177,11 +177,11 @@ export const AttestationNonceSchema = z.object({
 
 export const DeviceBundleSchema = z.object({
 	token: z.string().describe("Compact JWS, typ device-policy+jwt"),
-	claims: z.record(z.unknown()),
+	claims: z.record(z.string(), z.unknown()),
 	revocations: z
 		.object({
 			token: z.string().describe("Compact JWS, typ device-revocations+jwt"),
-			claims: z.record(z.unknown()),
+			claims: z.record(z.string(), z.unknown()),
 		})
 		.optional()
 		.describe(
@@ -189,7 +189,7 @@ export const DeviceBundleSchema = z.object({
 		),
 });
 
-export const JwksSchema = z.object({ keys: z.array(z.record(z.unknown())) });
+export const JwksSchema = z.object({ keys: z.array(z.record(z.string(), z.unknown())) });
 
 export const RevokedDeviceSchema = z.object({ revokedDelegations: z.array(z.string()) });
 

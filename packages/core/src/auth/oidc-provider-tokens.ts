@@ -53,8 +53,8 @@ export function createOidcTokens(
 		if (!parsed.success) {
 			return {
 				success: false,
-				error: makeError("INVALID_INPUT", parsed.error.errors[0]?.message ?? "Invalid input", {
-					issues: parsed.error.errors,
+				error: makeError("INVALID_INPUT", parsed.error.issues[0]?.message ?? "Invalid input", {
+					issues: parsed.error.issues,
 				}),
 			};
 		}
@@ -157,8 +157,8 @@ export function createOidcTokens(
 		if (!parsed.success) {
 			return {
 				success: false,
-				error: makeError("INVALID_INPUT", parsed.error.errors[0]?.message ?? "Invalid input", {
-					issues: parsed.error.errors,
+				error: makeError("INVALID_INPUT", parsed.error.issues[0]?.message ?? "Invalid input", {
+					issues: parsed.error.issues,
 				}),
 			};
 		}
