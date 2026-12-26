@@ -1,7 +1,7 @@
 import type { JWK } from "jose";
 import { z } from "zod";
 import type { X509Cert } from "../attestation/x509.js";
-import { certBytesFromText, parseCertificate } from "../attestation/x509.js";
+import { certBytesFromText, parseCertificate, pemCertificateBlocks } from "../attestation/x509.js";
 import { basicConstraintsOf, keyUsageOf } from "./x509-info.js";
 
 /**
@@ -117,9 +117,8 @@ export function parseSpiffeBundle(trustDomain: string, input: unknown): BundlePa
 export function bundleFromRoots(trustDomain: string, roots: string[]): BundleParseResult {
 	const x509Authorities: X509Cert[] = [];
 	for (const pem of roots) {
-		for (const block of pem.match(
-			/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g,
-		) ?? [pem]) {
+		const blocks = pemCertificateBlocks(pem);
+		for (const block of blocks.length > 0 ? blocks : [pem]) {
 			try {
 				const cert = parseCertificate(certBytesFromText(block));
 				if (!usableAuthority(cert))

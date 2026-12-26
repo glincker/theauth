@@ -1,7 +1,7 @@
 import type { AgentConfirmation } from "../../agent/confirmation.js";
 import { CNF_X5T_S256 } from "../../agent/confirmation.js";
 import type { AgentIdentity } from "../../types.js";
-import { certBytesFromText } from "../attestation/x509.js";
+import { certBytesFromText, pemCertificateBlocks } from "../attestation/x509.js";
 import type { Device } from "../types.js";
 import type { SpiffeBundleStore, SpiffeTrustDomainConfig } from "./bundle-store.js";
 import { createBundleStore } from "./bundle-store.js";
@@ -88,8 +88,8 @@ export type SpiffeAuthResult =
 
 function chainOf(input: Uint8Array[] | string): Uint8Array[] | null {
 	if (typeof input !== "string") return input;
-	const blocks = input.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g);
-	if (!blocks) return null;
+	const blocks = pemCertificateBlocks(input);
+	if (blocks.length === 0) return null;
 	try {
 		return blocks.map((b) => certBytesFromText(b));
 	} catch {

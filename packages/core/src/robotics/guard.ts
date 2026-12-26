@@ -10,6 +10,8 @@
 //     safety controller, independent of this process, the network and theAuth (see ISO 13850 and the
 //     safety standards for your machine).
 
+import { trimTrailingSlashes } from "../trim-slashes.js";
+
 export interface RobotCommand {
 	/** theAuth action, for example `publish`, `call` or `execute`. */
 	action: string;
@@ -75,7 +77,7 @@ async function askServer(
 	command: RobotCommand,
 ): Promise<{ allowed: true; auditId?: string } | RobotGuardResult<never>> {
 	const doFetch = options.fetch ?? fetch;
-	const url = `${options.baseUrl.replace(/\/+$/, "")}/authorize/token`;
+	const url = `${trimTrailingSlashes(options.baseUrl)}/authorize/token`;
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 2000);
 	try {

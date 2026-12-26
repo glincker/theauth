@@ -93,9 +93,9 @@ describe("SQL Server DDL generator", () => {
 			const cols = (pk[2] as string).split(",").map((c) => c.trim());
 			let bytes = 0;
 			for (const col of cols) {
-				const m = new RegExp(`${col.replace(/[[\]]/g, "\\$&")} (NVARCHAR\\((\\d+)\\)|BIGINT)`).exec(
-					statement,
-				);
+				const m = new RegExp(
+					`${col.replace(/[\\[\]]/g, "\\$&")} (NVARCHAR\\((\\d+)\\)|BIGINT)`,
+				).exec(statement);
 				bytes += m?.[2] ? Number(m[2]) * 2 : 8;
 			}
 			expect(bytes).toBeLessThanOrEqual(pk[1] === "CLUSTERED" ? 900 : 1700);

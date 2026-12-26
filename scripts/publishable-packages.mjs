@@ -14,11 +14,12 @@ const EXCLUDE = new Set(process.env.INCLUDE_ALIAS === "1" ? [] : ["packages/thea
 // Brand new packages cannot be created by the automated publish (npm answers 404 on the first PUT, which fails the whole
 // run and blocks every other package). Publish each once by hand with `npm publish --access public`, add its trusted
 // publisher on npmjs.com, then delete it from this list.
-// The extension package also needs its trusted publisher added on npmjs.com before it can come off this list.
+// extension and plugins/discovery exist on npm but need their trusted publisher added before they come off this list.
 for (const dir of [
 	"packages/conformance",
 	"packages/agent-frameworks",
 	"packages/extension",
+	"packages/plugins/discovery",
 	"packages/visitor-signal",
 ]) {
 	if (process.env.INCLUDE_NEW_PACKAGES !== "1") EXCLUDE.add(dir);

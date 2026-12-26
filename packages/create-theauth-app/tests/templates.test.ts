@@ -147,9 +147,11 @@ describe("starter regressions", () => {
 		await writeFile(join(core, "package.json"), '{"type":"module","exports":"./index.js"}');
 		const sql =
 			"/* Migration 0000: baseline */\n\nSELECT 1;\n\n/* Migration 0001: two-words */\n\nSELECT 2;\n";
+		// The SQL is read at run time so no test data is spliced into generated code.
+		await writeFile(join(core, "migration.sql"), sql);
 		await writeFile(
 			join(core, "index.js"),
-			`export const migrationSql = () => ${JSON.stringify(sql)};`,
+			'import { readFileSync } from "node:fs";\nexport const migrationSql = () => readFileSync(new URL("./migration.sql", import.meta.url), "utf8");',
 		);
 		const run = () =>
 			execFileSync(process.execPath, ["scripts/d1-migrations.mjs"], {

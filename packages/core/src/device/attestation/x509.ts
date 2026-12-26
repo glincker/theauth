@@ -143,6 +143,23 @@ export function parseCertificate(der: Uint8Array): X509Cert {
 	};
 }
 
+const PEM_BEGIN = "-----BEGIN CERTIFICATE-----";
+const PEM_END = "-----END CERTIFICATE-----";
+
+/** Every certificate block in a PEM text. A scan, because a lazy regex is quadratic on repeated BEGIN lines. */
+export function pemCertificateBlocks(text: string): string[] {
+	const blocks: string[] = [];
+	let from = 0;
+	for (;;) {
+		const start = text.indexOf(PEM_BEGIN, from);
+		if (start < 0) return blocks;
+		const end = text.indexOf(PEM_END, start + PEM_BEGIN.length + 1);
+		if (end < 0) return blocks;
+		from = end + PEM_END.length;
+		blocks.push(text.slice(start, from));
+	}
+}
+
 /** PEM or base64 DER to bytes. Accepts one certificate. */
 export function certBytesFromText(text: string): Uint8Array {
 	const body = text
