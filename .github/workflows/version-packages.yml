@@ -41,7 +41,7 @@ jobs:
 
       - id: changesets
         # Stay on v1 while the repo uses Changesets CLI v2: action v2 needs CLI v3.
-        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           version: pnpm run version
           commit: "chore: version packages"
