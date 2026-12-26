@@ -8,7 +8,9 @@ function escapeLike(prefix: string): string {
 	return prefix.replace(/[!%_]/g, "!$&");
 }
 
-const MAX_INCR_ATTEMPTS = 4;
+// Parallel first hits can lose several rounds on MySQL, where competing inserts also deadlock.
+const MAX_INCR_ATTEMPTS = 12;
+const RETRY_JITTER_MS = 5;
 
 export interface DatabaseStorage extends SecondaryStorage {
 	/** Delete every expired row. Run it from a cron if you write many distinct keys. */
@@ -58,7 +60,11 @@ export function databaseStorage(db: Database): DatabaseStorage {
 			await db.delete(table).where(eq(table.storageKey, key));
 		},
 		async incr(key, ttlSeconds): Promise<IncrResult> {
+			let lastError: unknown;
 			for (let attempt = 0; attempt < MAX_INCR_ATTEMPTS; attempt++) {
+				if (attempt > 1) {
+					await new Promise((r) => setTimeout(r, Math.random() * RETRY_JITTER_MS * attempt));
+				}
 				const now = Date.now();
 				// Only trust a read back if the window existed before the UPDATE, else it may have matched no row.
 				const open = await readLive(key, now);
@@ -90,11 +96,14 @@ export function databaseStorage(db: Database): DatabaseStorage {
 				try {
 					await db.insert(table).values({ storageKey: key, value: null, counter: 1, expiresAt });
 					return { count: 1, expiresAt };
-				} catch {
+				} catch (err) {
 					// Another caller opened the window first; loop and increment it.
+					lastError = err;
 				}
 			}
-			throw new Error("databaseStorage: could not increment counter after repeated contention");
+			throw new Error("databaseStorage: could not increment counter after repeated contention", {
+				cause: lastError,
+			});
 		},
 		async list(prefix) {
 			const now = Date.now();
