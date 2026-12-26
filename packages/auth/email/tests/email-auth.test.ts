@@ -60,8 +60,8 @@ describe("createEmailAuth", () => {
 			expect(result.user.email).toBe("alice@example.com");
 			expect(result.user.name).toBe("Alice");
 			expect(result.user.emailVerified).toBe(false);
-			expect(typeof result.token).toBe("string");
-			expect(result.token.length).toBeGreaterThan(0);
+			expect(result.token).toBe("");
+			expect(result.verificationRequired).toBe(true);
 
 			expect(mocks.sendVerificationEmail).toHaveBeenCalledOnce();
 			const call = mocks.sentVerifications[0];

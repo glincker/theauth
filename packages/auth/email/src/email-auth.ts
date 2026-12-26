@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Database } from "@glinr/theauth";
+import * as core from "@glinr/theauth";
 import { createAccountLookups, rowToEmailUser } from "./account-rows.js";
 import { createContests } from "./contests.js";
 import { assertSyncSqlite, initTables, queryRaw, runRaw } from "./db-raw.js";
@@ -85,7 +86,16 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 	const contests = createContests(db);
 	const shared = createSharedProof(db, config);
 
-	async function signUp(input: SignUpInput): Promise<{ user: EmailUser; token: string }> {
+	// Hashed once, so a sign-in for an unknown address costs the same as a wrong password.
+	let dummy: Promise<string> | null = null;
+	const dummyHash = (): Promise<string> => {
+		dummy ??= hashPassword(generateToken());
+		return dummy;
+	};
+
+	async function signUp(
+		input: SignUpInput,
+	): Promise<{ user: EmailUser; token: string; verificationRequired?: boolean }> {
 		if (!isValidEmail(input.email)) {
 			throw new EmailAuthError(ErrorCodes.INVALID_EMAIL, "Invalid email address.");
 		}
@@ -136,7 +146,8 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 		const verificationUrl = `${config.appUrl}/auth/verify-email?token=${verificationToken}`;
 		await config.sendVerificationEmail(input.email, verificationToken, verificationUrl);
 
-		const { token } = createSessionRecord(userId);
+		const pending = requireVerification && config.sessionBeforeVerification !== true;
+		const token = pending ? "" : createSessionRecord(userId).token;
 
 		const emailUser: EmailUser = {
 			id: userId,
@@ -147,7 +158,7 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 			updatedAt: new Date(now),
 		};
 
-		return { user: emailUser, token };
+		return { user: emailUser, token, ...(pending && { verificationRequired: true }) };
 	}
 
 	async function signIn(
@@ -157,6 +168,7 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 		const result = findUserByEmail(input.email);
 
 		if (!result) {
+			await verifyPassword(input.password, await dummyHash());
 			throw new EmailAuthError(ErrorCodes.INVALID_CREDENTIALS, "Invalid email or password.");
 		}
 
@@ -165,6 +177,13 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 		const passwordOk = await verifyPassword(input.password, account.password_hash);
 		if (!passwordOk) {
 			throw new EmailAuthError(ErrorCodes.INVALID_CREDENTIALS, "Invalid email or password.");
+		}
+
+		if (await core.refuseBannedUser(db, user.id)) {
+			throw new EmailAuthError(
+				ErrorCodes.USER_BANNED,
+				"Sign-in is not available for this account.",
+			);
 		}
 
 		if (requireVerification && account.email_verified !== 1) {
@@ -281,7 +300,13 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 		);
 
 		const resetUrl = `${config.appUrl}/auth/reset-password?token=${resetToken}`;
-		await config.sendResetEmail(email, resetToken, resetUrl);
+		// With waitUntil, response time does not depend on whether the address has an account.
+		// Without it we await, because a serverless host can drop work left after the response.
+		const sending = (async () => config.sendResetEmail(email, resetToken, resetUrl))().catch(
+			() => undefined,
+		);
+		if (config.waitUntil) config.waitUntil(sending);
+		else await sending;
 	}
 
 	async function resetPassword(token: string, newPassword: string): Promise<{ success: boolean }> {

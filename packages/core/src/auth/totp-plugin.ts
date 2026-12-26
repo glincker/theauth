@@ -36,11 +36,11 @@ export function twoFactor(config?: TwoFactorConfig): TheAuthPlugin {
 		id: "theauth-2fa",
 
 		async init(ctx): Promise<undefined> {
-			const module = createTotpModule(config ?? {}, ctx.db);
-			const attempts = createTotpAttempts(
-				config?.attemptStorage ?? ctx.secondaryStorage?.for("rateLimit") ?? memoryStorage(),
-				config?.attemptLimit,
-			);
+			// The sign-in gate counts in the same store, so a code used on one is used on the other.
+			const storage =
+				config?.attemptStorage ?? ctx.secondaryStorage?.for("rateLimit") ?? memoryStorage();
+			const module = createTotpModule({ ...config, attemptStorage: storage }, ctx.db);
+			const attempts = createTotpAttempts(storage, config?.attemptLimit);
 			const otp = config?.otp;
 
 			if (otp) {

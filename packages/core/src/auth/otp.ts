@@ -1,6 +1,6 @@
 /**
  * Unified one-time-password service for email and SMS.
- * One service covers sign-in, email verification, password reset and 2FA step-up. Codes are scoped by purpose and identifier, stored only as a keyed hash, compared in constant time, and protected by a resend cooldown plus an attempt lockout. State lives in a SecondaryStorage (memory by default, use redis, KV or database storage for multi-instance deployments). Cooldown and attempt counting are read-modify-write on the storage, so two simultaneous requests can race. The lockout still bounds guessing because a code is deleted once the limit is reached.
+ * One service covers sign-in, email verification, password reset and 2FA step-up. Codes are scoped by purpose and identifier, stored only as a keyed hash, compared in constant time, and protected by a resend cooldown plus an attempt lockout. State lives in a SecondaryStorage (memory by default, use redis, KV or database storage for multi-instance deployments). Guesses are counted with `incr` per identifier and purpose, so a resend does not reset them. The cooldown is read-modify-write and can race.
  */
 
 import {
@@ -25,7 +25,7 @@ export interface OtpServiceConfig {
 	codeLength?: number;
 	/** Code lifetime in seconds (default 300). */
 	expiresIn?: number;
-	/** Wrong guesses allowed per code before lockout (default 5). */
+	/** Guesses allowed per identifier within one `lockoutSeconds` window, across resends (default 5). */
 	maxAttempts?: number;
 	/** Lockout length in seconds once attempts are exhausted (default 900). */
 	lockoutSeconds?: number;
@@ -55,7 +55,6 @@ export interface OtpService {
 interface StoredCode {
 	hash: string;
 	expiresAt: number;
-	attempts: number;
 	sentAt: number;
 }
 
@@ -91,7 +90,12 @@ export function createOtpService(config: OtpServiceConfig): OtpService {
 
 	async function keys(purpose: OtpPurpose, identifier: string) {
 		const id = await sha256(`${purpose}\n${identifier.trim().toLowerCase()}`);
-		return { code: `otp:code:${id}`, lock: `otp:lock:${id}` };
+		return {
+			code: `otp:code:${id}`,
+			lock: `otp:lock:${id}`,
+			tries: `otp:tries:${id}`,
+			used: `otp:used:${id}`,
+		};
 	}
 
 	async function hashCode(purpose: OtpPurpose, identifier: string, code: string): Promise<string> {
@@ -137,7 +141,6 @@ export function createOtpService(config: OtpServiceConfig): OtpService {
 			const record: StoredCode = {
 				hash: await hashCode(input.purpose, input.identifier, code),
 				expiresAt: now + expiresIn * 1000,
-				attempts: 0,
 				sentAt: now,
 			};
 			await storage.set(k.code, JSON.stringify(record), expiresIn);
@@ -168,20 +171,27 @@ export function createOtpService(config: OtpServiceConfig): OtpService {
 				return fail("OTP_INVALID", "Invalid or expired code.");
 			}
 
+			// Spend the guess before comparing, so parallel requests cannot overrun the limit.
+			const { count } = await storage.incr(k.tries, lockoutSeconds);
+			const lockOut = async () => {
+				await storage.delete(k.code);
+				await storage.set(k.lock, String(Date.now() + lockoutSeconds * 1000), lockoutSeconds);
+				return fail("OTP_LOCKED", "Too many attempts. Try again later.", lockoutSeconds);
+			};
+			if (count > maxAttempts) return lockOut();
+
 			const expected = fromHex(record.hash);
 			const given = fromHex(await hashCode(input.purpose, input.identifier, input.code.trim()));
 			if (!constantTimeEqual(expected, given)) {
-				const attempts = record.attempts + 1;
-				if (attempts >= maxAttempts) {
-					await storage.delete(k.code);
-					await storage.set(k.lock, String(Date.now() + lockoutSeconds * 1000), lockoutSeconds);
-					return fail("OTP_LOCKED", "Too many attempts. Try again later.", lockoutSeconds);
-				}
-				const ttl = Math.max(1, Math.ceil((record.expiresAt - Date.now()) / 1000));
-				await storage.set(k.code, JSON.stringify({ ...record, attempts }), ttl);
+				if (count >= maxAttempts) return lockOut();
 				return fail("OTP_INVALID", "Invalid or expired code.");
 			}
 
+			// One winner per issued code.
+			const claim = await storage.incr(`${k.used}:${record.sentAt}:${record.hash}`, expiresIn);
+			if (claim.count > 1) return fail("OTP_INVALID", "Invalid or expired code.");
+
+			await storage.delete(k.tries);
 			await storage.delete(k.code);
 			return { success: true, data: { verified: true } };
 		},

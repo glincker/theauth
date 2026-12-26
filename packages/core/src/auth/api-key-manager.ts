@@ -27,6 +27,7 @@ import { checkKeyPermissions, parsePermissionList } from "./api-key-scope.js";
 import type { HandlerGuardConfig } from "./handler-guard.js";
 import { forbidden, resolveHandlerActor } from "./handler-guard.js";
 import type { ModuleRequestDeps } from "./request-user.js";
+import { isUserAccessEnded } from "./user-revocation.js";
 
 export interface ApiKeyManagerConfig extends HandlerGuardConfig, ApiKeyScopeConfig {
 	/** Prefix for API keys (default: "kos_") */
@@ -166,6 +167,9 @@ export function createApiKeyManagerModule(
 
 		// Check expiry (null expiresAt = never expires)
 		if (row.expiresAt !== null && row.expiresAt <= now) return null;
+
+		// A banned or deactivated owner's keys stop working, and work again after an unban.
+		if (await isUserAccessEnded(db, row.userId)) return null;
 
 		// Update lastUsedAt (awaited to guarantee tracking)
 		await db.update(apiKeysTable).set({ lastUsedAt: now }).where(eq(apiKeysTable.id, row.id));

@@ -131,6 +131,7 @@ export async function createTheAuthWith(config: TheAuthConfig, openDatabase: Dat
 		db,
 		attemptStorage: secondaryStorage.for("rateLimit"),
 		attemptLimit: config.totp?.attemptLimit,
+		totpConfig: config.totp,
 		config: config.signInGate,
 		sessionSecret: config.auth?.session?.secret,
 		totpAvailable: !!config.totp || (config.plugins?.some((p) => p.id === "theauth-2fa") ?? false),

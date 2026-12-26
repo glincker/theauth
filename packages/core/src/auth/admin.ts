@@ -226,7 +226,14 @@ export function createAdminModule(
 	async function unbanUser(userId: string): Promise<void> {
 		// Throws on purpose: a device the ban failed to end must not come back with the unban.
 		await endRememberedDevices(db, userId, "account_disabled", { keepSessions: true });
-		await withUserUpdate(databaseHooks, db, userId, {}, async (hooked) => {
+		const [row] = await db
+			.select({ metadata: users.metadata })
+			.from(users)
+			.where(eq(users.id, userId));
+		// A SCIM deactivation flag left behind would keep keys and OIDC off after the unban.
+		const { "scim:active": scimActive, ...metadata } = row?.metadata ?? {};
+		const reset = scimActive === undefined ? {} : { metadata };
+		await withUserUpdate(databaseHooks, db, userId, reset, async (hooked) => {
 			await db
 				.update(users)
 				.set({

@@ -32,6 +32,13 @@ async function unverifiedIfMoved(
 	return { emailVerified: 0 };
 }
 
+/** Some identity providers send booleans as text ("False"). Anything else is returned as is. */
+function asActive(value: unknown): unknown {
+	if (value === null) return undefined;
+	const text = typeof value === "string" ? value.toLowerCase() : "";
+	return text === "true" ? true : text === "false" ? false : value;
+}
+
 export function createScimUserHandlers(ctx: ScimHandlerContext) {
 	const { db, writeScimAudit, config, revocations } = ctx;
 	const databaseHooks = ctx.databaseHooks ?? createDatabaseHookRunner(undefined);
@@ -84,7 +91,7 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 		const displayName = (body.displayName as string | undefined) ?? nameFromParts;
 
 		const externalId = (body.externalId as string | undefined) ?? null;
-		const active = (body.active as boolean | undefined) ?? true;
+		const active = (asActive(body.active) as boolean | undefined) ?? true;
 
 		const existing = (await db
 			.select()
@@ -207,12 +214,13 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 		const displayName = (body.displayName as string | undefined) ?? nameFromParts ?? existing.name;
 
 		const externalId = (body.externalId as string | undefined) ?? existing.externalId;
-		const active = (body.active as boolean | undefined) ?? true;
+		// An omitted `active` leaves a ban or deactivation as it is.
+		const active = asActive(body.active) as boolean | undefined;
 
 		const existingMeta = existing.metadata ?? {};
 		const metadata: Record<string, unknown> = {
 			...existingMeta,
-			"scim:active": active,
+			...(active !== undefined && { "scim:active": active }),
 		};
 		if (givenName !== undefined) metadata["scim:givenName"] = givenName;
 		if (familyName !== undefined) metadata["scim:familyName"] = familyName;
@@ -239,7 +247,7 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 					.set({
 						username: userName !== primaryEmail ? userName : existing.username,
 						externalId,
-						banned: active ? 0 : 1,
+						...(active !== undefined && { banned: active ? 0 : 1 }),
 						updatedAt: now,
 						...hooked,
 						...(await unverifiedIfMoved(db, userId, existing.email, hooked.email ?? primaryEmail)),
@@ -248,7 +256,7 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 			},
 		);
 		// A deactivated user must not keep a live session.
-		if (!active) {
+		if (active === false) {
 			await db.delete(sessions).where(eq(sessions.userId, userId));
 			await tryEndRememberedDevices(db, userId, "scim_deprovision");
 			await revokeUserMcpAccess(db, revocations, userId, "scim.deactivate");
@@ -298,10 +306,21 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 		const baseUrlForPatch = getBaseUrl(request);
 		const scimView = userRowToScim(current, baseUrlForPatch) as Record<string, unknown>;
 
-		try {
-			applyPatchOps(scimView, body.Operations as Parameters<typeof applyPatchOps>[1], {
+		const apply = (view: Record<string, unknown>): void => {
+			applyPatchOps(view, body.Operations as Parameters<typeof applyPatchOps>[1], {
 				readonlyPaths: ["id", "externalid"],
 			});
+		};
+
+		// The view shows a banned user as inactive, so only a patch that writes `active` may save it.
+		let activeTouched: boolean;
+		try {
+			const on = structuredClone({ ...scimView, active: true });
+			const off = structuredClone({ ...scimView, active: false });
+			apply(on);
+			apply(off);
+			activeTouched = !(on.active === true && off.active === false);
+			apply(scimView);
 		} catch (err) {
 			if (err instanceof ScimPatchError) {
 				return scimError(err.message, err.status, err.scimType);
@@ -328,11 +347,11 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 			if (scimName.familyName !== undefined) updatedMeta["scim:familyName"] = scimName.familyName;
 		}
 
-		const scimActive = scimView.active;
-		if (typeof scimActive === "boolean") {
+		const scimActive = asActive(scimView.active);
+		if (activeTouched && typeof scimActive === "boolean") {
 			updatedMeta["scim:active"] = scimActive;
 			banned = scimActive ? 0 : autoDeactivateUsers ? 1 : 0;
-		} else if (scimActive === undefined && scimView.active === undefined) {
+		} else if (activeTouched && scimActive === undefined) {
 			updatedMeta["scim:active"] = false;
 			banned = autoDeactivateUsers ? 1 : 0;
 		}

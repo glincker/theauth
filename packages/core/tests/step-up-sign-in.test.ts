@@ -12,7 +12,7 @@ import { createTheAuth } from "../src/theauth.js";
 const SECRET = "test-session-secret-that-is-at-least-32-chars!!";
 const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
-function totpCode(secret: string): string {
+function totpCode(secret: string, offsetSeconds = 0): string {
 	let bits = 0;
 	let value = 0;
 	const out: number[] = [];
@@ -24,7 +24,7 @@ function totpCode(secret: string): string {
 			bits -= 8;
 		}
 	}
-	const counter = Math.floor(Date.now() / 1000 / 30);
+	const counter = Math.floor((Date.now() / 1000 + offsetSeconds) / 30);
 	const buf = Buffer.alloc(8);
 	buf.writeUInt32BE(Math.floor(counter / 2 ** 32), 0);
 	buf.writeUInt32BE(counter >>> 0, 4);
@@ -78,7 +78,7 @@ describe("sign-in records authentication methods", () => {
 		const { theauth, username, totp, sessions } = await boot();
 		const { user } = await username.signUp({ username: "hank", password: "Password1!" });
 		const setup = await totp.setup(user.id);
-		await totp.enable(user.id, totpCode(setup.secret));
+		await totp.enable(user.id, totpCode(setup.secret, 30));
 
 		const signIn = await username.handleRequest(
 			postJson("/auth/username/sign-in", { username: "hank", password: "Password1!" }),
@@ -102,7 +102,7 @@ describe("stepping up a signed-in session with /auth/2fa/verify", () => {
 		const { theauth, username, totp, sessions } = await boot();
 		const { user } = await username.signUp({ username: "iris", password: "Password1!" });
 		const setup = await totp.setup(user.id);
-		await totp.enable(user.id, totpCode(setup.secret));
+		await totp.enable(user.id, totpCode(setup.secret, 30));
 		// A session created before any second factor: password only.
 		const { session, token } = await sessions.create(user.id, undefined, {
 			authMethods: ["password"],
@@ -125,7 +125,7 @@ describe("stepping up a signed-in session with /auth/2fa/verify", () => {
 		const { theauth, username, totp, sessions } = await boot();
 		const { user } = await username.signUp({ username: "jack", password: "Password1!" });
 		const setup = await totp.setup(user.id);
-		await totp.enable(user.id, totpCode(setup.secret));
+		await totp.enable(user.id, totpCode(setup.secret, 30));
 		const { token } = await sessions.create(user.id, undefined, { authMethods: ["password"] });
 		const res = await theauth.plugins.handleRequest(
 			postJson("/auth/2fa/verify", { code: "000000" }, token),

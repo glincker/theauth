@@ -23,6 +23,7 @@ import type {
 	TokenResponse,
 	UserInfoClaims,
 } from "./oidc-provider-types.js";
+import { isUserAccessEnded } from "./user-revocation.js";
 
 /** Authorization, token exchange and userinfo for the OIDC provider. */
 export function createOidcTokens(
@@ -98,6 +99,18 @@ export function createOidcTokens(
 				};
 			}
 		}
+
+		if (ctx.config.enforceClientScopes !== false) {
+			const extra = requestedScopes.find((s) => !client.scopes.includes(s));
+			if (extra !== undefined) {
+				return {
+					success: false,
+					error: makeError("INVALID_SCOPE", `Scope "${extra}" is not registered for this client`),
+				};
+			}
+		}
+
+		if (await isUserAccessEnded(db, userId)) return accessEnded();
 
 		const code = generateRandomHex(AUTH_CODE_BYTE_LENGTH);
 		const codeHash = await hashSecret(code);
@@ -238,6 +251,8 @@ export function createOidcTokens(
 			}
 		}
 
+		if (await isUserAccessEnded(db, authCode.userId)) return accessEnded();
+
 		const scopes = authCode.scopes.split(" ").filter(Boolean);
 		const sid = sidIndex ? await sidIndex.forCode(codeHash) : null;
 		return generateTokenSet(authCode.userId, clientId, scopes, authCode.nonce, sid, null);
@@ -293,6 +308,8 @@ export function createOidcTokens(
 			};
 		}
 
+		if (await isUserAccessEnded(db, record.userId)) return accessEnded();
+
 		// Rotate with one conditional UPDATE: of two concurrent refreshes only one flips revoked.
 		if (!(await singleUseFor(db).oidcRefreshTokens.rotate(record.id))) {
 			// Lost the rotation race to another request with the same token, which is a reuse too.
@@ -313,6 +330,13 @@ export function createOidcTokens(
 			sid,
 			record.familyId ?? record.id,
 		);
+	}
+
+	function accessEnded() {
+		return {
+			success: false as const,
+			error: makeError("ACCESS_DENIED", "Sign-in is not available for this account."),
+		};
 	}
 
 	/** Revoke every refresh token in the family. Tokens from before migration 0012 have no family, so fall back to user and client. */
@@ -375,7 +399,8 @@ export function createOidcTokens(
 			scope: scopes.join(" "),
 			client_id: clientId,
 		})
-			.setProtectedHeader({ alg: signingAlg, kid: "theauth-oidc-1" })
+			// RFC 9068 type, so an ID token is never accepted as an access token.
+			.setProtectedHeader({ alg: signingAlg, kid: "theauth-oidc-1", typ: "at+jwt" })
 			.setIssuer(issuer)
 			.setSubject(userId)
 			.setAudience(clientId)
@@ -456,6 +481,8 @@ export function createOidcTokens(
 
 		const { sub, scope } = validation.data;
 		const scopes = scope.split(" ").filter(Boolean);
+
+		if (await isUserAccessEnded(db, sub)) return accessEnded();
 
 		try {
 			const claims = await getUserClaims(sub, scopes);

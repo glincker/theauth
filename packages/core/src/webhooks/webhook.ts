@@ -76,6 +76,7 @@ async function deliverWebhook(
 	deliveryId: string,
 	timestamp: string,
 	signature: string,
+	timedSignature: string,
 	timeoutMs: number,
 ): Promise<{ success: boolean; statusCode?: number; error?: string }> {
 	try {
@@ -87,6 +88,7 @@ async function deliverWebhook(
 				"x-theauth-delivery": deliveryId,
 				"x-theauth-timestamp": timestamp,
 				"x-theauth-signature": signature,
+				"x-theauth-signature-timestamped": timedSignature,
 			},
 			body: JSON.stringify(payload),
 			signal: AbortSignal.timeout(timeoutMs),
@@ -110,6 +112,7 @@ async function dispatchWithRetry(
 	const timestamp = new Date().toISOString();
 	const body = JSON.stringify(payload);
 	const signature = await signPayload(config.secret, body);
+	const timedSignature = await signPayload(config.secret, `${timestamp}.${body}`);
 
 	const delays = [1000, 2000, 4000];
 
@@ -125,6 +128,7 @@ async function dispatchWithRetry(
 			deliveryId,
 			timestamp,
 			signature,
+			timedSignature,
 			config.timeoutMs,
 		);
 
@@ -186,6 +190,7 @@ export function createWebhookModule(config: WebhookConfig): WebhookModule {
 		const pingPayload = { event: "ping", subscriptionId, timestamp };
 		const body = JSON.stringify(pingPayload);
 		const signature = await signPayload(resolvedConfig.secret, body);
+		const timedSignature = await signPayload(resolvedConfig.secret, `${timestamp}.${body}`);
 
 		return deliverWebhook(
 			sub.url,
@@ -194,6 +199,7 @@ export function createWebhookModule(config: WebhookConfig): WebhookModule {
 			deliveryId,
 			timestamp,
 			signature,
+			timedSignature,
 			resolvedConfig.timeoutMs,
 		);
 	}
@@ -201,13 +207,21 @@ export function createWebhookModule(config: WebhookConfig): WebhookModule {
 	return { subscribe, unsubscribe, list, dispatch, test };
 }
 
-/** Verify an incoming webhook signature. Returns true if the signature matches the payload and secret. */
+/**
+ * Verify an incoming webhook signature. Pass `replay.timestamp` (the `x-theauth-timestamp` header)
+ * with the `x-theauth-signature-timestamped` value to also reject old deliveries.
+ */
 export async function verifyWebhookSignature(
 	secret: string,
 	rawBody: string,
 	signature: string,
+	replay?: { timestamp: string; maxAgeSeconds?: number },
 ): Promise<boolean> {
-	const expected = await signPayload(secret, rawBody);
+	if (replay) {
+		const age = (Date.now() - Date.parse(replay.timestamp)) / 1000;
+		if (!(age <= (replay.maxAgeSeconds ?? 300) && age >= -60)) return false;
+	}
+	const expected = await signPayload(secret, replay ? `${replay.timestamp}.${rawBody}` : rawBody);
 	if (expected.length !== signature.length) return false;
 	const a = new TextEncoder().encode(expected);
 	const b = new TextEncoder().encode(signature);

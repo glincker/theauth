@@ -11,7 +11,11 @@ export function polar(config: PolarConfig): TheAuthPlugin {
 		id: "theauth-polar",
 
 		async init(ctx): Promise<undefined> {
-			const module = createPolarModule(config, ctx.db, databaseHooksFromConfig(ctx.config));
+			const module = createPolarModule(
+				{ replayStorage: ctx.secondaryStorage?.for("nonces"), ...config },
+				ctx.db,
+				databaseHooksFromConfig(ctx.config),
+			);
 
 			// POST /auth/polar/checkout
 			// Creates a Polar checkout session for the authenticated user.
@@ -35,6 +39,10 @@ export function polar(config: PolarConfig): TheAuthPlugin {
 						typeof bodyResult.data.productId === "string" ? bodyResult.data.productId.trim() : null;
 					if (!productId) {
 						return json({ error: "Missing required field: productId" }, 400);
+					}
+
+					if (config.allowAnyProduct !== true && !config.allowedProductIds?.includes(productId)) {
+						return json({ error: "Product is not available for checkout" }, 403);
 					}
 
 					const successUrl =

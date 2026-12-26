@@ -65,6 +65,7 @@ export function createOidcDiscovery(
 			const key = await jose.importJWK(publicJwk, signingAlg);
 			const { payload } = await jose.jwtVerify(token, key, {
 				issuer,
+				...(ctx.config.acceptUntypedAccessTokens !== true && { typ: "at+jwt" }),
 			});
 
 			return {

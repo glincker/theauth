@@ -26,7 +26,7 @@ const RP_ID = "example.com";
 const ORIGIN = "https://example.com";
 const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
-function totpCode(secret: string): string {
+function totpCode(secret: string, offsetSeconds = 0): string {
 	let bits = 0;
 	let value = 0;
 	const out: number[] = [];
@@ -38,7 +38,7 @@ function totpCode(secret: string): string {
 			bits -= 8;
 		}
 	}
-	const counter = Math.floor(Date.now() / 1000 / 30);
+	const counter = Math.floor((Date.now() / 1000 + offsetSeconds) / 30);
 	const buf = Buffer.alloc(8);
 	buf.writeUInt32BE(Math.floor(counter / 2 ** 32), 0);
 	buf.writeUInt32BE(counter >>> 0, 4);
@@ -314,7 +314,7 @@ describe("headless totp handler records a step up", () => {
 		if (!username || !totp || !sessions) throw new Error("modules missing");
 		const { user } = await username.signUp({ username: "kate", password: "Password1!" });
 		const setup = await totp.setup(user.id);
-		await totp.enable(user.id, totpCode(setup.secret));
+		await totp.enable(user.id, totpCode(setup.secret, 30));
 		const { token } = await sessions.create(user.id, undefined, { authMethods: ["password"] });
 
 		const wrong = await totp.handleRequest(

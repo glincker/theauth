@@ -54,7 +54,7 @@ describe.each([
 	async function enabled() {
 		const fx = await build();
 		const first = await fx.totp.setup("user");
-		await fx.totp.enable("user", await totpCode(first.secret));
+		await fx.totp.enable("user", await totpCode(first.secret, 30));
 		const record = async () =>
 			(await fx.db.select().from(totpRecords).where(eq(totpRecords.userId, "user")))[0];
 		return { ...fx, first, record };
@@ -94,7 +94,7 @@ describe("TOTP setup called directly", () => {
 		const fx = await sessionFixture(["user"]);
 		const totp = createTotpModule({}, fx.db);
 		const first = await totp.setup("user");
-		await totp.enable("user", await totpCode(first.secret));
+		await totp.enable("user", await totpCode(first.secret, 30));
 		await totp.setup("user");
 		expect(await totp.isEnabled("user")).toBe(false);
 	});

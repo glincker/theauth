@@ -121,6 +121,14 @@ export interface SingleUseStores {
 	readonly oneTimeTokens: {
 		markUsed(id: string): Promise<boolean>;
 	};
+	readonly totp: {
+		/** Replace the backup codes only while the row still carries the `updatedAt` that was read. */
+		swapBackupCodes(
+			userId: string,
+			readAt: Date,
+			set: { backupCodes: readonly { hash: string; used: boolean }[]; updatedAt: Date },
+		): Promise<boolean>;
+	};
 	readonly passkeyChallenges: {
 		/** Delete the challenge. True for the one caller that removed it. */
 		consume(id: string): Promise<boolean>;

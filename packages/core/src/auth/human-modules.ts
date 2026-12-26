@@ -75,7 +75,7 @@ export function createHumanAuthModules(
 	const emailOtpModule: EmailOtpModule | null =
 		config.emailOtp && sessionManager
 			? createEmailOtpModule(
-					config.emailOtp,
+					{ attemptStorage: rateLimitStorage, ...config.emailOtp },
 					db,
 					sessionManager,
 					signInGate,

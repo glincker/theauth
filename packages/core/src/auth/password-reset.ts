@@ -54,6 +54,9 @@ export interface PasswordResetConfig {
 	/** PBKDF2-SHA256 iteration target for the new hash (default: `THEAUTH_PBKDF2_ITERATIONS` or 600000). */
 	pbkdf2Iterations?: number;
 
+	/** Receives the pending send, so a serverless host keeps running until it finishes (Workers `ctx.waitUntil`). */
+	waitUntil?: (promise: Promise<unknown>) => void;
+
 	/** Reset page URL. The token is appended as `?token=<token>`. */
 	resetUrl: string;
 
@@ -199,13 +202,15 @@ export function createPasswordResetModule(
 
 		const resetUrl = `${config.resetUrl}?token=${tokenResult.data.token}`;
 
-		// Not awaited, so response timing does not reveal whether the email exists.
-		try {
-			await config.sendResetEmail(normalizedEmail, tokenResult.data.token, resetUrl);
-		} catch (err) {
-			// Email failures are swallowed: the token exists and the user can request another reset.
-			void err;
-		}
+		// With waitUntil the send is not awaited, so timing does not reveal whether the email exists.
+		// Without it we await, because a serverless host can drop work left after the response.
+		// Failures are swallowed: the token exists and the user can request another reset.
+		const sending = (async () =>
+			config.sendResetEmail(normalizedEmail, tokenResult.data.token, resetUrl))().catch(
+			() => undefined,
+		);
+		if (config.waitUntil) config.waitUntil(sending);
+		else await sending;
 
 		return { success: true, data: { sent: true } };
 	}

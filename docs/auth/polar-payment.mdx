@@ -180,3 +180,7 @@ theAuth stores Polar subscription data in `polar_*` columns of the users table (
     Store subscription metadata on user records.
   </Card>
 </CardGroup>
+
+## Allowed products
+
+`POST /auth/polar/checkout` returns 403 until you set `allowedProductIds` to the products users may buy.

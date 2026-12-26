@@ -62,7 +62,7 @@ describe.each([
 	async function enabled() {
 		const fx = await build();
 		const record = await fx.totp.setup("user");
-		await fx.totp.enable("user", await totpCode(record.secret));
+		await fx.totp.enable("user", await totpCode(record.secret, 30));
 		return { ...fx, record };
 	}
 
@@ -131,7 +131,7 @@ describe("TOTP guess budget", () => {
 	it("covers the headless enable route, which also accepts a current code", async () => {
 		const { totp, post } = await headless();
 		const record = await totp.setup("user");
-		await totp.enable("user", await totpCode(record.secret));
+		await totp.enable("user", await totpCode(record.secret, 30));
 		for (let i = 0; i < 5; i++) await post("/auth/2fa/enable", { code: WRONG });
 		expect((await post("/auth/2fa/enable", { code: WRONG }))?.status).toBe(429);
 	});
@@ -152,7 +152,7 @@ describe("TOTP guess budget", () => {
 		const fx = await sessionFixture(["user"]);
 		const totp = createTotpModule({}, fx.db);
 		const record = await totp.setup("user");
-		await totp.enable("user", await totpCode(record.secret));
+		await totp.enable("user", await totpCode(record.secret, 30));
 		const gate = createSignInGate({
 			db: fx.db,
 			config: { require2faFor: ["password"] },
@@ -182,7 +182,7 @@ describe("TOTP guess budget", () => {
 		const signedUp = await theauth.username?.signUp(credentials);
 		const userId = signedUp?.user.id ?? "";
 		const record = await theauth.totp?.setup(userId);
-		await theauth.totp?.enable(userId, await totpCode(record?.secret ?? ""));
+		await theauth.totp?.enable(userId, await totpCode(record?.secret ?? "", 30));
 		const token = signedUp?.session.token;
 		const request = (path: string, body: unknown, bearer?: string) =>
 			new Request(`http://localhost${path}`, {

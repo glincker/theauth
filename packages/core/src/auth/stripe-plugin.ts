@@ -38,12 +38,18 @@ export function stripe(config: StripeConfig): TheAuthPlugin {
 						return json({ error: "Missing required field: priceId" }, 400);
 					}
 
+					if (config.allowAnyPrice !== true && !config.allowedPriceIds?.includes(priceId)) {
+						return json({ error: "Price is not available for checkout" }, 403);
+					}
+
 					const successUrl =
 						typeof bodyResult.data.successUrl === "string" ? bodyResult.data.successUrl : undefined;
 					const cancelUrl =
 						typeof bodyResult.data.cancelUrl === "string" ? bodyResult.data.cancelUrl : undefined;
 					const trialDays =
-						typeof bodyResult.data.trialDays === "number" ? bodyResult.data.trialDays : undefined;
+						config.allowClientTrialDays === true && typeof bodyResult.data.trialDays === "number"
+							? bodyResult.data.trialDays
+							: undefined;
 					const metadata =
 						bodyResult.data.metadata != null &&
 						typeof bodyResult.data.metadata === "object" &&

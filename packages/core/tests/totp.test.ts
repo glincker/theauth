@@ -228,7 +228,7 @@ describe("createTotpModule: verify", () => {
 		totp = createTotpModule({}, db);
 		const setup = await totp.setup(TEST_USER_ID);
 		secret = setup.secret;
-		const code = generateTestTotp(secret);
+		const code = generateTestTotp(secret, 30);
 		await totp.enable(TEST_USER_ID, code);
 	});
 
@@ -281,7 +281,7 @@ describe("createTotpModule: backup codes", () => {
 		const setup = await totp.setup(TEST_USER_ID);
 		backupCodes = setup.backupCodes;
 		secret = setup.secret;
-		const code = generateTestTotp(secret);
+		const code = generateTestTotp(secret, 30);
 		await totp.enable(TEST_USER_ID, code);
 	});
 
@@ -333,7 +333,7 @@ describe("createTotpModule: disable", () => {
 		totp = createTotpModule({}, db);
 		const setup = await totp.setup(TEST_USER_ID);
 		secret = setup.secret;
-		const code = generateTestTotp(secret);
+		const code = generateTestTotp(secret, 30);
 		await totp.enable(TEST_USER_ID, code);
 	});
 
@@ -382,7 +382,7 @@ describe("createTotpModule: isEnabled", () => {
 
 	it("returns true for a user who has enabled 2FA", async () => {
 		const { secret } = await totp.setup(TEST_USER_ID);
-		const code = generateTestTotp(secret);
+		const code = generateTestTotp(secret, 30);
 		await totp.enable(TEST_USER_ID, code);
 		expect(await totp.isEnabled(TEST_USER_ID)).toBe(true);
 	});
@@ -457,7 +457,7 @@ describe("createTotpModule: handleRequest", () => {
 
 	it("POST /auth/2fa/verify verifies a code via HTTP", async () => {
 		const { secret } = await totp.setup(TEST_USER_ID);
-		const enableCode = generateTestTotp(secret);
+		const enableCode = generateTestTotp(secret, 30);
 		await totp.enable(TEST_USER_ID, enableCode);
 
 		const verifyCode = generateTestTotp(secret);

@@ -45,7 +45,7 @@ function fakeFactor(enabledFor: string[]): TwoFactorFactor {
 	};
 }
 
-function totpCode(secret: string): string {
+function totpCode(secret: string, offsetSeconds = 0): string {
 	let bits = 0;
 	let value = 0;
 	const out: number[] = [];
@@ -57,7 +57,7 @@ function totpCode(secret: string): string {
 			bits -= 8;
 		}
 	}
-	const counter = Math.floor(Date.now() / 1000 / 30);
+	const counter = Math.floor((Date.now() / 1000 + offsetSeconds) / 30);
 	const buf = Buffer.alloc(8);
 	buf.writeUInt32BE(Math.floor(counter / 2 ** 32), 0);
 	buf.writeUInt32BE(counter >>> 0, 4);
@@ -390,7 +390,7 @@ describe("username sign-in through the gate", () => {
 		const mod = make(g);
 		const { user } = await mod.signUp({ username: "erin", password: "Password1!" });
 		const setup = await totp.setup(user.id);
-		expect((await totp.enable(user.id, totpCode(setup.secret))).enabled).toBe(true);
+		expect((await totp.enable(user.id, totpCode(setup.secret, 30))).enabled).toBe(true);
 
 		const err = await mod.signIn({ username: "erin", password: "Password1!" }).catch((e) => e);
 		expect(err).toBeInstanceOf(SignInGateError);
@@ -531,7 +531,7 @@ describe("gate routes via createTheAuth", () => {
 		const totp = theauth.totp;
 		if (!totp) throw new Error("totp module missing");
 		const setup = await totp.setup(user.id);
-		await totp.enable(user.id, totpCode(setup.secret));
+		await totp.enable(user.id, totpCode(setup.secret, 30));
 		await theauth.db.update(users).set({ forcePasswordReset: 1 }).where(eq(users.id, user.id));
 
 		const post = (path: string, body: unknown) =>

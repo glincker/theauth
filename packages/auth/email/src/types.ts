@@ -78,6 +78,8 @@ export interface EmailAuthConfig {
 	/** Send verification email. You provide the transport. */
 	sendVerificationEmail: (email: string, token: string, url: string) => Promise<void>;
 	sendResetEmail: (email: string, token: string, url: string) => Promise<void>;
+	/** Receives the pending reset email, so a serverless host keeps running until it is sent. */
+	waitUntil?: (promise: Promise<unknown>) => void;
 	/** Base URL for verification/reset links (e.g., "https://app.example.com") */
 	appUrl: string;
 	password?: {
@@ -93,6 +95,8 @@ export interface EmailAuthConfig {
 	resetExpiry?: number;
 	/** Whether email verification is required before login (default: true) */
 	requireVerification?: boolean;
+	/** Issue a session at sign-up even while verification is required (default: false). */
+	sessionBeforeVerification?: boolean;
 }
 
 export interface PasswordConfig {
@@ -124,7 +128,10 @@ export interface SignInInput {
 }
 
 export interface EmailAuthModule {
-	signUp: (input: SignUpInput) => Promise<{ user: EmailUser; token: string }>;
+	/** `token` is empty and `verificationRequired` is true until the address is verified. */
+	signUp: (
+		input: SignUpInput,
+	) => Promise<{ user: EmailUser; token: string; verificationRequired?: boolean }>;
 	signIn: (
 		input: SignInInput,
 		context?: { request?: Request },

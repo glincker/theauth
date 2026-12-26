@@ -24,7 +24,7 @@ import { anonymizedUserId } from "./gdpr-anon.js";
 import type { ErasureMarker } from "./gdpr-progress.js";
 import { readErasureMarker, saveErasureMarker } from "./gdpr-progress.js";
 import { orgRemoveOps } from "./organization-core.js";
-import { publishUserRevocation, revokeOwnedAgents } from "./user-revocation.js";
+import { eraseOidcGrants, publishUserRevocation, revokeOwnedAgents } from "./user-revocation.js";
 
 export interface DeleteContext {
 	db: Database;
@@ -131,6 +131,7 @@ export async function runDeleteUser(
 				{ op: "delete", model: "sessions", where: eqWhere("userId", userId) },
 				{ op: "delete", model: "apiKeys", where: eqWhere("userId", userId) },
 			]);
+			await eraseOidcGrants(db, userId);
 			await endRememberedDevices(db, userId, "user_deleted", { erase: true });
 		},
 		// 2: delete mode removes the agents later, so revoked links move to tombstone agents first

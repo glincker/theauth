@@ -30,6 +30,7 @@ const theauth = await createTheAuth({
     stripe({
       secretKey: process.env.STRIPE_SECRET_KEY!,
       webhookSecret: process.env.STRIPE_WEBHOOK_SECRET!,
+      allowedPriceIds: ['price_xxx'], // prices the checkout endpoint will sell
       onSubscriptionChange: async (userId, sub) => {
         console.log(`User ${userId} subscription: ${sub.status}`);
       },
@@ -38,6 +39,8 @@ const theauth = await createTheAuth({
 });
 ```
 The `secretKey` and `webhookSecret` options are both required. Other options: `autoCreateCustomer` (default `true`), `apiVersion` (default `2024-12-18.acacia`), and the `onSubscriptionChange(userId, subscription)` callback. The checkout, portal and subscription endpoints act on the authenticated user, resolved from `auth.adapter` or an `auth.session` token.
+
+The checkout endpoint refuses any price that is not in `allowedPriceIds`. `allowAnyPrice: true` accepts every price. A `trialDays` value from the request is ignored unless `allowClientTrialDays: true`.
 </Step>
 </Steps>
 

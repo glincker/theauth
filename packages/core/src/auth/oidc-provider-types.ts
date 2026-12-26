@@ -14,6 +14,10 @@ export interface OidcProviderConfig {
 	accessTokenTtl?: number;
 	/** Refresh token lifetime in seconds. Default: 2592000 (30 days). */
 	refreshTokenTtl?: number;
+	/** Limit requested scopes to the ones the client registered (default: true). */
+	enforceClientScopes?: boolean;
+	/** Accept access tokens without the `at+jwt` header type, e.g. ones issued by an older release (default: false). */
+	acceptUntypedAccessTokens?: boolean;
 	/** Authorization code lifetime in seconds. Default: 600 (10 minutes). */
 	authCodeTtl?: number;
 	/** ID token lifetime in seconds. Default: 3600 (1 hour). */

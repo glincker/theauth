@@ -144,6 +144,7 @@ export {
 	verifyShrink,
 } from "./policy-shrink/index.js";
 export * from "./redirect/index.js";
+export { refuseBannedUser } from "./session/banned.js";
 export * from "./session/index.js";
 export type { SharedSignalsConfig, SharedSignalsPlugin } from "./signals/index.js";
 export { sharedSignals } from "./signals/index.js";

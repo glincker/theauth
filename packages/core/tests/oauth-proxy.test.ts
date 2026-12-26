@@ -51,7 +51,7 @@ function makeModule(
 	providerOverrides: Partial<OAuthProvider> = {},
 ) {
 	return createOAuthProxyModule(
-		{ allowedRedirectUris },
+		{ tokenDelivery: "redirect", allowedRedirectUris },
 		{ google: makeProvider(providerOverrides) },
 		BASE_URL,
 	);
@@ -169,7 +169,7 @@ describe("handleCallback", () => {
 			},
 		});
 		const mod = createOAuthProxyModule(
-			{ allowedRedirectUris: [ALLOWED_URI] },
+			{ tokenDelivery: "redirect", allowedRedirectUris: [ALLOWED_URI] },
 			{ google: provider },
 			BASE_URL,
 		);
@@ -193,7 +193,7 @@ describe("state TTL", () => {
 
 	it("rejects a proxyState after TTL has elapsed", async () => {
 		const mod = createOAuthProxyModule(
-			{ allowedRedirectUris: [ALLOWED_URI], stateTtlSeconds: 60 },
+			{ tokenDelivery: "redirect", allowedRedirectUris: [ALLOWED_URI], stateTtlSeconds: 60 },
 			{ google: makeProvider() },
 			BASE_URL,
 		);
@@ -210,7 +210,7 @@ describe("state TTL", () => {
 
 	it("accepts a proxyState before TTL has elapsed", async () => {
 		const mod = createOAuthProxyModule(
-			{ allowedRedirectUris: [ALLOWED_URI], stateTtlSeconds: 60 },
+			{ tokenDelivery: "redirect", allowedRedirectUris: [ALLOWED_URI], stateTtlSeconds: 60 },
 			{ google: makeProvider() },
 			BASE_URL,
 		);
@@ -241,7 +241,7 @@ describe("PKCE passthrough", () => {
 		});
 
 		const mod = createOAuthProxyModule(
-			{ allowedRedirectUris: [ALLOWED_URI] },
+			{ tokenDelivery: "redirect", allowedRedirectUris: [ALLOWED_URI] },
 			{ google: provider },
 			BASE_URL,
 		);
@@ -264,7 +264,7 @@ describe("PKCE passthrough", () => {
 		});
 
 		const mod = createOAuthProxyModule(
-			{ allowedRedirectUris: [ALLOWED_URI] },
+			{ tokenDelivery: "redirect", allowedRedirectUris: [ALLOWED_URI] },
 			{ google: provider },
 			BASE_URL,
 		);
