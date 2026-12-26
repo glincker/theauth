@@ -1,7 +1,7 @@
 # Translations
 
 The English [README](../../README.md) is the source. Each `README.<code>.md` here is a short version of it:
-title, one paragraph, install, the quickstart, a five line feature list and links.
+title, one paragraph, install, the short quickstart, a five line feature list, the logo tables and links.
 
 ## Add a language
 

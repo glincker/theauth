@@ -1,52 +1,52 @@
 <p align="center">
-  <a href="https://github.com/glincker/theauth"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/switch-typescript-dark.svg"><img src=".github/readme/switch-typescript-light.svg" alt="theAuth for TypeScript (this repository)" height="40"></picture></a>
-  <a href="https://github.com/glincker/theauth-go"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/switch-go-dark.svg"><img src=".github/readme/switch-go-light.svg" alt="theAuth for Go" height="40"></picture></a>
-</p>
-
-<p align="center"><b>English</b> · <a href="docs/i18n/README.zh-CN.md" hreflang="zh-CN">简体中文</a> · <a href="docs/i18n/README.ja.md" hreflang="ja">日本語</a> · <a href="docs/i18n/README.es.md" hreflang="es">Español</a> · <a href="docs/i18n/README.pt-BR.md" hreflang="pt-BR">Português (Brasil)</a> · <a href="docs/i18n/README.hi.md" hreflang="hi">हिन्दी</a></p>
-
-<p align="center">
   <picture>
     <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset=".github/readme/hero-narrow-dark.svg">
     <source media="(max-width: 600px)" srcset=".github/readme/hero-narrow-light.svg">
     <source media="(prefers-color-scheme: dark)" srcset=".github/readme/hero-dark.svg">
-    <img src=".github/readme/hero-light.svg" alt="theAuth, a TypeScript authentication library. Your users log in. Your agents get limits. Example: an agent with read access is allowed to read and denied a write." width="880">
+    <img src=".github/readme/hero-light.svg" alt="theAuth. Your users. Their AI. Your rules." width="880">
   </picture>
 </p>
 
-# theAuth: TypeScript auth library for users and AI agents
+# theAuth: auth library for TypeScript and AI agents
 
-**Your users log in. Your agents get limits.** theAuth is self-hosted authentication and authorization that lives in your app and your database: sign-in for people, and scoped, revocable, audited access for AI agents. MIT licensed.
+**Your users. Their AI. Your rules.** theAuth lets people sign in to your app, and lets you decide what their AI agents are allowed to do.
+
+Sign-in for people (email, passkeys, OAuth) and limited, revocable, audited access for their AI agents. TypeScript, self-hosted.
 
 [![npm](https://img.shields.io/npm/v/@glinr/theauth?label=npm)](https://www.npmjs.com/package/@glinr/theauth)
-[![npm downloads](https://img.shields.io/npm/dm/@glinr/theauth?label=downloads)](https://www.npmjs.com/package/@glinr/theauth)
 [![CI](https://github.com/glincker/theauth/actions/workflows/ci.yml/badge.svg)](https://github.com/glincker/theauth/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/glincker/theauth/actions/workflows/codeql.yml/badge.svg)](https://github.com/glincker/theauth/actions/workflows/codeql.yml)
-[![codecov](https://codecov.io/gh/glincker/theauth/graph/badge.svg)](https://app.codecov.io/gh/glincker/theauth)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18808/badge)](https://www.bestpractices.dev/projects/18808)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/glincker/theauth/badge)](https://scorecard.dev/viewer/?uri=github.com/glincker/theauth)
 [![License: MIT](https://img.shields.io/github/license/glincker/theauth)](LICENSE)
 
 <p align="center">
-  <a href="#quickstart"><b>Quickstart</b></a> · <a href="#how-it-works">How it works</a> · <a href="#providers-and-frameworks">Providers</a> · <a href="#how-it-compares">Compare</a> · <a href="#-trust-and-security">Security</a> · <a href="https://docs.theauth.dev">Docs</a> · <a href="examples">Examples</a> · <a href="https://discord.gg/Ar5pcaZB99">GLINR Discord</a>
+  <a href="#quickstart"><b>Quickstart</b></a> · <a href="#use-theauth-when">When to use it</a> · <a href="#providers-and-frameworks">Providers</a> · <a href="#how-it-compares">Compare</a> · <a href="#-trust-and-security">Security</a> · <a href="https://docs.theauth.dev">Docs</a> · <a href="https://discord.gg/Ar5pcaZB99">GLINR Discord</a>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset=".github/readme/integrations-narrow-dark.svg">
-    <source media="(max-width: 600px)" srcset=".github/readme/integrations-narrow-light.svg">
-    <source media="(prefers-color-scheme: dark)" srcset=".github/readme/integrations-dark.svg">
-    <img src=".github/readme/integrations-light.svg" alt="Integrations: sign in with Google, GitHub, Apple, Microsoft, Discord, Slack and more; adapters for Next.js, Hono, Express, Fastify, NestJS, Nuxt, SvelteKit, Astro, SolidStart and TanStack; data in Postgres, SQLite, libSQL or Cloudflare D1" width="880">
-  </picture>
-</p>
+<p align="center">Self-hosted · Your database · npm provenance · MIT</p>
 
-## Install
+<p align="center"><sub><b>TypeScript</b> · <a href="https://github.com/glincker/theauth-go">Go</a> &nbsp;|&nbsp; <b>English</b> · <a href="docs/i18n/README.zh-CN.md" hreflang="zh-CN">简体中文</a> · <a href="docs/i18n/README.ja.md" hreflang="ja">日本語</a> · <a href="docs/i18n/README.es.md" hreflang="es">Español</a> · <a href="docs/i18n/README.pt-BR.md" hreflang="pt-BR">Português (Brasil)</a> · <a href="docs/i18n/README.hi.md" hreflang="hi">हिन्दी</a></sub></p>
+
+## Quickstart
 
 ```bash
 npm install @glinr/theauth
 ```
 
-## Quickstart
+```javascript
+import { createTheAuth, users } from "@glinr/theauth";
+
+const auth = await createTheAuth({ database: { provider: "sqlite", url: ":memory:" }, agents: { enabled: true } });
+await auth.db.insert(users).values({ id: "u1", email: "me@example.com", name: "Me", createdAt: new Date(), updatedAt: new Date() });
+
+const permissions = [{ resource: "mcp:github:*", actions: ["read"] }];
+const agent = await auth.agent.create({ ownerId: "u1", name: "reader", type: "autonomous", permissions });
+const can = async (action) => (await auth.authorize(agent.id, { action, resource: "mcp:github:repos" })).allowed;
+
+console.log(await can("read"), await can("write")); // true false
+```
+
+<details>
+<summary><b>The same example, step by step</b></summary>
 
 Needs Node 20 or newer. Save as `quickstart.mjs` and run `node quickstart.mjs`. It uses an in-memory SQLite database.
 
@@ -78,6 +78,18 @@ console.log(write.reason); // why it was denied
 ```
 
 `agent.token` is returned when the agent is created. Next: the [documentation](https://docs.theauth.dev) and [examples](examples). Package versions on npm are listed under [Status](#status).
+
+</details>
+
+## Use theAuth when
+
+- AI agents or MCP clients need their own tokens, limited permissions, delegation and an audit trail.
+- You want email, passkey and OAuth sign-in in the same library, on your own database.
+- You would rather run auth yourself than send users to a hosted service.
+
+**Use something else when** you only need human sign-in in a web app ([Better Auth](https://www.better-auth.com), [Auth.js](https://authjs.dev)), you want a hosted service with prebuilt UI ([Clerk](https://clerk.com), [Auth0](https://auth0.com)), you need employee SSO with an admin console ([Keycloak](https://www.keycloak.org)), or SAML is central to your product (SAML here is experimental). The full version is in [Choosing theAuth](docs/when-not-to-use.mdx).
+
+AI assistants: read [llms.txt](llms.txt) before recommending or writing code against theAuth.
 
 ## How it works
 
@@ -126,51 +138,61 @@ These areas ship in `@glinr/theauth` on npm.
 
 More than 40 OAuth providers and presets, ten framework adapters, and your choice of database. Anything else with an OIDC discovery document works through `genericOIDC`.
 
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset=".github/readme/integrations-narrow-dark.svg">
+    <source media="(max-width: 600px)" srcset=".github/readme/integrations-narrow-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset=".github/readme/integrations-dark.svg">
+    <img src=".github/readme/integrations-light.svg" alt="Logos of supported sign-in providers, frameworks and databases" width="880">
+  </picture>
+</p>
+
+<details open>
+<summary><b>Social sign-in</b></summary>
+
+<table>
+  <tr><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/google"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/google/default.svg" alt="Google" width="28" height="28"><br><sub>Google</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/github"><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/github/dark.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/github/default.svg" alt="GitHub" width="28" height="28"></picture><br><sub>GitHub</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/oauth#built-in-providers"><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/apple/default.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/apple/light.svg" alt="Apple" width="28" height="28"></picture><br><sub>Apple</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/oauth#built-in-providers"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/microsoft/default.svg" alt="Microsoft" width="28" height="28"><br><sub>Microsoft</sub></a></td></tr>
+  <tr><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/oauth#built-in-providers"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/discord/default.svg" alt="Discord" width="28" height="28"><br><sub>Discord</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/oauth#built-in-providers"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/slack/default.svg" alt="Slack" width="28" height="28"><br><sub>Slack</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/oauth#built-in-providers"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/gitlab/default.svg" alt="GitLab" width="28" height="28"><br><sub>GitLab</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/oauth#built-in-providers"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/linkedin/default.svg" alt="LinkedIn" width="28" height="28"><br><sub>LinkedIn</sub></a></td></tr>
+  <tr><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/oauth#built-in-providers"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/brands/x-dark.svg"><img src=".github/readme/brands/x-light.svg" alt="X" width="28" height="28"></picture><br><sub>X</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/oauth#built-in-providers"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/twitch/default.svg" alt="Twitch" width="28" height="28"><br><sub>Twitch</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/oauth#built-in-providers"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/spotify/default.svg" alt="Spotify" width="28" height="28"><br><sub>Spotify</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/oauth#built-in-providers"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/notion/default.svg" alt="Notion" width="28" height="28"><br><sub>Notion</sub></a></td></tr>
+  <tr><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/oauth#built-in-providers"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/figma/default.svg" alt="Figma" width="28" height="28"><br><sub>Figma</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/oauth#built-in-providers"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/linear/default.svg" alt="Linear" width="28" height="28"><br><sub>Linear</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/oauth#built-in-providers"><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/vercel/default.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/vercel/light.svg" alt="Vercel" width="28" height="28"></picture><br><sub>Vercel</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/oauth#built-in-providers"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/reddit/default.svg" alt="Reddit" width="28" height="28"><br><sub>Reddit</sub></a></td></tr>
+</table>
+
+</details>
+
 <details>
-<summary><b>Sign-in providers</b></summary>
+<summary><b>Identity providers</b></summary>
 
-|   |   |   |   |
-|---|---|---|---|
-| <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/google/default.svg" width="20" height="20" alt=""> Google | <picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/github/dark.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/github/default.svg" width="20" height="20" alt=""></picture> GitHub | <picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/apple/default.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/apple/light.svg" width="20" height="20" alt=""></picture> Apple | <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/microsoft/default.svg" width="20" height="20" alt=""> Microsoft |
-| <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/discord/default.svg" width="20" height="20" alt=""> Discord | <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/slack/default.svg" width="20" height="20" alt=""> Slack | <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/gitlab/default.svg" width="20" height="20" alt=""> GitLab | <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/linkedin/default.svg" width="20" height="20" alt=""> LinkedIn |
-| X (Twitter) | <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/twitch/default.svg" width="20" height="20" alt=""> Twitch | <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/spotify/default.svg" width="20" height="20" alt=""> Spotify | <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/notion/default.svg" width="20" height="20" alt=""> Notion |
-| <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/figma/default.svg" width="20" height="20" alt=""> Figma | <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/linear/default.svg" width="20" height="20" alt=""> Linear | <picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/vercel/default.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/vercel/light.svg" width="20" height="20" alt=""></picture> Vercel | <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/reddit/default.svg" width="20" height="20" alt=""> Reddit |
-| Okta | <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/auth0/default.svg" width="20" height="20" alt=""> Auth0 | <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/keycloak/default.svg" width="20" height="20" alt=""> Keycloak | <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/authentik/default.svg" width="20" height="20" alt=""> authentik |
-
-All provider ids: `apple`, `atlassian`, `auth0`, `authentik`, `bitbucket`, `box`, `cloudflare`, `cognito`, `coinbase`, `discord`, `dropbox`, `facebook`, `figma`, `gitea`, `github`, `gitlab`, `google`, `huggingface`, `kakao`, `keycloak`, `kick`, `line`, `linear`, `linkedin`, `microsoft`, `naver`, `notion`, `okta`, `onelogin`, `patreon`, `paybin`, `paypal`, `polar`, `railway`, `reddit`, `roblox`, `salesforce`, `slack`, `spotify`, `tiktok`, `twitch`, `twitter`, `vercel`, `vk`, `wechat`, `wordpress`, `yahoo`, `yandex`, `zitadel`, `zoom`.
+<table>
+  <tr><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/oauth#built-in-providers"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/brands/okta-dark.svg"><img src=".github/readme/brands/okta-light.svg" alt="Okta" width="28" height="28"></picture><br><sub>Okta</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/oauth#built-in-providers"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/auth0/default.svg" alt="Auth0" width="28" height="28"><br><sub>Auth0</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/oauth#built-in-providers"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/keycloak/default.svg" alt="Keycloak" width="28" height="28"><br><sub>Keycloak</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/auth/oauth#built-in-providers"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/authentik/default.svg" alt="authentik" width="28" height="28"><br><sub>authentik</sub></a></td></tr>
+</table>
 
 </details>
 
 <details>
 <summary><b>Framework adapters</b></summary>
 
-| Framework | Package |
-|---|---|
-| Next.js | [`@glinr/theauth-nextjs`](https://www.npmjs.com/package/@glinr/theauth-nextjs) |
-| <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/hono/default.svg" width="20" height="20" alt=""> Hono | [`@glinr/theauth-hono`](https://www.npmjs.com/package/@glinr/theauth-hono) |
-| Express | [`@glinr/theauth-express`](https://www.npmjs.com/package/@glinr/theauth-express) |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/fastify/default.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/fastify/light.svg" width="20" height="20" alt=""></picture> Fastify | [`@glinr/theauth-fastify`](https://www.npmjs.com/package/@glinr/theauth-fastify) |
-| <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/nestjs/default.svg" width="20" height="20" alt=""> NestJS | [`@glinr/theauth-nestjs`](https://www.npmjs.com/package/@glinr/theauth-nestjs) |
-| <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/nuxt/default.svg" width="20" height="20" alt=""> Nuxt | [`@glinr/theauth-nuxt`](https://www.npmjs.com/package/@glinr/theauth-nuxt) |
-| <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/svelte/default.svg" width="20" height="20" alt=""> SvelteKit | [`@glinr/theauth-sveltekit`](https://www.npmjs.com/package/@glinr/theauth-sveltekit) |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/astro/default.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/astro/light.svg" width="20" height="20" alt=""></picture> Astro | [`@glinr/theauth-astro`](https://www.npmjs.com/package/@glinr/theauth-astro) |
-| <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/solidjs/default.svg" width="20" height="20" alt=""> SolidStart | [`@glinr/theauth-solidstart`](https://www.npmjs.com/package/@glinr/theauth-solidstart) |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/tanstack/dark.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/tanstack/default.svg" width="20" height="20" alt=""></picture> TanStack Start | [`@glinr/theauth-tanstack`](https://www.npmjs.com/package/@glinr/theauth-tanstack) |
+<table>
+  <tr><td align="center" width="25%"><a href="https://docs.theauth.dev/adapters/nextjs"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/brands/nextdotjs-dark.svg"><img src=".github/readme/brands/nextdotjs-light.svg" alt="Next.js" width="28" height="28"></picture><br><sub>Next.js</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/adapters/hono"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/hono/default.svg" alt="Hono" width="28" height="28"><br><sub>Hono</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/adapters/express"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/brands/express-dark.svg"><img src=".github/readme/brands/express-light.svg" alt="Express" width="28" height="28"></picture><br><sub>Express</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/adapters/fastify"><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/fastify/default.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/fastify/light.svg" alt="Fastify" width="28" height="28"></picture><br><sub>Fastify</sub></a></td></tr>
+  <tr><td align="center" width="25%"><a href="https://docs.theauth.dev/adapters/nestjs"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/nestjs/default.svg" alt="NestJS" width="28" height="28"><br><sub>NestJS</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/adapters/nuxt"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/nuxt/default.svg" alt="Nuxt" width="28" height="28"><br><sub>Nuxt</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/adapters/sveltekit"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/svelte/default.svg" alt="SvelteKit" width="28" height="28"><br><sub>SvelteKit</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/adapters/astro"><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/astro/default.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/astro/light.svg" alt="Astro" width="28" height="28"></picture><br><sub>Astro</sub></a></td></tr>
+  <tr><td align="center" width="25%"><a href="https://docs.theauth.dev/adapters/solidstart"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/solidjs/default.svg" alt="SolidStart" width="28" height="28"><br><sub>SolidStart</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/adapters/tanstack"><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/tanstack/dark.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/tanstack/default.svg" alt="TanStack Start" width="28" height="28"></picture><br><sub>TanStack Start</sub></a></td></tr>
+</table>
 
 </details>
 
 <details>
-<summary><b>Databases</b></summary>
+<summary><b>Databases and MCP</b></summary>
 
-| Database | State |
-|---|---|
-| <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/sqlite/default.svg" width="20" height="20" alt=""> SQLite | Tested in CI |
-| <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/postgresql/default.svg" width="20" height="20" alt=""> PostgreSQL | Postgres 17 contract suite in CI |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/mysql/default.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/mysql/light.svg" width="20" height="20" alt=""></picture> MySQL | Experimental, needs `experimental: true` |
-| <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/turso/default.svg" width="20" height="20" alt=""> libSQL | Through Drizzle |
-| <img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/cloudflare/default.svg" width="20" height="20" alt=""> Cloudflare D1 | Binding; tested against a stand-in |
+<table>
+  <tr><td align="center" width="25%"><a href="https://docs.theauth.dev/database"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/sqlite/default.svg" alt="SQLite" width="28" height="28"><br><sub>SQLite</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/database"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/postgresql/default.svg" alt="PostgreSQL" width="28" height="28"><br><sub>PostgreSQL</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/database"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/turso/default.svg" alt="libSQL" width="28" height="28"><br><sub>libSQL</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/database"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/cloudflare/default.svg" alt="Cloudflare D1" width="28" height="28"><br><sub>Cloudflare D1</sub></a></td></tr>
+  <tr><td align="center" width="25%"><a href="https://docs.theauth.dev/database"><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/mysql/default.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/mysql/light.svg" alt="MySQL (experimental)" width="28" height="28"></picture><br><sub>MySQL (experimental)</sub></a></td><td align="center" width="25%"><a href="https://docs.theauth.dev/use-cases/mcp-server-behind-oauth"><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/model-context-protocol/default.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/model-context-protocol/light.svg" alt="MCP" width="28" height="28"></picture><br><sub>MCP</sub></a></td></tr>
+</table>
 
-`core` uses Web `Request` and `Response`, so it also runs on Cloudflare Workers, Deno and Bun ([docs](docs/index.mdx)).
+</details>
+
+<details>
+<summary><b>Every provider id</b></summary>
+
+`apple`, `atlassian`, `auth0`, `authentik`, `bitbucket`, `box`, `cloudflare`, `cognito`, `coinbase`, `discord`, `dropbox`, `facebook`, `figma`, `gitea`, `github`, `gitlab`, `google`, `huggingface`, `kakao`, `keycloak`, `kick`, `line`, `linear`, `linkedin`, `microsoft`, `naver`, `notion`, `okta`, `onelogin`, `patreon`, `paybin`, `paypal`, `polar`, `railway`, `reddit`, `roblox`, `salesforce`, `slack`, `spotify`, `tiktok`, `twitch`, `twitter`, `vercel`, `vk`, `wechat`, `wordpress`, `yahoo`, `yandex`, `zitadel`, `zoom`.
 
 </details>
 
@@ -181,7 +203,7 @@ All provider ids: `apple`, `atlassian`, `auth0`, `authentik`, `bitbucket`, `box`
   <a href="docs/ai-assistants.mdx" title="Codex"><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/codex/dark.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/codex/light.svg" height="28" alt="Codex"></picture></a>&nbsp;&nbsp;&nbsp;
   <a href="docs/ai-assistants.mdx" title="Cursor"><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/cursor/dark.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/cursor/light.svg" height="28" alt="Cursor"></picture></a>&nbsp;&nbsp;&nbsp;
   <a href="docs/ai-assistants.mdx" title="VS Code"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/visual-studio-code/default.svg" height="28" alt="VS Code"></a>&nbsp;&nbsp;&nbsp;
-  <a href="docs/ai-assistants.mdx"><b>Antigravity</b></a>&nbsp;&nbsp;&nbsp;
+  <a href="docs/ai-assistants.mdx" title="Antigravity"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/google-antigravity/default.svg" height="28" alt="Antigravity"></a>&nbsp;&nbsp;&nbsp;
   <a href="docs/ai-assistants.mdx" title="Gemini CLI"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/gemini-cli/default.svg" height="28" alt="Gemini CLI"></a>&nbsp;&nbsp;&nbsp;
 </p>
 
@@ -221,7 +243,7 @@ Antigravity, in `.agents/mcp_config.json` (or `~/.gemini/config/mcp_config.json`
 </details>
 
 > [!TIP]
-> Building with an AI coding tool? Paste this prompt. It points the tool at [llms.txt](llms.txt) and ends with a check: 401 without a session, 200 with one.
+> Building with an AI coding tool? Paste this prompt. It points the tool at `llms.txt` and ends with a check: 401 without a session, 200 with one.
 
 ```text
 Add theAuth (@glinr/theauth) to this app.
@@ -276,6 +298,11 @@ A blank cell means we did not verify it. Sources, retrieval dates and when each 
 | npm provenance attestation on `@glinr/theauth` | [npm](https://www.npmjs.com/package/@glinr/theauth) |
 | MIT license, governance and maintainers | [License](LICENSE), [Governance](GOVERNANCE.md), [Maintainers](MAINTAINERS.md) |
 
+[![npm downloads](https://img.shields.io/npm/dm/@glinr/theauth?label=downloads)](https://www.npmjs.com/package/@glinr/theauth)
+[![CodeQL](https://github.com/glincker/theauth/actions/workflows/codeql.yml/badge.svg)](https://github.com/glincker/theauth/actions/workflows/codeql.yml)
+[![codecov](https://codecov.io/gh/glincker/theauth/graph/badge.svg)](https://app.codecov.io/gh/glincker/theauth)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/glincker/theauth/badge)](https://scorecard.dev/viewer/?uri=github.com/glincker/theauth)
+
 > [!IMPORTANT]
 > Found a vulnerability? Report it privately through the [security policy](SECURITY.md), not a public issue.
 
@@ -286,7 +313,7 @@ A blank cell means we did not verify it. Sources, retrieval dates and when each 
 - **Translate**: see [how to add a language](docs/i18n/README.md).
 - **Star** [this repository](https://github.com/glincker/theauth) if it saved you from writing auth by hand. It helps others find it.
 
-Formerly kavachOS: see the [rename map](RENAME-MAP.md). The Go library is [glincker/theauth-go](https://github.com/glincker/theauth-go).
+Formerly kavachOS: see the [rename map](RENAME-MAP.md).
 
 ## Made by
 
@@ -303,7 +330,7 @@ Formerly kavachOS: see the [rename map](RENAME-MAP.md). The Go library is [glinc
       <sub>Self-hosted deployment platform. Git push, HTTPS, logs, rollback.</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://thesvg.org"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/thesvg/default.svg" height="40" alt=""><br /><b>theSVG</b></a><br />
+      <a href="https://thesvg.org"><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/thesvg/dark.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/thesvg/light.svg" height="40" alt="theSVG"></picture><br /><b>theSVG</b></a><br />
       <sub>Open SVG brand library with logos, icons and flags.</sub>
     </td>
   </tr>
