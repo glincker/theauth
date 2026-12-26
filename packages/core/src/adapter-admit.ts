@@ -3,6 +3,7 @@
 import type { TrustedProxyConfig } from "./auth/client-ip.js";
 import type { RateLimitConfig, RateLimiter } from "./auth/rate-limiter.js";
 import { createRateLimiter } from "./auth/rate-limiter.js";
+import { SAML_COOKIE_PREFIX } from "./auth/state-cookie.js";
 import { resolveRequestIp } from "./http/node.js";
 import type { TheAuthLogger } from "./observability/types.js";
 import type { SecondaryStorage } from "./storage/types.js";
@@ -82,12 +83,24 @@ function originOf(value: string): string | null {
 	}
 }
 
+/**
+ * The identity provider posts to the SAML ACS from its own origin. When the only cookies are the
+ * sign-in bindings, which authenticate nothing, that post is not a cross-site session write.
+ */
+function isSamlReturn(request: Request): boolean {
+	if (request.method.toUpperCase() !== "POST") return false;
+	if (!/\/auth\/sso\/saml\/[^/]+\/acs$/.test(new URL(request.url).pathname)) return false;
+	const cookies = (request.headers.get("cookie") ?? "").split(";").map((c) => c.trim());
+	return cookies.filter(Boolean).every((c) => c.startsWith(SAML_COOKIE_PREFIX));
+}
+
 /** Cookie-authenticated unsafe request from another site, or null when fine. */
 function crossSiteDenial(request: Request, trusted: Set<string>): Response | null {
 	if (SAFE_METHODS.has(request.method.toUpperCase())) return null;
 	// Bearer callers are not ambient-credential requests.
 	if (request.headers.get("authorization")) return null;
 	if (!request.headers.get("cookie")) return null;
+	if (isSamlReturn(request)) return null;
 
 	const deny = (): Response =>
 		json(403, "CSRF_REJECTED", "Cross-site request rejected for a cookie session");

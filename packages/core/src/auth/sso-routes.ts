@@ -12,9 +12,8 @@ import { authenticationRequired, isImpersonationRequest, requestUserId } from ".
 import type { RateLimiter } from "./sso-rate-limit.js";
 import type { SsoConfig, SsoModule } from "./sso-types.js";
 import { SSO_ERROR, SsoError } from "./sso-types.js";
-import { stateCookieName } from "./state-cookie.js";
+import { SAML_COOKIE_PREFIX, stateCookieName } from "./state-cookie.js";
 
-const SAML_COOKIE = "theauth_sso_saml_";
 /** Longest app `state` kept with a pending sign-in. */
 const MAX_APP_STATE = 1024;
 
@@ -195,7 +194,7 @@ export function createSsoRouteHandlers(
 					headers.append(
 						"Set-Cookie",
 						// The IdP posts back cross-site, so only SameSite=None reaches the ACS route.
-						serializeCookie(stateCookieName(SAML_COOKIE, token), "1", {
+						serializeCookie(stateCookieName(SAML_COOKIE_PREFIX, token), "1", {
 							maxAge: options.samlBinding.ttlSeconds,
 							path: "/",
 							secure: true,
@@ -229,7 +228,7 @@ export function createSsoRouteHandlers(
 			if (
 				options.samlBinding &&
 				relayState &&
-				getCookie(request, stateCookieName(SAML_COOKIE, relayState)) === null
+				getCookie(request, stateCookieName(SAML_COOKIE_PREFIX, relayState)) === null
 			) {
 				return json(
 					{
