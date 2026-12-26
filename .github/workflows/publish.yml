@@ -135,6 +135,14 @@ jobs:
           done
           pnpm turbo build $filters
 
+      - name: Release preflight
+        if: steps.detect.outputs.changed_dirs != ''
+        env:
+          CHANGED_DIRS: ${{ steps.detect.outputs.changed_dirs }}
+        run: |
+          # shellcheck disable=SC2086
+          node scripts/release-preflight.mjs $CHANGED_DIRS
+
       # `id-token: write` above gives npm the OIDC identity for trusted publishing and for the provenance attestation
       # (pnpm delegates the upload to npm). Failures are NOT swallowed. The only tolerated case is a
       # version that is already on the registry, which is checked explicitly per package before publishing.

@@ -49,12 +49,15 @@ jobs:
               - ".github/workflows/ci.yml"
               - ".github/workflows/release.yml"
               - ".github/workflows/publish.yml"
+              - ".github/automerge/**"
 
   ci:
     needs: changes
-    # `!cancelled()` lets this run on schedule/dispatch, where `changes` is skipped.
+    # `!cancelled()` lets this run on schedule/dispatch, where `changes` is skipped. A skipped required
+    # check counts as passed, so it also runs when `changes` fails.
     if: >-
       ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      needs.changes.result == 'failure' ||
       (needs.changes.outputs.run_ci == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -93,6 +96,9 @@ jobs:
       - name: Build
         if: github.event_name != 'pull_request'
         run: pnpm build
+
+      - name: Auto-merge rules
+        run: bash .github/automerge/policy.test.sh
 
       - name: Lint
         run: pnpm lint

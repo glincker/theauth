@@ -1,0 +1,120 @@
+name: auto-merge
+
+# Arms GitHub native auto-merge (squash), which waits for the required checks, for: Dependabot patch and
+# minor updates, docs-only PRs, and PRs a maintainer labels `automerge`. Never for forks, .github/, auth
+# paths, major or security-relevant bumps. Rules: .github/automerge/. Add `no-automerge` to opt a PR out.
+#
+# pull_request_target: the workflow and the rules come from the default branch and PR code is never
+# checked out, so a PR cannot change its own verdict.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, labeled, unlabeled, edited]
+
+permissions: {}
+
+concurrency:
+  group: auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  policy:
+    name: auto-merge policy
+    if: github.event.pull_request.state == 'open'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+      checks: read
+      statuses: read
+    env:
+      NUMBER: ${{ github.event.pull_request.number }}
+      PR_URL: ${{ github.event.pull_request.html_url }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out the rules from the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/automerge
+          persist-credentials: false
+
+      # A failure leaves the output empty, which the policy treats as "hold".
+      - name: Fetch dependency metadata
+        id: meta
+        if: github.event.pull_request.user.login == 'dependabot[bot]'
+        continue-on-error: true
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Decide
+        id: decide
+        env:
+          DEPS_JSON: ${{ steps.meta.outputs.updated-dependencies-json }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" > "$RUNNER_TEMP/pr.json"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" | jq -s 'add // []' > "$RUNNER_TEMP/files.json"
+          base=$(jq -r '.base.ref | @uri' "$RUNNER_TEMP/pr.json")
+          REQUIRED_CHECKS=$(gh api "repos/$GITHUB_REPOSITORY/branches/$base" --jq '.protection.required_status_checks.contexts // [] | length')
+          labeller=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/events" \
+            --jq '.[] | select(.event == "labeled" and .label.name == "automerge") | .actor.login' | tail -n 1)
+          LABELLER_ROLE=""
+          if [ -n "$labeller" ]; then
+            LABELLER_ROLE=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$labeller/permission" --jq .role_name || true)
+          fi
+          export REQUIRED_CHECKS LABELLER_ROLE
+          result=$(bash .github/automerge/policy.sh "$RUNNER_TEMP/pr.json" "$RUNNER_TEMP/files.json")
+          echo "$result" | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo "verdict=${result%% *}"
+            echo "reason=${result#* }"
+            echo "sha=$(jq -r .head.sha "$RUNNER_TEMP/pr.json")"
+            echo "armed=$(jq -r '.auto_merge != null' "$RUNNER_TEMP/pr.json")"
+            echo "flagged=$(jq -r 'any(.labels[]; .name == "needs-review")' "$RUNNER_TEMP/pr.json")"
+          } >> "$GITHUB_OUTPUT"
+
+      # The bot token makes the merge start the push workflows (CI, release tooling); a merge made with
+      # GITHUB_TOKEN starts none. The mutation only arms auto-merge, so an admin token cannot skip checks.
+      - name: Enable auto-merge
+        if: steps.decide.outputs.verdict == 'merge' && steps.decide.outputs.armed != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GLINR_BOT_TOKEN || github.token }}
+          SHA: ${{ steps.decide.outputs.sha }}
+        run: |
+          set -euo pipefail
+          id=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .node_id)
+          # shellcheck disable=SC2016
+          if out=$(gh api graphql -f id="$id" -f sha="$SHA" -f query='mutation($id: ID!, $sha: GitObjectID!) {
+            enablePullRequestAutoMerge(input: {pullRequestId: $id, expectedHeadOid: $sha, mergeMethod: SQUASH}) { clientMutationId } }' 2>&1); then
+            exit 0
+          fi
+          # GitHub refuses to arm a PR that is already mergeable: merge it only if every required check passed.
+          grep -q 'clean status' <<<"$out" || { echo "$out"; exit 1; }
+          gh pr checks "$PR_URL" --required
+          gh pr merge "$PR_URL" --squash --match-head-commit "$SHA"
+
+      - name: Disable auto-merge
+        if: steps.decide.outputs.verdict == 'hold' && steps.decide.outputs.armed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GLINR_BOT_TOKEN || github.token }}
+        run: gh pr merge "$PR_URL" --disable-auto
+
+      - name: Flag Dependabot updates that need a person
+        if: >-
+          github.event.pull_request.user.login == 'dependabot[bot]' && steps.decide.outputs.verdict == 'hold' &&
+          steps.decide.outputs.flagged != 'true' && (startsWith(steps.decide.outputs.reason, 'major') ||
+          startsWith(steps.decide.outputs.reason, 'sensitive') || startsWith(steps.decide.outputs.reason, 'protected'))
+        env:
+          REASON: ${{ steps.decide.outputs.reason }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" -f 'labels[]=needs-review' --silent
+          gh pr comment "$PR_URL" --body "Not auto-merging ($REASON). Read the release notes before merging."
+
+      - name: Fail closed
+        if: >-
+          failure() && !startsWith(github.head_ref, 'changeset-release/') &&
+          !startsWith(github.head_ref, 'release-please--')
+        run: gh pr merge "$PR_URL" --disable-auto || true

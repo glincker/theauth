@@ -1,17 +1,24 @@
 name: Label PR
 
+# Labels by path and title type, and assigns new PRs and issues to the maintainer (vars.PR_ASSIGNEE).
+# pull_request_target with no checkout: nothing from the PR runs.
+
 on:
   pull_request_target:
     types:
       - opened
       - synchronize
       - reopened
+      - edited
+  issues:
+    types: [opened]
 
 permissions:
   contents: read
 
 jobs:
   label:
+    if: github.event_name == 'pull_request_target'
     permissions:
       contents: read
       pull-requests: write
@@ -22,3 +29,37 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
           configuration-path: .github/labeler.yml
           sync-labels: true
+
+      # The title is untrusted text: it reaches the script through the environment and is only matched.
+      - name: Label by title type
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          case "${TITLE%%:*}" in
+            feat*) type="feature" ;;
+            fix*) type="bug" ;;
+            docs*) type="docs" ;;
+            perf*) type="refactor" ;;
+            refactor*) type="refactor" ;;
+            test*) type="test" ;;
+            chore* | ci*) type="chore" ;;
+            *) exit 0 ;;
+          esac
+          gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" -f "labels[]=type:$type" --silent
+
+  assign:
+    if: github.event.action == 'opened'
+    permissions:
+      issues: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Assign the maintainer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSIGNEE: ${{ vars.PR_ASSIGNEE || 'thegdsks' }}
+          NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/assignees" -f "assignees[]=$ASSIGNEE" --silent
