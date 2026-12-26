@@ -1,5 +1,21 @@
 # @glinr/theauth-example-migrate-from-better-auth-agent-plugin
 
+## 0.0.14
+
+### Patch Changes
+
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+  - @glinr/theauth@3.0.0
+
 ## 0.0.13
 
 ### Patch Changes

@@ -1,5 +1,21 @@
 # @glinr/theauth-example-basic-agent
 
+## 0.0.19
+
+### Patch Changes
+
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+  - @glinr/theauth@3.0.0
+
 ## 0.0.18
 
 ### Patch Changes

@@ -1,5 +1,65 @@
 # @glinr/theauth-email
 
+## 6.0.0
+
+### Major Changes
+
+- ca021a0: Core 3.0.0. Adapters and plugins accept core 2.x and 3.x. The email and gateway packages need core 3.0.0 or later.
+
+### Minor Changes
+
+- ca021a0: Before you upgrade: if your app has users who never verified their email, backfill `emailVerified` for the ones you trust, or set `keepUnverifiedCredentials` (under `passwordReset` and `emailVerification`, or on `@glinr/theauth-email`). Otherwise their first password reset or verification removes sign-in methods they added before it.
+
+  This release tightens account linking, organization routes, email proof and sign-in callbacks. Upgrade soon.
+
+  Account linking and OAuth:
+
+  - Breaking: `POST /auth/oauth/link` now takes `{ provider }` and returns `{ url }`. Send the browser there; the account the provider returns is linked in the callback. It no longer accepts `userInfo` or `tokens`, and it refuses impersonation sessions.
+  - `GET /auth/oauth/authorize/:provider` sets a cookie that the callback requires. Authorize and callback must share a host, and code that calls them without a browser must carry the cookie.
+  - `linkAccount` no longer keeps a stored refresh token when it assigns an unassigned account.
+  - A pending link completes only while the session that started it is still signed in. With an auth adapter, the callback needs a signed-in user.
+  - If you use `buildRedirectUri` to share one callback between your own OAuth calls and these routes (mixed OIDC or OAuth use), states created outside `authorize` and `link` are refused.
+  - If you ran the old link route, review rows in `theauth_oauth_accounts` that your users did not create.
+
+  Organization routes (`theauth.org.handleRequest` and the `organization()` plugin):
+
+  - The organization always comes from the URL path, and role, name and permission fields must have the right types.
+  - Changes now need the matching permission, not the `admin` role name. The plugin uses `members:invite`, `members:roles` and `members:remove`. With the default roles an admin can no longer rename the organization, change member roles or create roles. Grant `org:manage`, `members:roles` or `roles:manage` to keep that.
+  - Asking about another member's permissions needs `members:invite`.
+
+  Email proof:
+
+  - `@glinr/theauth-email` applies the same rules on verify and reset, and needs `@glinr/theauth` 3.0.0 or later. Verification keeps the password and second factors and ends sessions.
+  - A password reset on a never-verified address removes linked providers, passkeys, second factors, API keys, agents and sessions. Opt out with `passwordReset.keepUnverifiedCredentials`.
+  - A verification link on a never-verified address keeps the password and second factors and removes linked providers, passkeys, API keys, agents and sessions, unless the account's own session confirms it (`verify(token, { sessionUserId })`). Opt out with `emailVerification.keepUnverifiedCredentials`.
+  - A reset token mailed to the new address of a moved account now marks it verified.
+
+  SSO:
+
+  - The OIDC routes issue and check their own state and nonce. A `state` you pass in comes back as `relayState`, and a `nonce` query parameter is ignored.
+  - `GET /auth/sso/saml/:id` sets a `SameSite=None; Secure` cookie that the ACS route requires with a `RelayState`. Set `sso.samlBrowserBinding: false` if the sign-in starts on another host, or is started with `getSamlAuthUrl`.
+  - Sign-in starts are limited per connection and client IP (`sso.startRateLimitMax`, default 100) when `trustedProxy` provides the IP, and the OIDC `state` you pass is capped at 1024 characters. OIDC sign-ins stay valid for 600 seconds by default.
+  - Login limits count failed attempts only, per connection and client IP (`trustedProxy`). Without a known client IP a valid login is never refused.
+  - Connection routes refuse impersonation sessions, and `authorizeConnectionRoutes` receives `{ orgId }` as a second argument.
+
+- ca021a0: Tighter defaults for sign-in and tokens. Check these before upgrading.
+
+  - OAuth proxy: `code_challenge` is required and the app trades a one-time `code` at `POST /auth/oauth-proxy/token`. For installed apps that cannot be updated yet, `tokenDelivery: "redirect"` keeps tokens in the redirect URL and logs a warning, and updated apps can send `response_mode=code`.
+  - Stripe checkout endpoint: set `allowedPriceIds` (or `allowAnyPrice: true`). A caller's `trialDays` is ignored unless `allowClientTrialDays: true`.
+  - OTP and email OTP guesses are counted per address across codes. Email OTP: `attemptLimit` (`false` turns it off).
+  - TOTP codes are accepted once per time step (`allowCodeReuse: true` opts out) and each backup code once.
+  - API keys and OIDC grants stop working for banned or deactivated users. Ban and SCIM deactivation revoke OIDC refresh tokens, erasure deletes them.
+  - OIDC: scopes are limited to the client's (`enforceClientScopes: false` opts out) and access tokens need the `at+jwt` type (`acceptUntypedAccessTokens: true` accepts older ones).
+  - Email package: no session at sign-up until the address is verified (`sessionBeforeVerification: true` opts out), and banned users cannot sign in.
+  - Magic link and email OTP plugins run `databaseHooks` when they create users.
+  - Polar checkout endpoint: set `allowedProductIds` (or `allowAnyProduct: true`).
+  - Password reset emails are sent after the response. On serverless hosts set `waitUntil`.
+  - SCIM edits change `active` only when the request does, and unban clears a SCIM deactivation flag.
+  - `@glinr/theauth-email` needs `@glinr/theauth` 3.0.0 or later.
+  - Polar webhooks are processed once per delivery (409 while one is in progress). Outgoing webhooks add `x-theauth-signature-timestamped`, and `verifyWebhookSignature` takes an optional timestamp check.
+  - SCIM accepts `active` sent as text such as `"False"`, so those deprovision requests now take effect.
+  - Password reset waits for your send function unless you pass `waitUntil`. Pass it (Workers `ctx.waitUntil`) so response time does not reveal whether an address has an account.
+
 ## 5.0.0
 
 ### Major Changes

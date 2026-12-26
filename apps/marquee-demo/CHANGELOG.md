@@ -1,5 +1,21 @@
 # marquee-demo
 
+## 0.1.16
+
+### Patch Changes
+
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+  - @glinr/theauth@3.0.0
+
 ## 0.1.15
 
 ### Patch Changes

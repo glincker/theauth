@@ -1,5 +1,13 @@
 # theauth
 
+## 0.2.10
+
+### Patch Changes
+
+- Updated dependencies [ca021a0]
+- Updated dependencies [ca021a0]
+  - @glinr/theauth-cli@1.4.2
+
 ## 0.2.9
 
 ### Patch Changes
