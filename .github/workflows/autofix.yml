@@ -68,47 +68,64 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+    env:
+      HAS_KEY: ${{ secrets.GLINR_BOT_PRIVATE_KEY != '' }}
     steps:
       # A push made with GITHUB_TOKEN starts no checks and would leave the PR blocked, so without the
-      # bot token this only reports.
-      - name: Check for the bot token
-        id: token
-        env:
-          BOT: ${{ secrets.GLINR_BOT_TOKEN }}
-        run: |
-          if [ -n "$BOT" ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::files need formatting and GLINR_BOT_TOKEN is not set, run the formatter by hand"
-          fi
+      # glinr-bot App this only reports.
+      - name: Report if the App is not set up
+        if: vars.GLINR_BOT_APP_ID == '' || env.HAS_KEY != 'true'
+        run: echo "::warning::files need formatting and the glinr-bot App is not set up, run the formatter by hand"
 
-      - if: steps.token.outputs.present == 'true'
+      - if: vars.GLINR_BOT_APP_ID != '' && env.HAS_KEY == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          token: ${{ secrets.GLINR_BOT_TOKEN }}
+          persist-credentials: false
 
-      - if: steps.token.outputs.present == 'true'
+      - if: vars.GLINR_BOT_APP_ID != '' && env.HAS_KEY == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: format-patch
           path: ${{ runner.temp }}
 
-      - name: Apply and push
-        if: steps.token.outputs.present == 'true'
+      - name: Apply the patch
+        if: vars.GLINR_BOT_APP_ID != '' && env.HAS_KEY == 'true'
+        run: |
+          set -euo pipefail
+          git apply --index "$RUNNER_TEMP/format.patch"
+          # Only in-place edits of existing files outside .github/ are formatting. Read each list in full
+          # before matching: `grep -q` on a pipe can hide a match under pipefail.
+          unsafe=$(git diff --cached --raw --no-renames | awk '$5 != "M" || substr($1, 2) != $2')
+          names=$(git diff --cached --name-only)
+          protected=$(grep '^\.github/' <<<"$names" || [[ $? -eq 1 ]])
+          if [[ -n "$unsafe" || -n "$protected" ]]; then
+            echo "::error::the patch does more than edit files"
+            exit 1
+          fi
+          git -c user.name=glinr-bot -c user.email=bot@glincker.com commit -m "chore: apply formatting"
+
+      - name: Mint the glinr-bot token
+        id: app
+        if: vars.GLINR_BOT_APP_ID != '' && env.HAS_KEY == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.GLINR_BOT_APP_ID }}
+          private-key: ${{ secrets.GLINR_BOT_PRIVATE_KEY }}
+          permission-contents: write
+
+      # The token exists only in this step's environment, never in the checkout's git config.
+      - name: Push
+        if: vars.GLINR_BOT_APP_ID != '' && env.HAS_KEY == 'true'
         env:
+          TOKEN: ${{ steps.app.outputs.token }}
           BRANCH: ${{ github.event.pull_request.head.ref }}
           DEFAULT: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           [ "$BRANCH" != "$DEFAULT" ]
-          git apply --index "$RUNNER_TEMP/format.patch"
-          # Only in-place edits of existing files outside .github/ are formatting.
-          if git diff --cached --raw --no-renames | awk '$5 != "M" || substr($1, 2) != $2' | grep -q .; then
-            echo "::error::the patch does more than edit files"
-            exit 1
-          fi
-          if git diff --cached --name-only | grep -q '^\.github/'; then exit 1; fi
-          git -c user.name=glinr-bot -c user.email=bot@glincker.com commit -m "chore: apply formatting"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
           # A non-fast-forward here means the branch moved on; its own run handles it.
           git push origin "HEAD:refs/heads/$BRANCH"

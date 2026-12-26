@@ -11,6 +11,7 @@ on:
   # forever on docs-only PRs. The `changes` job below already skips the heavy job when nothing relevant changed.
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   # Nightly full run on main (every package, not only the ones a PR touched).
   schedule:
     - cron: "23 4 * * *"
@@ -57,8 +58,7 @@ jobs:
     # check counts as passed, so it also runs when `changes` fails.
     if: >-
       ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-      needs.changes.result == 'failure' ||
-      (needs.changes.outputs.run_ci == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false))) }}
+      needs.changes.result == 'failure' || needs.changes.outputs.run_ci == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

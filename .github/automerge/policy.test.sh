@@ -10,11 +10,14 @@ failed=0
 check() {
 	local want=$1 name=$2 patch=$3 got
 	shift 3
-	printf '%s\n' "$@" | jq -R '{filename: .}' | jq -s . >"$tmp/files.json"
-	jq -n --argjson n "$#" '{draft: false, labels: [], user: {login: "thegdsks"}, changed_files: $n,
+	printf '%s\n' "$@" | jq -R --arg p "${PATCH-+ chi v5}" '{filename: ., patch: $p}' | jq -s . >"$tmp/files.json"
+	jq -n --arg who "${AUTHOR:-dependabot[bot]}" '[{author: {login: $who}, commit: {verification: {verified: true}}}]' >"$tmp/commits.json"
+	jq -n --arg c "${CI_RESULT-success}" '["ci", "test", "lint"] | map({id: 1, name: ., app: "github-actions",
+		conclusion: (if $c == "" then null else $c end)})' >"$tmp/checks.json"
+	jq -n --argjson n "$#" '{commits: 1, draft: false, labels: [], user: {login: "thegdsks"}, changed_files: $n,
 		head: {ref: "feat/x", repo: {full_name: "o/r"}},
 		base: {ref: "main", repo: {full_name: "o/r", default_branch: "main"}}}' | jq "$patch" >"$tmp/pr.json"
-	got=$(REQUIRED_CHECKS=${CHECKS:-2} "$here/policy.sh" "$tmp/pr.json" "$tmp/files.json")
+	got=$(REQUIRED_CHECKS=${CHECKS:-2} "$here/policy.sh" "$tmp/pr.json" "$tmp/files.json" "$tmp/commits.json" "$tmp/checks.json")
 	if [[ "${got%% *}" != "$want" ]]; then
 		echo "FAIL $name: want $want, got $got"
 		failed=1
@@ -55,6 +58,29 @@ DEPS_JSON=$(dep hono major) check hold "dependabot major" "$bot" package.json
 DEPS_JSON=$(dep jose patch) check hold "sensitive" "$bot" package.json
 DEPS_JSON=$(dep a patch) check hold "dependabot touching code" "$bot" package.json scripts/x.mjs
 check hold "no metadata" "$bot" package.json
+check hold "mdx runs code" . docs/page.mdx
+check hold "root template" . templates/README.md
+CI_RESULT="skipped" LABELLER_ROLE="admin" check hold "skipped checks" "$labelled" scripts/x.sh
+CI_RESULT="failure" LABELLER_ROLE="admin" check hold "failed checks" "$labelled" scripts/x.sh
+CI_RESULT="" LABELLER_ROLE="admin" check wait "pending checks" "$labelled" scripts/x.sh
+CI_RESULT="skipped" check merge "docs need no test run" . README.md
+DEPS_JSON=$(dep a patch) AUTHOR="someone" check hold "foreign commit on a dependabot PR" "$bot" package.json
+DEPS_JSON=$(dep a patch) PATCH="" check hold "missing patch" "$bot" package.json
+DEPS_JSON=$(dep hono patch) PATCH="+  jose@6.2.0:" check hold "indirect jose bump" "$bot" pnpm-lock.yaml
+DEPS_JSON=$(dep hono patch) PATCH="+    resolution: {integrity: sha512-abcjwtXmlOtp==}" check merge "hash text is not a name" "$bot" pnpm-lock.yaml
+DEPS_JSON=$(dep typescript patch) check hold "build tool" "$bot" package.json
+DEPS_JSON=$(dep @changesets/cli patch) check hold "release tool" "$bot" package.json
+LABELLER_ROLE="admin" check hold "http" "$labelled" packages/core/src/http/cors.ts
+LABELLER_ROLE="admin" check hold "agent" "$labelled" packages/core/src/agent/agent.ts
+LABELLER_ROLE="admin" check hold "core entry" "$labelled" packages/core/src/theauth.ts
+LABELLER_ROLE="admin" check hold "compare" "$labelled" packages/core/src/compare.ts
+
+# Long input once turned a match into a pass: grep -q closed the pipe early under pipefail.
+mapfile_args=()
+for i in $(seq 1 2999); do mapfile_args+=("src/some/rather/long/directory/name/file-$i.txt"); done
+DEPS_JSON=$(dep a patch) check hold "3000 files, dependabot" "$bot" package.json "${mapfile_args[@]}"
+LABELLER_ROLE="admin" check hold "3000 files, workflow" "$labelled" .github/workflows/x.yml "${mapfile_args[@]}"
+check hold "3000 files, mixed docs" . "${mapfile_args[@]}" README.md
 
 [[ "$failed" = 0 ]] && echo "policy tests passed"
 exit "$failed"

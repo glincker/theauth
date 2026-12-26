@@ -4,6 +4,8 @@ name: auto-merge
 # minor updates, docs-only PRs, and PRs a maintainer labels `automerge`. Never for forks, .github/, auth
 # paths, major or security-relevant bumps. Rules: .github/automerge/. Add `no-automerge` to opt a PR out.
 #
+# A code PR is armed only after its test checks succeeded, so a skipped check can never merge it.
+#
 # pull_request_target: the workflow and the rules come from the default branch and PR code is never
 # checked out, so a PR cannot change its own verdict.
 
@@ -13,16 +15,62 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: auto-merge-${{ github.event.pull_request.number }}
-  cancel-in-progress: false
-
 jobs:
-  policy:
-    name: auto-merge policy
-    if: github.event.pull_request.state == 'open'
+  # A push is disarmed at once, in a job of its own that nothing queues behind or cancels.
+  disarm:
+    name: disarm after a push
+    if: >-
+      github.event.action == 'synchronize' && github.event.pull_request.state == 'open' &&
+      !(github.event.pull_request.head.repo.full_name == github.repository &&
+      (startsWith(github.head_ref, 'changeset-release/') || startsWith(github.head_ref, 'release-please--')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      HAS_KEY: ${{ secrets.GLINR_BOT_PRIVATE_KEY != '' }}
+    steps:
+      # Short-lived and limited to what a merge needs. Without the App this falls back to GITHUB_TOKEN.
+      - name: Mint the glinr-bot token
+        id: app
+        if: vars.GLINR_BOT_APP_ID != '' && env.HAS_KEY == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.GLINR_BOT_APP_ID }}
+          private-key: ${{ secrets.GLINR_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Disarm, and drop the label unless a maintainer pushed
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PUSHER: ${{ github.event.sender.login }}
+        run: |
+          set -euo pipefail
+          armed=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq '.auto_merge != null')
+          if [ "$armed" = true ]; then gh pr merge "$PR_URL" --disable-auto; fi
+          role=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$PUSHER/permission" --jq .role_name 2>/dev/null || true)
+          case "$role" in
+            admin | maintain) exit 0 ;;
+          esac
+          labelled=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER" --jq 'any(.labels[]; .name == "automerge")')
+          if [ "$labelled" = true ]; then
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels/automerge" --silent
+          fi
+
+  policy:
+    name: auto-merge policy
+    needs: disarm
+    if: ${{ !cancelled() && github.event.pull_request.state == 'open' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Only the newest evaluation of a PR matters, so a waiting one is replaced.
+    concurrency:
+      group: auto-merge-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     permissions:
       contents: write
       pull-requests: write
@@ -32,6 +80,7 @@ jobs:
       NUMBER: ${{ github.event.pull_request.number }}
       PR_URL: ${{ github.event.pull_request.html_url }}
       GH_TOKEN: ${{ github.token }}
+      HAS_KEY: ${{ secrets.GLINR_BOT_PRIVATE_KEY != '' }}
     steps:
       # Read through the API, so this privileged job never has a working tree at all.
       - name: Load the rules from the default branch
@@ -54,39 +103,75 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      # Short-lived and limited to what a merge needs. Without the App this falls back to GITHUB_TOKEN.
+      - name: Mint the glinr-bot token
+        id: app
+        if: vars.GLINR_BOT_APP_ID != '' && env.HAS_KEY == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.GLINR_BOT_APP_ID }}
+          private-key: ${{ secrets.GLINR_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Decide
         id: decide
         env:
           DEPS_JSON: ${{ steps.meta.outputs.updated-dependencies-json }}
+          DISARM: ${{ needs.disarm.result }}
+          WAIT_MINUTES: ${{ vars.AUTOMERGE_WAIT_MINUTES || '30' }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" > "$RUNNER_TEMP/pr.json"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" | jq -s 'add // []' > "$RUNNER_TEMP/files.json"
-          base=$(jq -r '.base.ref | @uri' "$RUNNER_TEMP/pr.json")
-          REQUIRED_CHECKS=$(gh api "repos/$GITHUB_REPOSITORY/branches/$base" --jq '.protection.required_status_checks.contexts // [] | length')
-          labeller=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/events" \
+          api="repos/$GITHUB_REPOSITORY"
+          d=$RUNNER_TEMP
+          gh api "$api/pulls/$NUMBER" > "$d/pr.json"
+          sha=$(jq -r .head.sha "$d/pr.json")
+          gh api --paginate "$api/pulls/$NUMBER/files" | jq -s 'add // []' > "$d/files.json"
+          gh api --paginate "$api/pulls/$NUMBER/commits" | jq -s 'add // []' > "$d/commits.json"
+          base=$(jq -r '.base.ref | @uri' "$d/pr.json")
+          REQUIRED_CHECKS=$(gh api "$api/branches/$base" --jq '.protection.required_status_checks.contexts // [] | length')
+          labeller=$(gh api --paginate "$api/issues/$NUMBER/events" \
             --jq '.[] | select(.event == "labeled" and .label.name == "automerge") | .actor.login' | tail -n 1)
           LABELLER_ROLE=""
           if [ -n "$labeller" ]; then
-            LABELLER_ROLE=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$labeller/permission" --jq .role_name || true)
+            LABELLER_ROLE=$(gh api "$api/collaborators/$labeller/permission" --jq .role_name || true)
           fi
           export REQUIRED_CHECKS LABELLER_ROLE
-          result=$(bash "$RUNNER_TEMP/rules/policy.sh" "$RUNNER_TEMP/pr.json" "$RUNNER_TEMP/files.json")
+
+          deadline=$((SECONDS + WAIT_MINUTES * 60))
+          while :; do
+            gh api --paginate "$api/commits/$sha/check-runs?per_page=100" \
+              --jq '.check_runs[] | {id, name, conclusion, app: .app.slug}' | jq -s . > "$d/checks.json"
+            result=$(bash "$d/rules/policy.sh" "$d/pr.json" "$d/files.json" "$d/commits.json" "$d/checks.json")
+            if [ "${result%% *}" != wait ]; then break; fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              result="hold gave up waiting, re-run this job: ${result#* }"
+              break
+            fi
+            sleep 60
+            gh api "$api/pulls/$NUMBER" > "$d/pr.json"
+            if [ "$(jq -r .head.sha "$d/pr.json")" != "$sha" ]; then
+              result="hold the head moved"
+              break
+            fi
+          done
+          if [ "$DISARM" = failure ] && [ "${result%% *}" = merge ]; then result="hold could not disarm after the push"; fi
+
           echo "$result" | tee -a "$GITHUB_STEP_SUMMARY"
           {
             echo "verdict=${result%% *}"
             echo "reason=${result#* }"
-            echo "sha=$(jq -r .head.sha "$RUNNER_TEMP/pr.json")"
-            echo "armed=$(jq -r '.auto_merge != null' "$RUNNER_TEMP/pr.json")"
-            echo "flagged=$(jq -r 'any(.labels[]; .name == "needs-review")' "$RUNNER_TEMP/pr.json")"
+            echo "sha=$sha"
+            echo "armed=$(jq -r '.auto_merge != null' "$d/pr.json")"
+            echo "flagged=$(jq -r 'any(.labels[]; .name == "needs-review")' "$d/pr.json")"
           } >> "$GITHUB_OUTPUT"
 
-      # The bot token makes the merge start the push workflows (CI, release tooling); a merge made with
+      # The App token makes the merge start the push workflows (CI, release tooling); a merge made with
       # GITHUB_TOKEN starts none. The mutation only arms auto-merge, so an admin token cannot skip checks.
       - name: Enable auto-merge
         if: steps.decide.outputs.verdict == 'merge' && steps.decide.outputs.armed != 'true'
         env:
-          GH_TOKEN: ${{ secrets.GLINR_BOT_TOKEN || github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           SHA: ${{ steps.decide.outputs.sha }}
         run: |
           set -euo pipefail
@@ -104,14 +189,15 @@ jobs:
       - name: Disable auto-merge
         if: steps.decide.outputs.verdict == 'hold' && steps.decide.outputs.armed == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GLINR_BOT_TOKEN || github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
         run: gh pr merge "$PR_URL" --disable-auto
 
       - name: Flag Dependabot updates that need a person
         if: >-
           github.event.pull_request.user.login == 'dependabot[bot]' && steps.decide.outputs.verdict == 'hold' &&
           steps.decide.outputs.flagged != 'true' && (startsWith(steps.decide.outputs.reason, 'major') ||
-          startsWith(steps.decide.outputs.reason, 'sensitive') || startsWith(steps.decide.outputs.reason, 'protected'))
+          startsWith(steps.decide.outputs.reason, 'sensitive') || startsWith(steps.decide.outputs.reason, 'protected') ||
+          startsWith(steps.decide.outputs.reason, 'tooling'))
         env:
           REASON: ${{ steps.decide.outputs.reason }}
         run: |
