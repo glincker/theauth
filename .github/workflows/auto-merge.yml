@@ -1,30 +1,56 @@
 name: auto-merge
 
 # Arms GitHub native auto-merge (squash), which waits for the required checks, for: Dependabot patch and
-# minor updates, docs-only PRs, and PRs a maintainer labels `automerge`. Never for forks, .github/, auth
-# paths, major or security-relevant bumps. Rules: .github/automerge/. Add `no-automerge` to opt a PR out.
+# minor updates (once vars.AUTOMERGE_DEPENDABOT is "true"), docs-only PRs, and PRs a maintainer labels
+# `automerge`. Rules: .github/automerge/. Add `no-automerge` to opt a PR out.
 #
-# A code PR is armed only after its test checks succeeded, so a skipped check can never merge it.
-#
-# pull_request_target: the workflow and the rules come from the default branch and PR code is never
-# checked out, so a PR cannot change its own verdict.
+# workflow_run: this file and the rules come from the default branch and PR code is never checked out, so a
+# PR cannot change its own verdict. pull_request_target does not start in this repository.
+# A new CI run (every push) disarms. A finished CI or pr-events run evaluates.
 
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, labeled, unlabeled, edited]
+  workflow_run:
+    workflows: ["CI", "pr-events"]
+    types: [requested, completed]
 
 permissions: {}
 
 jobs:
-  # A push is disarmed at once, in a job of its own that nothing queues behind or cancels.
+  resolve:
+    name: find the pull request
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      (github.event.action == 'completed' || github.event.workflow_run.name == 'CI')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      pull-requests: read
+    outputs:
+      numbers: ${{ steps.find.outputs.numbers }}
+    steps:
+      # The branch name is untrusted text: it goes through the environment into one API parameter.
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          numbers=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f head="$HEAD_OWNER:$HEAD_BRANCH" -f state=open \
+            --jq '[.[].number] | tojson')
+          echo "numbers=$numbers" >> "$GITHUB_OUTPUT"
+
+  # Nothing queues behind this job or cancels it.
   disarm:
     name: disarm after a push
-    if: >-
-      github.event.action == 'synchronize' && github.event.pull_request.state == 'open' &&
-      !(github.event.pull_request.head.repo.full_name == github.repository &&
-      (startsWith(github.head_ref, 'changeset-release/') || startsWith(github.head_ref, 'release-please--')))
+    needs: resolve
+    if: github.event.action == 'requested' && needs.resolve.outputs.numbers != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        number: ${{ fromJSON(needs.resolve.outputs.numbers) }}
     permissions:
       contents: write
       pull-requests: write
@@ -42,43 +68,41 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
-      - name: Disarm, and drop the label unless a maintainer pushed
+      - name: Disarm
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
-          NUMBER: ${{ github.event.pull_request.number }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          PUSHER: ${{ github.event.sender.login }}
+          NUMBER: ${{ matrix.number }}
+          DEPENDABOT_ENABLED: ${{ vars.AUTOMERGE_DEPENDABOT }}
         run: |
           set -euo pipefail
-          armed=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq '.auto_merge != null')
-          if [ "$armed" = true ]; then gh pr merge "$PR_URL" --disable-auto; fi
-          role=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$PUSHER/permission" --jq .role_name 2>/dev/null || true)
-          case "$role" in
-            admin | maintain) exit 0 ;;
-          esac
-          labelled=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER" --jq 'any(.labels[]; .name == "automerge")')
-          if [ "$labelled" = true ]; then
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels/automerge" --silent
-          fi
+          # Release PRs, and Dependabot until it is switched over, belong to other workflows.
+          armed=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" | jq --arg bot "$DEPENDABOT_ENABLED" '
+            .auto_merge != null and ((.head.repo.full_name == .base.repo.full_name and
+              (.head.ref | test("^(release-please--|changeset-release/)"))) | not) and
+            (.user.login != "dependabot[bot]" or $bot == "true")')
+          if [ "$armed" = true ]; then gh pr merge "$NUMBER" --repo "$GITHUB_REPOSITORY" --disable-auto; fi
 
   policy:
     name: auto-merge policy
-    needs: disarm
-    if: ${{ !cancelled() && github.event.pull_request.state == 'open' }}
+    needs: resolve
+    if: github.event.action == 'completed' && needs.resolve.outputs.numbers != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    # Only the newest evaluation of a PR matters, so a waiting one is replaced.
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        number: ${{ fromJSON(needs.resolve.outputs.numbers) }}
     concurrency:
-      group: auto-merge-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
+      group: auto-merge-${{ matrix.number }}
+      cancel-in-progress: false
     permissions:
+      actions: read
       contents: write
       pull-requests: write
       checks: read
       statuses: read
     env:
-      NUMBER: ${{ github.event.pull_request.number }}
-      PR_URL: ${{ github.event.pull_request.html_url }}
+      NUMBER: ${{ matrix.number }}
       GH_TOKEN: ${{ github.token }}
       HAS_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY != '' }}
     steps:
@@ -89,19 +113,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/rules"
-          for file in policy.sh config.sh; do
+          for file in policy.sh config.sh deps.jq; do
             gh api -H 'Accept: application/vnd.github.raw+json' \
               "repos/$GITHUB_REPOSITORY/contents/.github/automerge/$file?ref=$REF" > "$RUNNER_TEMP/rules/$file"
           done
-
-      # A failure leaves the output empty, which the policy treats as "hold".
-      - name: Fetch dependency metadata
-        id: meta
-        if: github.event.pull_request.user.login == 'dependabot[bot]'
-        continue-on-error: true
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # Short-lived and limited to what a merge needs. Without the App this falls back to GITHUB_TOKEN.
       - name: Mint the glinr-bot token
@@ -117,61 +132,52 @@ jobs:
       - name: Decide
         id: decide
         env:
-          DEPS_JSON: ${{ steps.meta.outputs.updated-dependencies-json }}
-          DISARM: ${{ needs.disarm.result }}
-          WAIT_MINUTES: ${{ vars.AUTOMERGE_WAIT_MINUTES || '30' }}
+          DEPENDABOT_ENABLED: ${{ vars.AUTOMERGE_DEPENDABOT }}
         run: |
           set -euo pipefail
           api="repos/$GITHUB_REPOSITORY"
           d=$RUNNER_TEMP
+          role() {
+            if [ -n "$1" ]; then gh api "$api/collaborators/$1/permission" --jq .role_name 2>/dev/null || true; fi
+          }
+          # pr.json first: if a push lands after it, arming fails on the old head.
           gh api "$api/pulls/$NUMBER" > "$d/pr.json"
           sha=$(jq -r .head.sha "$d/pr.json")
           gh api --paginate "$api/pulls/$NUMBER/files" | jq -s 'add // []' > "$d/files.json"
           gh api --paginate "$api/pulls/$NUMBER/commits" | jq -s 'add // []' > "$d/commits.json"
+          gh api --paginate "$api/commits/$sha/check-runs?per_page=100" \
+            --jq '.check_runs[] | {id, name, conclusion, app: .app.slug}' | jq -s . > "$d/checks.json"
           base=$(jq -r '.base.ref | @uri' "$d/pr.json")
           REQUIRED_CHECKS=$(gh api "$api/branches/$base" --jq '.protection.required_status_checks.contexts // [] | length')
-          labeller=$(gh api --paginate "$api/issues/$NUMBER/events" \
-            --jq '.[] | select(.event == "labeled" and .label.name == "automerge") | .actor.login' | tail -n 1)
-          LABELLER_ROLE=""
-          if [ -n "$labeller" ]; then
-            LABELLER_ROLE=$(gh api "$api/collaborators/$labeller/permission" --jq .role_name || true)
-          fi
-          export REQUIRED_CHECKS LABELLER_ROLE
+          label=$(gh api --paginate "$api/issues/$NUMBER/events" \
+            --jq '.[] | select(.event == "labeled" and .label.name == "automerge") | "\(.actor.login) \(.created_at)"' | tail -n 1)
+          # The first run for this head tells who pushed it and when.
+          push=$(gh api "$api/actions/runs?head_sha=$sha&event=pull_request&per_page=100" \
+            --jq '.workflow_runs | min_by(.created_at) // empty | "\(.actor.login) \(.created_at)"')
+          read -r labeller LABELLED_AT <<<"$label" || true
+          read -r pusher PUSHED_AT <<<"$push" || true
+          LABELLER_ROLE=$(role "$labeller")
+          PUSHER_ROLE=$(role "$pusher")
+          export REQUIRED_CHECKS LABELLER_ROLE LABELLED_AT PUSHER_ROLE PUSHED_AT
 
-          deadline=$((SECONDS + WAIT_MINUTES * 60))
-          while :; do
-            gh api --paginate "$api/commits/$sha/check-runs?per_page=100" \
-              --jq '.check_runs[] | {id, name, conclusion, app: .app.slug}' | jq -s . > "$d/checks.json"
-            result=$(bash "$d/rules/policy.sh" "$d/pr.json" "$d/files.json" "$d/commits.json" "$d/checks.json")
-            if [ "${result%% *}" != wait ]; then break; fi
-            if [ "$SECONDS" -ge "$deadline" ]; then
-              result="hold gave up waiting, re-run this job: ${result#* }"
-              break
-            fi
-            sleep 60
-            gh api "$api/pulls/$NUMBER" > "$d/pr.json"
-            if [ "$(jq -r .head.sha "$d/pr.json")" != "$sha" ]; then
-              result="hold the head moved"
-              break
-            fi
-          done
-          if [ "$DISARM" = failure ] && [ "${result%% *}" = merge ]; then result="hold could not disarm after the push"; fi
-
-          echo "$result" | tee -a "$GITHUB_STEP_SUMMARY"
+          result=$(bash "$d/rules/policy.sh" "$d/pr.json" "$d/files.json" "$d/commits.json" "$d/checks.json")
+          echo "#$NUMBER $result" | tee -a "$GITHUB_STEP_SUMMARY"
           {
             echo "verdict=${result%% *}"
             echo "reason=${result#* }"
             echo "sha=$sha"
             echo "armed=$(jq -r '.auto_merge != null' "$d/pr.json")"
             echo "flagged=$(jq -r 'any(.labels[]; .name == "needs-review")' "$d/pr.json")"
+            echo "author=$(jq -r .user.login "$d/pr.json")"
           } >> "$GITHUB_OUTPUT"
 
       # The App token makes the merge start the push workflows (CI, release tooling); a merge made with
-      # GITHUB_TOKEN starts none. The mutation only arms auto-merge, so an admin token cannot skip checks.
+      # GITHUB_TOKEN starts none. The mutation only arms auto-merge, so it cannot skip checks.
       - name: Enable auto-merge
         if: steps.decide.outputs.verdict == 'merge' && steps.decide.outputs.armed != 'true'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          CHECKS_TOKEN: ${{ github.token }}
           SHA: ${{ steps.decide.outputs.sha }}
         run: |
           set -euo pipefail
@@ -182,19 +188,23 @@ jobs:
             exit 0
           fi
           # GitHub refuses to arm a PR that is already mergeable: merge it only if every required check passed.
-          grep -q 'clean status' <<<"$out" || { echo "$out"; exit 1; }
-          gh pr checks "$PR_URL" --required
-          gh pr merge "$PR_URL" --squash --match-head-commit "$SHA"
+          if ! grep -qE '(clean|unstable) status' <<<"$out"; then echo "$out"; exit 1; fi
+          GH_TOKEN=$CHECKS_TOKEN gh pr checks "$NUMBER" --repo "$GITHUB_REPOSITORY" --required
+          gh pr merge "$NUMBER" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$SHA"
 
       - name: Disable auto-merge
         if: steps.decide.outputs.verdict == 'hold' && steps.decide.outputs.armed == 'true'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
-        run: gh pr merge "$PR_URL" --disable-auto
+        run: gh pr merge "$NUMBER" --repo "$GITHUB_REPOSITORY" --disable-auto
+
+      - name: Drop a label that a later push made stale
+        if: steps.decide.outputs.verdict == 'hold' && startsWith(steps.decide.outputs.reason, 'stale')
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels/automerge" --silent
 
       - name: Flag Dependabot updates that need a person
         if: >-
-          github.event.pull_request.user.login == 'dependabot[bot]' && steps.decide.outputs.verdict == 'hold' &&
+          steps.decide.outputs.author == 'dependabot[bot]' && steps.decide.outputs.verdict == 'hold' &&
           steps.decide.outputs.flagged != 'true' && (startsWith(steps.decide.outputs.reason, 'major') ||
           startsWith(steps.decide.outputs.reason, 'sensitive') || startsWith(steps.decide.outputs.reason, 'protected') ||
           startsWith(steps.decide.outputs.reason, 'tooling'))
@@ -202,10 +212,10 @@ jobs:
           REASON: ${{ steps.decide.outputs.reason }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" -f 'labels[]=needs-review' --silent
-          gh pr comment "$PR_URL" --body "Not auto-merging ($REASON). Read the release notes before merging."
+          gh pr comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "Not auto-merging ($REASON). Read the release notes before merging."
 
       - name: Fail closed
         if: >-
-          failure() && !startsWith(github.head_ref, 'changeset-release/') &&
-          !startsWith(github.head_ref, 'release-please--')
-        run: gh pr merge "$PR_URL" --disable-auto || true
+          failure() && !startsWith(github.event.workflow_run.head_branch, 'changeset-release/') &&
+          !startsWith(github.event.workflow_run.head_branch, 'release-please--')
+        run: gh pr merge "$NUMBER" --repo "$GITHUB_REPOSITORY" --disable-auto || true

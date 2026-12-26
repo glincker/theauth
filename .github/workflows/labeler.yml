@@ -1,43 +1,59 @@
 name: Label PR
 
 # Labels by path and title type, and assigns new PRs and issues to the maintainer (vars.PR_ASSIGNEE).
-# pull_request_target with no checkout: nothing from the PR runs.
+# Runs from the default branch after the pr-events signal, with no checkout: nothing from the PR runs.
 
 on:
-  pull_request_target:
-    types:
-      - opened
-      - synchronize
-      - reopened
-      - edited
+  workflow_run:
+    workflows: ["pr-events"]
+    types: [completed]
   issues:
     types: [opened]
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   label:
-    if: github.event_name == 'pull_request_target'
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: write
-    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Find the pull request
+        id: pr
+        env:
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          number=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f head="$HEAD_OWNER:$HEAD_BRANCH" -f state=open \
+            --jq '.[0].number // empty')
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
       - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7
+        if: steps.pr.outputs.number != ''
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
           configuration-path: .github/labeler.yml
+          pr-number: ${{ steps.pr.outputs.number }}
           sync-labels: true
 
-      # The title is untrusted text: it reaches the script through the environment and is only matched.
-      - name: Label by title type
+      # The title is untrusted text: it is read into a variable and only matched.
+      - name: Label by title type and assign
+        if: steps.pr.outputs.number != ''
         env:
-          GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.pull_request.number }}
-          TITLE: ${{ github.event.pull_request.title }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+          ASSIGNEE: ${{ vars.PR_ASSIGNEE || 'thegdsks' }}
         run: |
-          case "${TITLE%%:*}" in
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          title=$(gh api "$api/pulls/$NUMBER" --jq .title)
+          type=""
+          case "${title%%:*}" in
             feat*) type="feature" ;;
             fix*) type="bug" ;;
             docs*) type="docs" ;;
@@ -45,21 +61,22 @@ jobs:
             refactor*) type="refactor" ;;
             test*) type="test" ;;
             chore* | ci*) type="chore" ;;
-            *) exit 0 ;;
           esac
-          gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" -f "labels[]=type:$type" --silent
+          if [ -n "$type" ]; then gh api "$api/issues/$NUMBER/labels" -f "labels[]=type:$type" --silent; fi
+          if [ "$(gh api "$api/issues/$NUMBER" --jq '.assignees | length')" = 0 ]; then
+            gh api "$api/issues/$NUMBER/assignees" -f "assignees[]=$ASSIGNEE" --silent
+          fi
 
-  assign:
-    if: github.event.action == 'opened'
-    permissions:
-      issues: write
-      pull-requests: write
+  assign-issue:
+    if: github.event_name == 'issues'
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    permissions:
+      issues: write
     steps:
       - name: Assign the maintainer
         env:
           GH_TOKEN: ${{ github.token }}
           ASSIGNEE: ${{ vars.PR_ASSIGNEE || 'thegdsks' }}
-          NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          NUMBER: ${{ github.event.issue.number }}
         run: gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/assignees" -f "assignees[]=$ASSIGNEE" --silent

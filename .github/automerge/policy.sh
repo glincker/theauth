@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Decides whether a PR may auto-merge, from API metadata only. Prints "<merge|hold|wait|skip> <reason>".
 # Usage: policy.sh pr.json files.json commits.json checks.json
-# Env: DEPS_JSON (dependabot/fetch-metadata), LABELLER_ROLE, REQUIRED_CHECKS (count on the base branch)
+# Env: REQUIRED_CHECKS (count on the base branch), LABELLER_ROLE, LABELLED_AT, PUSHER_ROLE, PUSHED_AT,
+#      DEPENDABOT_ENABLED ("true" once dependabot-auto-merge.yml is retired)
 set -euo pipefail
 # shellcheck source=/dev/null
 . "$(dirname "$0")/config.sh"
@@ -29,6 +30,10 @@ if is '.head.repo.full_name == .base.repo.full_name and (.head.ref | test("^(rel
 	say skip "release PR"
 fi
 
+if is '.user.login == "dependabot[bot]"' && [[ "${DEPENDABOT_ENABLED:-}" != true ]]; then
+	say skip "dependabot: handled by dependabot-auto-merge.yml"
+fi
+
 is '.head.repo.full_name == .base.repo.full_name' || say hold "fork: the head is in another repository"
 is '.draft == false' || say hold "draft"
 is '.base.ref == .base.repo.default_branch' || say hold "base is not the default branch"
@@ -53,7 +58,7 @@ merge() {
 	local reason=$1 code name state
 	code=$(matching "$paths" -- "$CODE_RE")
 	if [[ -n "$code" ]]; then
-		for name in $REQUIRE_SUCCESS; do
+		while IFS= read -r name; do
 			state=$(jq -r --arg n "$name" '[.[] | select(.name == $n and .app == "github-actions")]
 				| if length == 0 then "pending" else (max_by(.id).conclusion // "pending") end' "$checks")
 			case "$state" in
@@ -61,7 +66,7 @@ merge() {
 			pending) say wait "checks: $name has not finished" ;;
 			*) say hold "checks: $name ended as $state, not success" ;;
 			esac
-		done
+		done <<<"$REQUIRE_SUCCESS"
 	fi
 	say merge "$reason"
 }
@@ -70,8 +75,8 @@ if is '.user.login == "dependabot[bot]"'; then
 	jq -e --argjson n "$(jq '.commits' "$pr")" 'length > 0 and length == $n and
 		all(.[]; .author.login == "dependabot[bot]" and .commit.verification.verified == true)' "$commits" >/dev/null ||
 		say hold "dependabot: not every commit is a verified dependabot commit"
-	deps=${DEPS_JSON:-}
-	jq -e 'type == "array" and length > 0' <<<"${deps:-null}" >/dev/null 2>&1 || say hold "dependabot: no dependency metadata"
+	deps=$(jq -c -f "$(dirname "$0")/deps.jq" "$commits")
+	jq -e 'length > 0' <<<"$deps" >/dev/null || say hold "dependabot: no dependency metadata"
 	extra=$(matching "$paths" -v -- "$MANIFEST_RE")
 	[[ -z "$extra" ]] || say hold "dependabot: changes more than dependency manifests"
 
@@ -80,30 +85,37 @@ if is '.user.login == "dependabot[bot]"'; then
 	lines=$(jq -r '.[].patch | split("\n")[] | select(test("^[+-]"))' "$files" | sed -E 's#(sha512-|h1:)[A-Za-z0-9+/=]+##g')
 	hit=$(matching "$lines" -i -- "$SENSITIVE_LINE_RE")
 	[[ -z "$hit" ]] || say hold "sensitive: the diff touches a security-relevant dependency"
-	if jq -e --arg re "$SENSITIVE_RE" 'any(.[]; .dependencyName | test($re; "i"))' <<<"$deps" >/dev/null; then
+	if jq -e --arg re "$SENSITIVE_RE" 'any(.[]; .name | test($re; "i"))' <<<"$deps" >/dev/null; then
 		say hold "sensitive: security-relevant dependency (crypto, JWT, SAML, WebAuthn, TOTP or XML)"
 	fi
-	if jq -e --arg re "$TOOLING_RE" 'any(.[]; .dependencyName | test($re))' <<<"$deps" >/dev/null; then
+	built=$(matching "$lines" -- "$TOOLING_LINE_RE")
+	if [[ -n "$built" ]] || jq -e --arg re "$TOOLING_RE" 'any(.[]; .name | test($re))' <<<"$deps" >/dev/null; then
 		say hold "tooling: release or build tool"
 	fi
 	# For npm, a 0.x minor bump may break, so it counts as major.
 	jq -e --argjson strict "$ZERO_MINOR_IS_MAJOR" 'all(.[];
-		.updateType == "version-update:semver-patch" or
-		(.updateType == "version-update:semver-minor" and (($strict | not) or ((.prevVersion // "") | test("^[1-9]")))))' \
+		.type == "version-update:semver-patch" or
+		(.type == "version-update:semver-minor" and (($strict | not) or ((.version // "") | test("^[1-9]")))))' \
 		<<<"$deps" >/dev/null || say hold "major: major or unclassified version bump"
 	merge "dependabot patch or minor"
 fi
 
 if is '[.labels[].name] | any(. == "automerge")'; then
 	case "${LABELLER_ROLE:-}" in
-	admin | maintain) merge "automerge label from a maintainer" ;;
+	admin | maintain) ;;
 	*) say hold "automerge label was not added by an admin or maintainer" ;;
 	esac
+	# A label approves what was there when it was added, unless a maintainer pushed what came later.
+	case "${PUSHER_ROLE:-}" in
+	admin | maintain) ;;
+	*) [[ -n "${PUSHED_AT:-}" && "${LABELLED_AT:-}" > "$PUSHED_AT" ]] || say hold "stale: pushed after the automerge label" ;;
+	esac
+	merge "automerge label from a maintainer"
 fi
 
 # Docs only. Changesets publish packages and agent or policy files steer behaviour, so neither counts.
 not_docs=$(matching "$paths" -v -- '\.md$|^docs/.*\.(png|jpe?g|webp|gif)$')
-steering=$(matching "$paths" -- '^(\.changeset|\.claude|skills)/|(^|/)(CLAUDE|AGENTS|SKILL|SECURITY)\.md$|(^|/)templates/')
+steering=$(matching "$paths" -- '^(\.changeset|\.claude|skills)/|(^|/)(CLAUDE|AGENTS|SKILL|SECURITY|copilot-instructions)\.md$|(^|/)(templates|ai-rules)/')
 [[ -z "$not_docs" && -z "$steering" ]] && merge "docs only"
 
 say hold "needs a maintainer: add the automerge label or merge by hand"

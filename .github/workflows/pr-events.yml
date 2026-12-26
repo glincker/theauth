@@ -1,0 +1,16 @@
+name: pr-events
+
+# Only a signal. It has no permissions and runs nothing from the PR: auto-merge.yml and labeler.yml run from
+# the default branch when it finishes, and read everything they act on from the API.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, labeled, unlabeled, edited]
+
+permissions: {}
+
+jobs:
+  signal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: "true"
