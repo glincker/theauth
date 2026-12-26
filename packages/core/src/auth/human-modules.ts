@@ -121,6 +121,8 @@ export function createHumanAuthModules(
 				db,
 				{
 					logger: createObservability(config.observability, config.logger).logger,
+					trustedProxy: config.trustedProxy,
+					baseUrl: config.baseUrl,
 					access: {
 						sessionManager,
 						resolveUser: moduleDeps.resolveUser,

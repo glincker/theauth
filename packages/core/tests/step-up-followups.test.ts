@@ -265,7 +265,11 @@ describe("social sign-in records fed", () => {
 		);
 		const state = new URL(start?.headers.get("location") ?? "").searchParams.get("state");
 		const res = await theauth.plugins.handleRequest(
-			new Request(`https://app.example.com/auth/oauth/callback/mock?code=c&state=${state}`),
+			new Request(`https://app.example.com/auth/oauth/callback/mock?code=c&state=${state}`, {
+				headers: {
+					cookie: (start?.headers.getSetCookie() ?? []).map((c) => c.split(";")[0]).join("; "),
+				},
+			}),
 		);
 		const cookie = res?.headers.get("set-cookie") ?? "";
 		const token = decodeURIComponent(/theauth_session=([^;]+)/.exec(cookie)?.[1] ?? "");

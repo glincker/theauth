@@ -136,7 +136,10 @@ export interface EmailPasswordModule {
 	 * Consumes a verification token and marks the address verified. `passwordResetRequired` means
 	 * a repeated sign-up used another password, so the earlier one was removed.
 	 */
-	verifyEmail(token: string): Promise<EmailPasswordUser & { passwordResetRequired?: boolean }>;
+	verifyEmail(
+		token: string,
+		options?: { sessionUserId?: string },
+	): Promise<EmailPasswordUser & { passwordResetRequired?: boolean }>;
 	/** Sends a new verification message when the address has an unverified account. Never reveals which. */
 	resendVerification(email: string): Promise<void>;
 	changePassword(
@@ -423,8 +426,11 @@ export function createEmailPasswordModule(
 		};
 	}
 
-	async function verifyEmail(token: string): Promise<EmailPasswordUser> {
-		const result = await deps.emailVerification?.verify(token);
+	async function verifyEmail(
+		token: string,
+		options?: { sessionUserId?: string },
+	): Promise<EmailPasswordUser> {
+		const result = await deps.emailVerification?.verify(token, options);
 		if (!result?.success) {
 			throw new EmailPasswordError("INVALID_TOKEN", "Invalid or expired verification token");
 		}

@@ -55,6 +55,11 @@ export interface EmailSessionManager {
 
 export interface EmailAuthConfig {
 	/**
+	 * Keep passkeys, linked providers, API keys, agents, sessions (and on reset, second factors)
+	 * when a mailed link is the first proof of the address. Default: false.
+	 */
+	keepUnverifiedCredentials?: boolean;
+	/**
 	 * Revoke all of the user's sessions on a password change, including a forced one. A caller who
 	 * presented a session gets a replacement. Default: true.
 	 */

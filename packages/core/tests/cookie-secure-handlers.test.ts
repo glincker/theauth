@@ -66,7 +66,7 @@ async function setup(d: Deployment) {
 		createdAt: new Date(),
 		updatedAt: new Date(),
 	});
-	const send = async (path: string, body?: unknown, token?: string) => {
+	const send = async (path: string, body?: unknown, token?: string, cookie?: string) => {
 		const res = await theauth.plugins.handleRequest(
 			new Request(`${d.origin}${path}`, {
 				method: body === undefined ? "GET" : "POST",
@@ -74,6 +74,7 @@ async function setup(d: Deployment) {
 					"content-type": "application/json",
 					...(d.forwardedProto && { "x-forwarded-proto": d.forwardedProto }),
 					...(token && { authorization: `Bearer ${token}` }),
+					...(cookie && { cookie }),
 				},
 				...(body !== undefined && { body: JSON.stringify(body) }),
 			}),
@@ -108,7 +109,16 @@ async function cookies(d: Deployment): Promise<Record<string, string[]>> {
 
 	const start = await send("/auth/oauth/authorize/mock");
 	const state = new URL(start.headers.get("location") ?? "").searchParams.get("state");
-	const callback = await send(`/auth/oauth/callback/mock?code=c&state=${state}`);
+	const jar = start.headers
+		.getSetCookie()
+		.map((c) => c.split(";")[0])
+		.join("; ");
+	const callback = await send(
+		`/auth/oauth/callback/mock?code=c&state=${state}`,
+		undefined,
+		undefined,
+		jar,
+	);
 
 	const carol = await theauth.username?.signUp({ username: "carol", password: PASSWORD });
 	const usernameChange = await theauth.username?.handleRequest(

@@ -82,7 +82,7 @@ export const SIGN_IN: Record<
 		expect(start.status).toBe(302);
 		const state = new URL(start.headers.get("location") ?? "").searchParams.get("state");
 		const reply = await call(h.world, "GET", `/auth/oauth/callback/mock?code=c&state=${state}`, {
-			cookies: intentOf(start),
+			cookies: { ...intentOf(start), [`theauth_oauth_state_${state}`]: "1" },
 		});
 		expect(reply.status).toBe(302);
 		return keep(h, name, reply);

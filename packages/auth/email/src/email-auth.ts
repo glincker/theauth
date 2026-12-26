@@ -236,6 +236,10 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 			contested = true;
 			await dropCredentials(userId);
 		}
+		// Clicking the link does not prove who added the rest. Ends sessions too.
+		if (!contested) {
+			await shared.settleUnproven(userId, { keepPasswords: true, keepSecondFactors: true });
+		}
 
 		runRaw(
 			db,
@@ -316,6 +320,7 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 		// Dead at once, so a failure below cannot leave a contested password usable.
 		if (contestedHere) storeHash(userId, "cleared");
 		const contested = (await shared.settle(userId, contestedHere)) || contestedHere;
+		const cleared = contested || (await shared.settleUnproven(userId));
 
 		runRaw(
 			db,
@@ -325,8 +330,8 @@ export function createEmailAuth(config: EmailAuthConfig, db: Database): EmailAut
 			[passwordHash, now, row.id as string],
 		);
 
-		// A reset token proves the mailbox, so it settles a contested account.
-		if (contested) {
+		// A reset token proves the mailbox, so a swept account is now verified.
+		if (cleared) {
 			runRaw(
 				db,
 				`UPDATE theauth_email_accounts

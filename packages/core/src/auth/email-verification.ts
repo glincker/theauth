@@ -35,7 +35,11 @@ import { createDatabaseHookRunner } from "../hooks/database-hooks.js";
 import { withUserUpdate } from "../hooks/user-update-hooks.js";
 import type { AuthError, Result, TheAuthError } from "../mcp/types.js";
 import type { ClaimEffects } from "./email-claim.js";
-import { confirmChangedAddress, settleContestedAccount } from "./email-claim.js";
+import {
+	confirmChangedAddress,
+	settleContestedAccount,
+	settleUnprovenAccount,
+} from "./email-claim.js";
 import { normalizeEmail } from "./normalize-email.js";
 import type { OneTimeTokenModule } from "./one-time-token.js";
 import type { ModuleRequestDeps } from "./request-user.js";
@@ -53,6 +57,12 @@ export interface EmailVerificationConfig {
 	/** Token TTL in seconds. Default: 86400 (24 hours). */
 	tokenTtlSeconds?: number;
 
+	/**
+	 * Keep passkeys, linked providers, API keys, agents and sessions when a verification link is
+	 * the first proof of the address. Default false.
+	 */
+	keepUnverifiedCredentials?: boolean;
+
 	/** Send a verification email automatically after sign-up. Default: false. The caller still handles errors. */
 	autoVerifyOnSignUp?: boolean;
 }
@@ -64,10 +74,13 @@ export interface EmailVerificationModule {
 	/**
 	 * Validates a verification token and marks the email verified. The token is consumed on success.
 	 *
-	 * Removes no credentials unless the address was signed up for again while unproven.
+	 * On the first proof of the address, sign-in methods added before it (all but the password and
+	 * second factors) are removed, unless `sessionUserId` is the account's own signed-in user.
+	 * An address signed up for again while unproven loses every credential.
 	 */
 	verify(
 		token: string,
+		options?: { sessionUserId?: string },
 	): Promise<Result<{ userId: string; email: string; passwordResetRequired?: boolean }>>;
 
 	/** Checks whether a user's email address has been verified. */
@@ -156,7 +169,10 @@ export function createEmailVerificationModule(
 		return { success: true, data: { sent: true } };
 	}
 
-	async function verify(token: string): ReturnType<EmailVerificationModule["verify"]> {
+	async function verify(
+		token: string,
+		options: { sessionUserId?: string } = {},
+	): ReturnType<EmailVerificationModule["verify"]> {
 		if (typeof token !== "string" || token.trim() === "") {
 			return { success: false, error: makeError("INVALID_INPUT", "token must not be empty") };
 		}
@@ -205,6 +221,14 @@ export function createEmailVerificationModule(
 
 		// Before the flag is set: a repeated sign-up means the earlier password is not trusted.
 		const reset = await settleContestedAccount(db, resolvedUserId, claimEffects);
+
+		// Clicking the link does not prove who added what. The account's own session does.
+		if (!reset && !config.keepUnverifiedCredentials && options.sessionUserId !== resolvedUserId) {
+			await settleUnprovenAccount(db, resolvedUserId, claimEffects, {
+				keepPasswords: true,
+				keepSecondFactors: true,
+			});
+		}
 
 		await withUserUpdate(databaseHooks, db, resolvedUserId, {}, async (hooked) => {
 			await db
@@ -278,7 +302,8 @@ export function createEmailVerificationModule(
 				return jsonResponse({ error: "Missing required field: token" }, 400);
 			}
 
-			const result = await verify(b.token);
+			const sessionUserId = await requestUserId(request, deps.resolveUser);
+			const result = await verify(b.token, { ...(sessionUserId && { sessionUserId }) });
 			if (!result.success) {
 				return jsonResponse({ error: result.error.message }, 400);
 			}

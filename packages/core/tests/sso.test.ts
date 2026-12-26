@@ -697,16 +697,32 @@ describe("Rate limiting", () => {
 			domain: "acme.com",
 		});
 
-		// Fresh responses each time: the assertion replay cache would reject a repeat.
+		// Only failures count, so a valid login is never blocked by other people's attempts.
 		const fresh = () => encodeSamlResponse(buildTestSamlResponse({ email: "user@example.com" }));
+		const bad = (clientKey?: string) =>
+			mod.handleSamlResponse(conn.id, "bm90LXhtbA==", {
+				expectedRequestId: TEST_REQUEST_ID,
+				...(clientKey !== undefined && { clientKey }),
+			});
+		const limited = /Too many SSO login attempts/;
 
-		await mod.handleSamlResponse(conn.id, fresh(), TEST_REQUEST_ID);
-		await mod.handleSamlResponse(conn.id, fresh(), TEST_REQUEST_ID);
+		for (const client of ["203.0.113.1", undefined]) {
+			await expect(bad(client)).rejects.not.toThrow(limited);
+			await expect(bad(client)).rejects.not.toThrow(limited);
+			await expect(bad(client)).rejects.toThrow(limited);
+		}
 
-		// Third should be rate limited
-		await expect(mod.handleSamlResponse(conn.id, fresh(), TEST_REQUEST_ID)).rejects.toThrow(
-			/Too many SSO login attempts/,
-		);
+		const login = (clientKey?: string) =>
+			mod.handleSamlResponse(conn.id, fresh(), {
+				expectedRequestId: TEST_REQUEST_ID,
+				...(clientKey !== undefined && { clientKey }),
+			});
+		// The client that failed is blocked, everyone else still signs in.
+		await expect(login("203.0.113.1")).rejects.toThrow(limited);
+		await expect(login("198.51.100.7")).resolves.toBeDefined();
+		await expect(login()).resolves.toBeDefined();
+		await expect(login()).resolves.toBeDefined();
+		await expect(login()).resolves.toBeDefined();
 	});
 });
 
@@ -1058,7 +1074,7 @@ describe("SsoModule.handleRequest", () => {
 		const provider = {
 			...SAML_PROVIDER,
 		};
-		const modWithSigning = createSsoModule({ saml: [provider] }, db);
+		const modWithSigning = createSsoModule({ saml: [provider], samlBrowserBinding: false }, db);
 		const conn = await modWithSigning.createConnection({
 			orgId: "org_1",
 			providerId: "okta",

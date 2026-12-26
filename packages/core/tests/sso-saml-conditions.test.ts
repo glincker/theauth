@@ -181,7 +181,7 @@ describe("module flow: RelayState, InResponseTo and replay", () => {
 	beforeEach(async () => {
 		db = await createDatabase({ provider: "sqlite", url: ":memory:" });
 		await createTables(db, "sqlite");
-		mod = createSsoModule({ saml: [PROVIDER] }, db);
+		mod = createSsoModule({ saml: [PROVIDER], samlBrowserBinding: false }, db);
 		connId = (
 			await mod.createConnection({
 				orgId: "org_1",
@@ -284,7 +284,10 @@ describe("module flow: RelayState, InResponseTo and replay", () => {
 				return { count: n, expiresAt: Date.now() + ttl * 1000 };
 			},
 		};
-		mod = createSsoModule({ saml: [PROVIDER], storage, samlRequestTtlSeconds: 120 }, db);
+		mod = createSsoModule(
+			{ saml: [PROVIDER], storage, samlRequestTtlSeconds: 120, samlBrowserBinding: false },
+			db,
+		);
 		const { requestId, relayState } = await startLogin();
 		expect((await post(signed({ inResponseTo: requestId }), relayState))?.status).toBe(200);
 		expect(writes.find((w) => w.key.startsWith("saml:req:"))?.ttl).toBe(120);

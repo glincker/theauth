@@ -1,11 +1,22 @@
+import type { TrustedProxyConfig } from "./client-ip.js";
+import { resolveClientIp } from "./client-ip.js";
+import type { OidcStateFlow } from "./sso-oidc-state.js";
 /** HTTP route dispatchers for the SSO endpoints. */
 
 import type { TheAuthLogger } from "../observability/types.js";
+import { getCookie } from "../plugin/helpers.js";
+import { secureCookieFor, serializeCookie } from "../session/cookie.js";
 import type { SessionManager } from "../session/session.js";
 import type { RequestUserResolver } from "./request-user.js";
 import { authenticationRequired, isImpersonationRequest, requestUserId } from "./request-user.js";
+import type { RateLimiter } from "./sso-rate-limit.js";
 import type { SsoConfig, SsoModule } from "./sso-types.js";
 import { SSO_ERROR, SsoError } from "./sso-types.js";
+import { stateCookieName } from "./state-cookie.js";
+
+const SAML_COOKIE = "theauth_sso_saml_";
+/** Longest app `state` kept with a pending sign-in. */
+const MAX_APP_STATE = 1024;
 
 function json(data: unknown, status = 200): Response {
 	return new Response(JSON.stringify(data), {
@@ -26,6 +37,15 @@ export interface SsoRouteOptions {
 	access?: SsoManagementAccess;
 	authorizeConnectionRoutes?: SsoConfig["authorizeConnectionRoutes"];
 	logger?: Pick<TheAuthLogger, "warn">;
+	connectionOrgId?: (connectionId: string) => Promise<string | undefined>;
+	trustedProxy?: TrustedProxyConfig;
+	baseUrl?: string;
+	/** Present when the ACS route must see the cookie of the browser that started the sign-in. */
+	samlBinding?: { ttlSeconds: number };
+	startLimiter: RateLimiter;
+	requireOidcProvider: (connectionId: string) => Promise<unknown>;
+	/** Binds OIDC state and nonce to the browser that started the sign-in. */
+	oidcState: OidcStateFlow;
 }
 
 /** Returns a check that resolves to a refusal when the caller may not manage connections. */
@@ -41,11 +61,12 @@ function createConnectionGuard(options: SsoRouteOptions) {
 		return (await access.isAdmin?.(userId)) === true ? null : forbidden();
 	}
 
-	return async function refusal(request: Request): Promise<Response | null> {
+	return async function refusal(request: Request, orgId?: string): Promise<Response | null> {
 		if (!authorize) return globalAdminOnly(request);
+		if (await isImpersonationRequest(request, access.sessionManager)) return forbidden();
 		try {
 			// Cloned so an authorizer that reads the body leaves it readable for the route.
-			if ((await authorize(request.clone())) === true) return null;
+			if ((await authorize(request.clone(), { orgId })) === true) return null;
 		} catch (err) {
 			logger?.warn("sso.authorizeConnectionRoutes threw, refusing the request", {
 				error: err instanceof Error ? err.message : String(err),
@@ -66,7 +87,7 @@ export function createSsoRouteHandlers(
 		| "getOidcAuthUrl"
 		| "handleOidcCallback"
 	>,
-	options: SsoRouteOptions = {},
+	options: SsoRouteOptions,
 ): Pick<SsoModule, "handleRequest" | "handleLoginRequest"> {
 	const {
 		createConnection,
@@ -85,7 +106,14 @@ export function createSsoRouteHandlers(
 		const { method } = request;
 
 		if (method === "POST" && pathname === "/auth/sso/connections") {
-			const denied = await refusal(request);
+			const peeked = (await request
+				.clone()
+				.json()
+				.catch(() => null)) as { orgId?: unknown } | null;
+			const denied = await refusal(
+				request,
+				typeof peeked?.orgId === "string" ? peeked.orgId : undefined,
+			);
 			if (denied) return denied;
 			let body: unknown;
 			try {
@@ -116,22 +144,35 @@ export function createSsoRouteHandlers(
 
 		const listMatch = /^\/auth\/sso\/connections\/([^/]+)$/.exec(pathname);
 		if (method === "GET" && listMatch) {
-			const denied = await refusal(request);
-			if (denied) return denied;
 			const orgId = decodeURIComponent(listMatch[1] ?? "");
+			const denied = await refusal(request, orgId);
+			if (denied) return denied;
 			const conns = await listConnections(orgId);
 			return json(conns);
 		}
 
 		const deleteMatch = /^\/auth\/sso\/connections\/([^/]+)$/.exec(pathname);
 		if (method === "DELETE" && deleteMatch) {
-			const denied = await refusal(request);
-			if (denied) return denied;
 			const connId = decodeURIComponent(deleteMatch[1] ?? "");
+			const denied = await refusal(request, await options.connectionOrgId?.(connId));
+			if (denied) return denied;
 			await removeConnection(connId);
 			return json({ success: true });
 		}
 
+		return null;
+	}
+
+	/** Null when allowed. Counts every start, because each one stores a pending record. */
+	function startLimited(request: Request, connId: string): Response | null {
+		const ip = resolveClientIp(request, options.trustedProxy);
+		// A shared bucket would let one caller block sign-in for the whole connection.
+		if (!ip) return null;
+		const key = `${connId}:${ip}`;
+		if (options.startLimiter.blocked(key)) {
+			return json({ error: "Too many sign-in attempts", code: SSO_ERROR.RATE_LIMITED }, 429);
+		}
+		options.startLimiter.fail(key);
 		return null;
 	}
 
@@ -144,9 +185,26 @@ export function createSsoRouteHandlers(
 		if (method === "GET" && samlInitMatch) {
 			const connId = decodeURIComponent(samlInitMatch[1] ?? "");
 			const relayState = url.searchParams.get("relayState") ?? undefined;
+			const limited = startLimited(request, connId);
+			if (limited) return limited;
 			try {
 				const authUrl = await getSamlAuthUrl(connId, relayState);
-				return new Response(null, { status: 302, headers: { Location: authUrl } });
+				const headers = new Headers({ Location: authUrl });
+				const token = new URL(authUrl).searchParams.get("RelayState");
+				if (options.samlBinding && token) {
+					headers.append(
+						"Set-Cookie",
+						// The IdP posts back cross-site, so only SameSite=None reaches the ACS route.
+						serializeCookie(stateCookieName(SAML_COOKIE, token), "1", {
+							maxAge: options.samlBinding.ttlSeconds,
+							path: "/",
+							secure: true,
+							httpOnly: true,
+							sameSite: "none",
+						}),
+					);
+				}
+				return new Response(null, { status: 302, headers });
 			} catch (err) {
 				return json({ error: err instanceof Error ? err.message : "Unknown error" }, 400);
 			}
@@ -167,9 +225,26 @@ export function createSsoRouteHandlers(
 			} catch {
 				return json({ error: "Missing or invalid SAMLResponse" }, 400);
 			}
+			// Checked before the pending request is used up, so a stranger cannot burn it.
+			if (
+				options.samlBinding &&
+				relayState &&
+				getCookie(request, stateCookieName(SAML_COOKIE, relayState)) === null
+			) {
+				return json(
+					{
+						error: "This sign-in was not started in this browser",
+						code: SSO_ERROR.SAML_REQUEST_NOT_FOUND,
+					},
+					401,
+				);
+			}
 			try {
 				// RelayState resolves the stored AuthnRequest id, so InResponseTo is enforced.
-				const result = await handleSamlResponse(connId, samlResponse, { relayState });
+				const result = await handleSamlResponse(connId, samlResponse, {
+					relayState,
+					clientKey: resolveClientIp(request, options.trustedProxy) ?? undefined,
+				});
 				return json(result);
 			} catch (err) {
 				const status = err instanceof SsoError && err.code === SSO_ERROR.RATE_LIMITED ? 429 : 401;
@@ -186,11 +261,26 @@ export function createSsoRouteHandlers(
 		const oidcInitMatch = /^\/auth\/sso\/oidc\/([^/]+)$/.exec(pathname);
 		if (method === "GET" && oidcInitMatch) {
 			const connId = decodeURIComponent(oidcInitMatch[1] ?? "");
-			const state = url.searchParams.get("state") ?? undefined;
-			const nonce = url.searchParams.get("nonce") ?? undefined;
+			// The app's own `state` comes back as `relayState`: the provider only sees ours.
+			const appState = url.searchParams.get("state") ?? undefined;
+			if (appState !== undefined && appState.length > MAX_APP_STATE) {
+				return json({ error: "state is too long" }, 400);
+			}
 			try {
+				// Before anything is stored.
+				await options.requireOidcProvider(connId);
+				const limited = startLimited(request, connId);
+				if (limited) return limited;
+				const { state, nonce } = await options.oidcState.issue(connId, appState);
 				const authUrl = await getOidcAuthUrl(connId, state, nonce);
-				return new Response(null, { status: 302, headers: { Location: authUrl } });
+				const secure = secureCookieFor(options.baseUrl, request, options.trustedProxy);
+				return new Response(null, {
+					status: 302,
+					headers: {
+						Location: authUrl,
+						"Set-Cookie": options.oidcState.cookie(state, secure),
+					},
+				});
 			} catch (err) {
 				return json({ error: err instanceof Error ? err.message : "Unknown error" }, 400);
 			}
@@ -201,9 +291,31 @@ export function createSsoRouteHandlers(
 			const connId = decodeURIComponent(oidcCbMatch[1] ?? "");
 			const code = url.searchParams.get("code");
 			if (!code) return json({ error: "Missing code parameter" }, 400);
+			const pending = await options.oidcState.consume(
+				request,
+				connId,
+				url.searchParams.get("state"),
+			);
+			if (!pending) {
+				return json(
+					{
+						error: "Unknown, expired or foreign sign-in state",
+						code: SSO_ERROR.OIDC_STATE_INVALID,
+					},
+					401,
+				);
+			}
 			try {
-				const result = await handleOidcCallback(connId, code);
-				return json(result);
+				const result = await handleOidcCallback(
+					connId,
+					code,
+					pending.nonce,
+					resolveClientIp(request, options.trustedProxy) ?? undefined,
+				);
+				return json({
+					...result,
+					...(pending.appState !== undefined && { relayState: pending.appState }),
+				});
 			} catch (err) {
 				const status = err instanceof SsoError && err.code === SSO_ERROR.RATE_LIMITED ? 429 : 401;
 				return json(

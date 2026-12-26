@@ -24,9 +24,11 @@ import type { Database } from "../db/database.js";
 import { ssoConnections } from "../db/schema.js";
 import type { TheAuthLogger } from "../observability/types.js";
 import { memoryStorage } from "../storage/memory.js";
+import type { TrustedProxyConfig } from "./client-ip.js";
 import { createSamlStateStore } from "./saml-request-store.js";
 import { createOidcFlow } from "./sso-oidc.js";
-import { RateLimiter } from "./sso-rate-limit.js";
+import { createOidcStateFlow } from "./sso-oidc-state.js";
+import { limitFailures, RateLimiter } from "./sso-rate-limit.js";
 import type { SsoManagementAccess } from "./sso-routes.js";
 import { createSsoRouteHandlers } from "./sso-routes.js";
 import { assertSamlProviderConfig, buildSamlAuthnRequest, parseSamlResponse } from "./sso-saml.js";
@@ -50,6 +52,10 @@ export function createSsoModule(
 		logger?: Pick<TheAuthLogger, "warn">;
 		/** Who may manage connections over HTTP when no authorizer is set. */
 		access?: SsoManagementAccess;
+		/** Where the client IP comes from. Without it failed logins are only counted per connection. */
+		trustedProxy?: TrustedProxyConfig;
+		/** Decides the `Secure` flag of state cookies. */
+		baseUrl?: string;
 	},
 ): SsoModule {
 	const samlProviders = new Map<string, SamlProvider>((config.saml ?? []).map((p) => [p.id, p]));
@@ -59,13 +65,23 @@ export function createSsoModule(
 		config.rateLimitMax ?? 10,
 		config.rateLimitWindowSeconds ?? 60,
 	);
+	const startLimiter = new RateLimiter(
+		config.startRateLimitMax ?? 100,
+		config.rateLimitWindowSeconds ?? 60,
+	);
 	const auditLog = config.onAuditEvent ?? (() => {});
 	const samlState = createSamlStateStore(
 		config.storage ?? memoryStorage(),
 		config.samlRequestTtlSeconds ?? 600,
 	);
 
-	const pruneInterval = setInterval(() => rateLimiter.prune(), 5 * 60 * 1000);
+	const pruneInterval = setInterval(
+		() => {
+			rateLimiter.prune();
+			startLimiter.prune();
+		},
+		5 * 60 * 1000,
+	);
 	// Allow the process to exit without waiting for this timer
 	if (typeof pruneInterval === "object" && "unref" in pruneInterval) {
 		pruneInterval.unref();
@@ -177,14 +193,20 @@ export function createSsoModule(
 			typeof options === "string" ? { expectedRequestId: options } : (options ?? {});
 		emitAudit({ type: "sso_login_attempt", connectionId, metadata: { protocol: "saml" } });
 
-		if (!rateLimiter.check(`saml:${connectionId}`)) {
-			emitAudit({ type: "sso_login_failure", connectionId, error: "Rate limited" });
-			throw new SsoError(
-				SSO_ERROR.RATE_LIMITED,
-				"Too many SSO login attempts. Please try again later.",
-			);
-		}
+		return limitFailures(
+			rateLimiter,
+			`saml:${connectionId}`,
+			opts.clientKey,
+			() => emitAudit({ type: "sso_login_failure", connectionId, error: "Rate limited" }),
+			() => verifySamlLogin(connectionId, samlResponse, opts),
+		);
+	}
 
+	async function verifySamlLogin(
+		connectionId: string,
+		samlResponse: string,
+		opts: SamlResponseOptions,
+	): Promise<SamlLoginResult> {
 		const rows = await db.select().from(ssoConnections).where(eq(ssoConnections.id, connectionId));
 		const conn = rows[0];
 		if (!conn)
@@ -266,7 +288,7 @@ export function createSsoModule(
 		return validateStateToken(state);
 	}
 
-	const { getOidcAuthUrl, handleOidcCallback } = createOidcFlow({
+	const { getOidcAuthUrl, handleOidcCallback, requireOidcProvider } = createOidcFlow({
 		db,
 		oidcProviders,
 		rateLimiter,
@@ -286,6 +308,22 @@ export function createSsoModule(
 			authorizeConnectionRoutes: config.authorizeConnectionRoutes,
 			logger: deps?.logger,
 			access: deps?.access,
+			trustedProxy: deps?.trustedProxy,
+			baseUrl: deps?.baseUrl,
+			samlBinding:
+				config.samlBrowserBinding === false
+					? undefined
+					: { ttlSeconds: config.samlRequestTtlSeconds ?? 600 },
+			startLimiter,
+			requireOidcProvider,
+			connectionOrgId: async (id) =>
+				(
+					await db
+						.select({ orgId: ssoConnections.orgId })
+						.from(ssoConnections)
+						.where(eq(ssoConnections.id, id))
+				)[0]?.orgId,
+			oidcState: createOidcStateFlow(db, config.stateTtlSeconds ?? 600),
 		},
 	);
 

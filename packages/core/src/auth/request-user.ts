@@ -9,7 +9,7 @@
 import { eq } from "drizzle-orm";
 import type { Database } from "../db/database.js";
 import { users } from "../db/schema.js";
-import { extractToken } from "../plugin/helpers.js";
+import { extractToken, getCookie } from "../plugin/helpers.js";
 import type { AuthMethod } from "../session/auth-context.js";
 import type { Session, SessionManager } from "../session/session.js";
 import type { AuthAdapter } from "./types.js";
@@ -94,11 +94,28 @@ export async function requestSession(
 	}
 }
 
-/** Impersonation sessions are short lived: they must not reach anything that mints more access. */
+/**
+ * Impersonation sessions are short lived: they must not reach anything that mints more access.
+ * Both the Bearer token and the cookie count, whichever one the route ends up acting on.
+ */
 export async function isImpersonationRequest(
 	request: Request,
 	sessionManager: SessionManager | null | undefined,
 ): Promise<boolean> {
-	const session = await requestSession(request, sessionManager);
-	return session?.metadata?.sessionType === "impersonation";
+	if (!sessionManager) return false;
+	const header = request.headers.get("authorization");
+	const tokens = [
+		header?.startsWith("Bearer ") ? header.slice(7) : null,
+		getCookie(request, sessionManager.cookieName ?? "theauth_session"),
+	];
+	for (const token of tokens) {
+		if (!token) continue;
+		try {
+			const session = await sessionManager.validate(token);
+			if (session?.metadata?.sessionType === "impersonation") return true;
+		} catch {
+			// An unreadable token grants nothing, so it has no marker to honor.
+		}
+	}
+	return false;
 }

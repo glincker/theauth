@@ -11,7 +11,6 @@ import { createDatabase } from "../../../core/src/db/database.js";
 import { createTables } from "../../../core/src/db/migrations.js";
 import { apiKeys, usernameAccounts } from "../../../core/src/db/schema.js";
 import { createSessionManager } from "../../../core/src/session/session.js";
-import { queryRaw } from "../src/db-raw.js";
 import { createEmailAuth } from "../src/email-auth.js";
 import { ErrorCodes } from "../src/errors.js";
 
@@ -105,12 +104,7 @@ async function setup() {
 		expect(res?.status).toBe(200);
 	}
 
-	const verifiedFlag = async (userId: string) => {
-		const rows = queryRaw(db, `SELECT email_verified FROM theauth_users WHERE id = ?`, [userId]);
-		return (rows[0] as { email_verified?: number } | undefined)?.email_verified;
-	};
-
-	return { auth, db, resets, signUp, verify, reset, plant, core, magicLink, rename, verifiedFlag };
+	return { auth, db, resets, signUp, verify, reset, plant, core, magicLink, rename };
 }
 
 describe("repeated sign-up recorded by this package", () => {
@@ -133,14 +127,12 @@ describe("repeated sign-up recorded by this package", () => {
 		await expect(t.auth.signIn({ email: EMAIL, password: CHOSEN })).resolves.toBeDefined();
 	});
 
-	it("leaves core credentials of an uncontested account on verification and reset", async () => {
+	it("drops keys on a first proof of an uncontested account, keeping the password", async () => {
 		const t = await setup();
 		const { user } = await t.signUp(FIRST);
 		await t.plant(user.id);
 		await expect(t.verify()).resolves.toEqual({ verified: true });
-		await t.reset(EMAIL, CHOSEN);
-		expect(await t.core()).toEqual({ keys: 1, hash: "planted" });
-		expect(await t.verifiedFlag(user.id)).toBe(0);
+		expect(await t.core()).toEqual({ keys: 0, hash: "planted" });
 	});
 });
 

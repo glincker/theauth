@@ -47,8 +47,11 @@ async function signIn(theauth: Awaited<ReturnType<typeof setup>>): Promise<Respo
 		new Request("https://app.example.com/auth/oauth/authorize/mock"),
 	);
 	const state = new URL(start?.headers.get("location") ?? "").searchParams.get("state");
+	const cookie = start?.headers.get("set-cookie")?.split(";")[0] ?? "";
 	const res = await theauth.plugins.handleRequest(
-		new Request(`https://app.example.com/auth/oauth/callback/mock?code=c&state=${state}`),
+		new Request(`https://app.example.com/auth/oauth/callback/mock?code=c&state=${state}`, {
+			headers: { cookie },
+		}),
 	);
 	if (!res) throw new Error("no response");
 	return res;
@@ -127,9 +130,12 @@ describe("OAuth account linking by email", () => {
 			new Request("https://app.example.com/auth/oauth/authorize/mock"),
 		);
 		const state = new URL(start?.headers.get("location") ?? "").searchParams.get("state");
+		const cookie = start?.headers.get("set-cookie")?.split(";")[0] ?? "";
 		const cb = () =>
 			theauth.plugins.handleRequest(
-				new Request(`https://app.example.com/auth/oauth/callback/mock?code=c&state=${state}`),
+				new Request(`https://app.example.com/auth/oauth/callback/mock?code=c&state=${state}`, {
+					headers: { cookie },
+				}),
 			);
 		const results = await Promise.all([cb(), cb(), cb()]);
 		expect(results.filter((r) => r?.status === 302)).toHaveLength(1);
@@ -165,5 +171,20 @@ describe("OAuth link endpoint", () => {
 				},
 			),
 		).rejects.toThrow(/already linked/);
+	});
+});
+
+describe("OAuth sign-in is bound to the browser that started it", () => {
+	it("refuses a callback without the cookie set at authorize", async () => {
+		const theauth = await setup({ id: "s-1", email: "s@example.com", raw: {} });
+		const start = await theauth.plugins.handleRequest(
+			new Request("https://app.example.com/auth/oauth/authorize/mock"),
+		);
+		const state = new URL(start?.headers.get("location") ?? "").searchParams.get("state");
+		const res = await theauth.plugins.handleRequest(
+			new Request(`https://app.example.com/auth/oauth/callback/mock?code=c&state=${state}`),
+		);
+		expect(res?.status).toBe(403);
+		expect(res?.headers.get("set-cookie")).toBeNull();
 	});
 });

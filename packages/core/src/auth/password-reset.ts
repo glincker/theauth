@@ -34,7 +34,11 @@ import { usernameAccounts, users } from "../db/schema.js";
 import type { RevocationBus } from "../mcp/revocation-bus.js";
 import type { AuthError, Result, TheAuthError } from "../mcp/types.js";
 import type { SessionManager } from "../session/session.js";
-import { settleContestedAccount } from "./email-claim.js";
+import {
+	confirmChangedAddress,
+	settleContestedAccount,
+	settleUnprovenAccount,
+} from "./email-claim.js";
 import { normalizeEmail } from "./normalize-email.js";
 import type { OneTimeTokenModule } from "./one-time-token.js";
 import type { OtpService } from "./otp.js";
@@ -55,6 +59,12 @@ export interface PasswordResetConfig {
 
 	/** Token TTL in seconds. Default: 3600 (1 hour). Keep it short: reset tokens are high-value targets. */
 	tokenTtlSeconds?: number;
+
+	/**
+	 * Keep passkeys, linked providers, second factors, API keys, agents and sessions when a reset
+	 * is the first proof of the address. Default false. Accounts signed up for again are cleared either way.
+	 */
+	keepUnverifiedCredentials?: boolean;
 
 	/** Revoke all sessions on reset. Default: true, so an attacker holding a stolen session is kicked out too. */
 	revokeSessionsOnReset?: boolean;
@@ -272,14 +282,20 @@ export function createPasswordResetModule(
 			.from(users)
 			.where(eq(users.id, accountUserId));
 		if (owner && normalizeEmail(owner.email) === normalizeEmail(email)) {
-			// A reset token proves the mailbox, so a contested account is cleared before the new password.
-			const contested = await settleContestedAccount(db, accountUserId, {
-				revokeSessions: (id) => sessionManager.revokeAll(id),
+			// A reset token proves the mailbox, so what was added before the proof goes first.
+			const effects = {
+				revokeSessions: (id: string) => sessionManager.revokeAll(id),
 				revocations,
-			});
-			if (contested) {
+			};
+			const cleared =
+				(await settleContestedAccount(db, accountUserId, effects)) ||
+				(!config.keepUnverifiedCredentials &&
+					(await settleUnprovenAccount(db, accountUserId, effects)));
+			if (cleared) {
 				await db.update(users).set({ emailVerified: 1 }).where(eq(users.id, accountUserId));
 			}
+			// A token mailed to the new address of a moved account proves it.
+			await confirmChangedAddress(db, accountUserId);
 		}
 
 		const newHash = await pbkdf2Hash(newPassword, undefined, config.pbkdf2Iterations);

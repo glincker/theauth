@@ -21,9 +21,6 @@ async function parseBody(request: Request): Promise<Record<string, unknown>> {
 	}
 }
 
-// Admin roles that can perform privileged member management actions.
-const ADMIN_ROLES = new Set(["owner", "admin"]);
-
 const outranked = (): Response =>
 	jsonResponse({ error: "That role or member holds permissions you do not" }, 403);
 
@@ -97,13 +94,13 @@ export function organization(config?: OrgConfig): TheAuthPlugin {
 			});
 
 			// POST /auth/org/:id/invite
-			// Invites a user by email to an organization. Requires admin or owner role.
+			// Invites a user by email to an organization. Needs members:invite.
 			ctx.addEndpoint({
 				method: "POST",
 				path: "/auth/org/:id/invite",
 				metadata: {
 					requireAuth: true,
-					description: "Invite a user to the organization (admin or owner only)",
+					description: "Invite a user to the organization (needs members:invite)",
 				},
 				async handler(request, endpointCtx) {
 					const user = await endpointCtx.getUser(request);
@@ -120,10 +117,8 @@ export function organization(config?: OrgConfig): TheAuthPlugin {
 						return jsonResponse({ error: "Missing organization ID in path" }, 400);
 					}
 
-					// Verify caller has admin or owner role in this org.
-					const member = await module.getMember(orgId, user.id);
-					if (!member || !ADMIN_ROLES.has(member.role)) {
-						return jsonResponse({ error: "Admin or owner role required" }, 403);
+					if (!(await module.hasPermission(orgId, user.id, "members:invite"))) {
+						return jsonResponse({ error: "Permission members:invite required" }, 403);
 					}
 
 					const body = await parseBody(request);
@@ -189,13 +184,13 @@ export function organization(config?: OrgConfig): TheAuthPlugin {
 			});
 
 			// PATCH /auth/org/:id/members/:userId
-			// Updates a member's role. Requires admin or owner.
+			// Updates a member's role. Needs members:roles.
 			ctx.addEndpoint({
 				method: "PATCH",
 				path: "/auth/org/:id/members/:userId",
 				metadata: {
 					requireAuth: true,
-					description: "Update a member's role (admin or owner only)",
+					description: "Update a member's role (needs members:roles)",
 				},
 				async handler(request, endpointCtx) {
 					const user = await endpointCtx.getUser(request);
@@ -213,9 +208,8 @@ export function organization(config?: OrgConfig): TheAuthPlugin {
 						return jsonResponse({ error: "Missing organization ID or user ID in path" }, 400);
 					}
 
-					const callerMember = await module.getMember(orgId, user.id);
-					if (!callerMember || !ADMIN_ROLES.has(callerMember.role)) {
-						return jsonResponse({ error: "Admin or owner role required" }, 403);
+					if (!(await module.hasPermission(orgId, user.id, "members:roles"))) {
+						return jsonResponse({ error: "Permission members:roles required" }, 403);
 					}
 
 					const body = await parseBody(request);
@@ -243,13 +237,13 @@ export function organization(config?: OrgConfig): TheAuthPlugin {
 			});
 
 			// DELETE /auth/org/:id/members/:userId
-			// Removes a member from the organization. Requires admin or owner.
+			// Removes a member from the organization. Needs members:remove.
 			ctx.addEndpoint({
 				method: "DELETE",
 				path: "/auth/org/:id/members/:userId",
 				metadata: {
 					requireAuth: true,
-					description: "Remove a member from the organization (admin or owner only)",
+					description: "Remove a member from the organization (needs members:remove)",
 				},
 				async handler(request, endpointCtx) {
 					const user = await endpointCtx.getUser(request);
@@ -267,9 +261,8 @@ export function organization(config?: OrgConfig): TheAuthPlugin {
 						return jsonResponse({ error: "Missing organization ID or user ID in path" }, 400);
 					}
 
-					const callerMember = await module.getMember(orgId, user.id);
-					if (!callerMember || !ADMIN_ROLES.has(callerMember.role)) {
-						return jsonResponse({ error: "Admin or owner role required" }, 403);
+					if (!(await module.hasPermission(orgId, user.id, "members:remove"))) {
+						return jsonResponse({ error: "Permission members:remove required" }, 403);
 					}
 
 					if (!(await mayManageMember(module, orgId, user.id, targetUserId))) return outranked();

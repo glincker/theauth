@@ -168,10 +168,21 @@ export function registerEmailPasswordEndpoints(
 		{ rateLimit: { window: 60, max: 10 } },
 	);
 
-	post("/auth/email/verify", "Verify an email address with the emailed token", async (b) => {
-		const { passwordResetRequired, ...user } = await module.verifyEmail(str(b.token));
-		return json({ verified: true, user, ...(passwordResetRequired && { passwordResetRequired }) });
-	});
+	post(
+		"/auth/email/verify",
+		"Verify an email address with the emailed token",
+		async (b, request, ctx) => {
+			const sessionUserId = (await ctx.getUser(request))?.id;
+			const { passwordResetRequired, ...user } = await module.verifyEmail(str(b.token), {
+				...(sessionUserId && { sessionUserId }),
+			});
+			return json({
+				verified: true,
+				user,
+				...(passwordResetRequired && { passwordResetRequired }),
+			});
+		},
+	);
 
 	post(
 		"/auth/email/resend-verification",

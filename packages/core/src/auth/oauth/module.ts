@@ -326,10 +326,11 @@ export function createOAuthModule(db: Database, config: OAuthModuleConfig): OAut
 				.set({
 					userId,
 					accessToken: await sealer.seal(existing.id, "access", tokens.accessToken),
+					// A stored token never follows an unassigned row to its new owner.
 					refreshToken: await sealedRefresh(
 						existing.id,
 						tokens.refreshToken,
-						existing.refreshToken,
+						linkOp === "create" ? null : existing.refreshToken,
 					),
 					expiresAt: linkExpiry,
 					updatedAt: now,

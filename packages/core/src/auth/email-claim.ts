@@ -37,6 +37,7 @@ import type { RevocationBus } from "../mcp/revocation-bus.js";
 import { endRememberedDevices } from "../session/persistent/cascade.js";
 import { vaultConnections, vaultConsents } from "../vault/schema.js";
 import { normalizeEmail } from "./normalize-email.js";
+import { OAUTH_LINK } from "./oauth/link-flow.js";
 import { MOBILE_EXCHANGE } from "./oauth/mobile.js";
 import { oauthAccounts } from "./oauth/schema.js";
 import { publishUserRevocation, revokeOwnedAgents } from "./user-revocation.js";
@@ -66,6 +67,16 @@ export interface ClaimOptions {
 	 * before it creates credentials.
 	 */
 	keepUnverifiedCredentials?: boolean;
+}
+
+/** What a sweep leaves in place. */
+export interface KeepOptions {
+	/** Leaves the password rows, unusable, so a new password can fill them. */
+	keepPasswordRows?: boolean;
+	/** Leaves passwords as they are. */
+	keepPasswords?: boolean;
+	/** Leaves authenticator enrolment and backup codes, so sign-in still asks for them. */
+	keepSecondFactors?: boolean;
 }
 
 /** What a claim needs from the instance to end access that lives outside the database. */
@@ -104,12 +115,17 @@ async function clearIfPresent(run: () => Promise<unknown>): Promise<void> {
 	}
 }
 
-/** Sign-in codes already minted for the account: redeeming one would open a fresh session. */
-async function dropPendingMobileCodes(db: Database, userId: string): Promise<void> {
+/** Sign-in codes and account links already in flight: redeeming one would restore access. */
+async function dropPendingOAuthFlows(db: Database, userId: string): Promise<void> {
 	const pending = await db
 		.select({ id: oneTimeTokens.id, metadata: oneTimeTokens.metadata })
 		.from(oneTimeTokens)
-		.where(and(eq(oneTimeTokens.identifier, MOBILE_EXCHANGE), eq(oneTimeTokens.used, false)));
+		.where(
+			and(
+				inArray(oneTimeTokens.identifier, [MOBILE_EXCHANGE, OAUTH_LINK]),
+				eq(oneTimeTokens.used, false),
+			),
+		);
 	const ids = pending.filter((row) => row.metadata?.userId === userId).map((row) => row.id);
 	if (ids.length > 0) await db.delete(oneTimeTokens).where(inArray(oneTimeTokens.id, ids));
 }
@@ -118,7 +134,7 @@ async function clearCredentials(
 	db: Database,
 	userId: string,
 	{ revokeSessions, revocations }: ClaimEffects,
-	keepPasswordRows = false,
+	{ keepPasswordRows = false, keepPasswords = false, keepSecondFactors = false }: KeepOptions = {},
 ): Promise<void> {
 	const run = async (steps: (() => Promise<unknown>)[]) => {
 		for (const step of steps) await clearIfPresent(step);
@@ -134,7 +150,7 @@ async function clearCredentials(
 	const nowSeconds = () => Math.floor(Date.now() / 1000);
 	const emailRow = eq(emailAccounts.userId, userId);
 	// Whatever can start a new sign-in goes before the sessions.
-	const logins: (() => Promise<unknown>)[] = [
+	const passwords: (() => Promise<unknown>)[] = [
 		// The row stays so the owner can set a password through the reset flow.
 		() =>
 			db
@@ -153,9 +169,12 @@ async function clearCredentials(
 						.set({ passwordHash: "cleared", updatedAt: new Date() })
 						.where(eq(usernameAccounts.userId, userId))
 				: db.delete(usernameAccounts).where(eq(usernameAccounts.userId, userId)),
+	];
+	const logins: (() => Promise<unknown>)[] = [
+		...(keepPasswords ? [] : passwords),
 		() => db.delete(oauthAccounts).where(eq(oauthAccounts.userId, userId)),
 		() => db.delete(passkeyCredentials).where(eq(passkeyCredentials.userId, userId)),
-		() => dropPendingMobileCodes(db, userId),
+		() => dropPendingOAuthFlows(db, userId),
 		() => db.delete(oauthAuthorizationCodes).where(eq(oauthAuthorizationCodes.userId, userId)),
 		() => db.delete(oidcAuthCodes).where(eq(oidcAuthCodes.userId, userId)),
 		() => db.delete(oauthAccessTokens).where(eq(oauthAccessTokens.userId, userId)),
@@ -175,7 +194,9 @@ async function clearCredentials(
 		await endRememberedDevices(db, userId, "mailbox_claimed");
 	};
 	const held: (() => Promise<unknown>)[] = [
-		() => db.delete(totpRecords).where(eq(totpRecords.userId, userId)),
+		...(keepSecondFactors
+			? []
+			: [() => db.delete(totpRecords).where(eq(totpRecords.userId, userId))]),
 		() => db.delete(trustedDevices).where(eq(trustedDevices.userId, userId)),
 		() => db.delete(apiKeys).where(eq(apiKeys.userId, userId)),
 		() => db.delete(oidcRefreshTokens).where(eq(oidcRefreshTokens.userId, userId)),
@@ -446,8 +467,23 @@ export async function settleContestedAccount(
 ): Promise<boolean> {
 	if (!(await isContested(db, userId))) return false;
 	const clear = !(await isAddressChanged(db, userId)) && !(await isMailboxProven(db, userId));
-	if (clear) await clearCredentials(db, userId, effects, true);
+	if (clear) await clearCredentials(db, userId, effects, { keepPasswordRows: true });
 	// Last, so a failed sweep is retried by the next proof.
 	await dropContest(db, userId);
 	return clear;
+}
+
+/**
+ * Call when a mailed token is redeemed. On an address nobody had shown control of, whatever
+ * `keep` does not name is removed. Returns true then.
+ */
+export async function settleUnprovenAccount(
+	db: Database,
+	userId: string,
+	effects: ClaimEffects = {},
+	keep: KeepOptions = { keepPasswordRows: true },
+): Promise<boolean> {
+	if ((await isAddressChanged(db, userId)) || (await isMailboxProven(db, userId))) return false;
+	await clearCredentials(db, userId, effects, keep);
+	return true;
 }

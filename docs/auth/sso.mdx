@@ -169,7 +169,11 @@ const { user, orgId } = await theauth.sso!.handleOidcCallback(connection.id, cod
 // user.id, user.email, user.name
 ```
 
-OIDC discovery is fetched automatically from `issuer/.well-known/openid-configuration`. The `id_token` is verified using the IdP's JWKS endpoint. `getOidcAuthUrl` also accepts a `nonce` as a third argument, and `handleOidcCallback` accepts `expectedNonce` as a third argument. Use `theauth.sso.generateState()` and `validateState(state)` to create and check short-lived state tokens (`stateTtlSeconds`, default 300).
+OIDC discovery is fetched automatically from `issuer/.well-known/openid-configuration`. The `id_token` is verified using the IdP's JWKS endpoint. `getOidcAuthUrl` also accepts a `nonce` as a third argument, and `handleOidcCallback` accepts `expectedNonce` as a third argument. When you call these methods yourself, store the state and nonce for the browser, check both on the way back and use each once.
+
+The HTTP routes do this for you. `GET /auth/sso/oidc/:id` issues a single-use state and a nonce and sets a cookie; the callback requires that state, cookie and nonce (`stateTtlSeconds`, default 600). A `state` query parameter you pass to the first route comes back as `relayState` in the callback result. The provider callback must reach the same host that started the sign-in.
+
+`GET /auth/sso/saml/:id` also sets a `SameSite=None; Secure` cookie, and the ACS route requires it when a `RelayState` comes back. Set `samlBrowserBinding: false` if the sign-in starts on another host than the ACS URL or is started with `getSamlAuthUrl`. Sign-in starts are limited per connection and client IP (`startRateLimitMax`, default 100 per window), only when the client IP is known from `trustedProxy`.
 
 ## Endpoints
 
@@ -189,12 +193,12 @@ const theauth = await createTheAuth({
   database: { provider: 'sqlite-native', url: 'theauth.db' },
   sso: {
     saml: [okta],
-    authorizeConnectionRoutes: async (request) => isAdminRequest(request), // your own check // [!code highlight]
+    authorizeConnectionRoutes: async (request, context) => isOrgAdmin(request, context?.orgId), // your own check // [!code highlight]
   },
 });
 ```
 
-The connection routes answer `403` with code `SSO_CONNECTION_ROUTE_FORBIDDEN` when the function resolves `false` or throws. It receives a clone of the request, so it can read the body. The check is a yes or no for the whole request: to limit an admin to one org, read the org id (or connection id) from the request and compare it yourself.
+The connection routes answer `403` with code `SSO_CONNECTION_ROUTE_FORBIDDEN` when the function resolves `false` or throws. It receives a clone of the request, so it can read the body. The second argument carries the `orgId` the request touches, so you can limit an admin to one org. It is undefined when the connection does not exist: refuse in that case. Impersonation sessions are refused before the function runs.
 
 Without `authorizeConnectionRoutes`, the connection routes need the session of an `admin.adminUserIds` member: 401 without a session, 403 for anyone else. The direct methods (`createConnection`, `listConnections`, `removeConnection`) are never gated. A connection claims an email domain, so check domain ownership before letting organization admins create one.
 
@@ -208,7 +212,7 @@ Without `authorizeConnectionRoutes`, the connection routes need the session of a
 | GET | `/auth/sso/oidc/:connectionId` | Initiate OIDC login (302 redirect, optional `state` and `nonce` query) |
 | GET | `/auth/sso/oidc/:connectionId/callback` | OIDC callback, returns the identity as JSON |
 
-Failed logins return `401` (or `429` when rate limited, by default 10 attempts per connection per 60 seconds, set with `rateLimitMax` and `rateLimitWindowSeconds`) with `{ error, code }`. Pass `onAuditEvent` in the `sso` config to receive login success and failure events.
+Failed logins return `401` (or `429` when rate limited, by default 10 failed attempts per connection and client IP per 60 seconds; the IP comes from `trustedProxy`, and without it a valid login is never refused, set with `rateLimitMax` and `rateLimitWindowSeconds`) with `{ error, code }`. Pass `onAuditEvent` in the `sso` config to receive login success and failure events.
 
 ## Related
 

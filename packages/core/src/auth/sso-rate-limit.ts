@@ -1,4 +1,6 @@
-/** In-memory fixed-window rate limiter for SSO login attempts. */
+/** In-memory limiter for failed SSO login attempts. */
+
+import { SSO_ERROR, SsoError } from "./sso-types.js";
 
 interface RateLimitEntry {
 	timestamps: number[];
@@ -14,22 +16,18 @@ export class RateLimiter {
 		this.windowMs = windowSeconds * 1000;
 	}
 
-	check(key: string): boolean {
+	private recent(key: string): number[] {
 		const now = Date.now();
-		const entry = this.entries.get(key);
+		return (this.entries.get(key)?.timestamps ?? []).filter((t) => now - t < this.windowMs);
+	}
 
-		if (!entry) {
-			this.entries.set(key, { timestamps: [now] });
-			return true;
-		}
+	/** True once `key` has used up its failed attempts for the window. */
+	blocked(key: string): boolean {
+		return this.recent(key).length >= this.maxAttempts;
+	}
 
-		entry.timestamps = entry.timestamps.filter((t) => now - t < this.windowMs);
-		if (entry.timestamps.length >= this.maxAttempts) {
-			return false;
-		}
-
-		entry.timestamps.push(now);
-		return true;
+	fail(key: string): void {
+		this.entries.set(key, { timestamps: [...this.recent(key), Date.now()] });
 	}
 
 	prune(): void {
@@ -40,5 +38,34 @@ export class RateLimiter {
 				this.entries.delete(key);
 			}
 		}
+	}
+}
+
+/**
+ * Runs a login check counting failures only, so nobody can use up a tenant's budget for others.
+ * A known client is refused up front once over budget. Without one, a valid response still passes.
+ */
+export async function limitFailures<T>(
+	limiter: RateLimiter,
+	connectionKey: string,
+	clientKey: string | undefined,
+	onLimited: () => void,
+	run: () => Promise<T>,
+): Promise<T> {
+	const key = clientKey ? `${connectionKey}:${clientKey}` : connectionKey;
+	const refuse = (): never => {
+		onLimited();
+		throw new SsoError(
+			SSO_ERROR.RATE_LIMITED,
+			"Too many SSO login attempts. Please try again later.",
+		);
+	};
+	if (clientKey && limiter.blocked(key)) refuse();
+	try {
+		return await run();
+	} catch (err) {
+		if (limiter.blocked(key)) refuse();
+		limiter.fail(key);
+		throw err;
 	}
 }

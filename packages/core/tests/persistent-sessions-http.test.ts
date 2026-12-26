@@ -133,7 +133,7 @@ describe("remember cookie", () => {
 		const intent = start.cookies[INTENT_COOKIE];
 		expect(intent).toBeTruthy();
 		const carried = await call(world, "GET", `/auth/oauth/callback/mock?code=c&state=${state}`, {
-			cookies: { [INTENT_COOKIE]: intent },
+			cookies: { ...start.cookies },
 		});
 		expect(carried.cookies[REMEMBER_COOKIE]).toBeTruthy();
 		expect(carried.cleared).toContain(INTENT_COOKIE);

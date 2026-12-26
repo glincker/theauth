@@ -244,7 +244,7 @@ describe("headless organization invitations", () => {
 
 const ROLES = [
 	{ name: "owner", permissions: ["org:delete", "members:invite", "members:roles"] },
-	{ name: "admin", permissions: ["members:invite", "members:roles"] },
+	{ name: "admin", permissions: ["members:invite", "members:roles", "roles:manage"] },
 	{ name: "billing", permissions: ["org:delete"] },
 	{ name: "member", permissions: [] },
 ];

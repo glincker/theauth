@@ -5592,7 +5592,8 @@ Errors are `{ error: { code, message } }` with one of `INVALID_EMAIL`, `INVALID_
 
 - **Verification on (default).** Sign-up creates the account and sends the email, but creates no session. Sign-in checks the password first and only then answers `EMAIL_NOT_VERIFIED`, so someone who guesses an address learns nothing.
 - **Taken addresses look new.** Sign-up for an address that already has a user answers the same `201 { verificationRequired: true }`. It never attaches a password to the existing user, so an address that signed up through Google cannot be claimed by someone else. A password account that is still unverified gets a fresh verification email; its password does not change.
-- **A reset proves the inbox.** A completed reset through `POST /auth/email/reset-password` marks the address verified and replaces the password. It ends sessions according to `passwordReset.revokeSessionsOnReset` (default on), and other sign-in methods (linked providers, passkeys) stay. Only a contested account, one someone signed up for again with a different password while it was unverified, has its earlier credentials removed. Keep `requireVerification` on (the default) so a password cannot sign in until its address is proven.
+- **A reset proves the inbox.** A completed reset through `POST /auth/email/reset-password` marks the address verified and replaces the password. It ends sessions according to `passwordReset.revokeSessionsOnReset` (default on). If the address had never been verified, the reset also removes what was added before that proof: linked providers, passkeys, second factors, API keys, agents and sessions. Set `passwordReset.keepUnverifiedCredentials: true` to keep them. On a verified account they stay. A contested account, one someone signed up for again with a different password while it was unverified, is always cleared.
+- **A verification link keeps the password.** On first verification it keeps the password and second factors and removes linked providers, passkeys, API keys, agents and sessions, unless the request carries that account's own session or `emailVerification.keepUnverifiedCredentials` is set. Keep `requireVerification` on (the default) so a password cannot sign in until its address is proven.
 - **Lockout and rate limits** follow the [username module](#failed-sign-in-lockout) (`emailPassword.lockout`, same defaults) and each route has a per-IP limit.
 - **Credentials** live in the same table as username accounts, so password reset, forced password change and two-factor through the gate work unchanged. Accounts imported with `theauth migrate` (credential keyed by the lowercase address) sign in here too.
 
@@ -5663,6 +5664,8 @@ It registers `POST /auth/sign-up`, `/auth/sign-in`, `/auth/verify-email`, `/auth
 A password change ends all of the user's sessions. If the request presented one, the response carries a replacement `session` that expires no later than the old one, with `session.token` included only for `Authorization: Bearer` requests. A cookie caller gets the new token in the cookie only. Set `revokeSessionsOnPasswordChange: false` to leave sessions in place. This applies to the plugin and to the core `emailPassword` and `username` modules.
 
 The plugin handles a repeated sign-up for an unverified address the same way: `POST /auth/verify-email` answers with `passwordResetRequired: true`.
+
+The plugin also treats the first mailbox proof like the core routes do. A reset on a never-verified address removes linked providers, passkeys, second factors, API keys, agents and sessions; a verification link keeps the password and second factors and removes the rest. Set `keepUnverifiedCredentials: true` to keep them.
 
 ## Option 1b: Username as the identifier
 
@@ -8184,10 +8187,10 @@ The plugin registers these routes (relative to the adapter prefix):
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/auth/oauth/authorize/:provider` | Redirects (302) to the provider. Rate limited to 20 requests per minute. |
+| `GET` | `/auth/oauth/authorize/:provider` | Redirects (302) to the provider and sets a short-lived cookie that the callback requires. Rate limited to 20 requests per minute. |
 | `GET` | `/auth/oauth/callback/:provider` | Handles the provider callback, creates a session, and redirects. |
 | `GET` | `/auth/oauth/providers` | Lists configured providers as `{ providers: [{ id, name }] }`. |
-| `POST` | `/auth/oauth/link` | Links a provider account to the signed-in user. Requires authentication. Body: `{ provider, userInfo, tokens }`. |
+| `POST` | `/auth/oauth/link` | Starts linking a provider account to the signed-in user. Requires authentication. Body: `{ provider }`. Answers `{ url }`. |
 | `GET` | `/auth/oauth/accounts` | Lists the signed-in user's linked accounts, without token material. |
 | `DELETE` | `/auth/oauth/accounts/:provider` | Unlinks an account. Refused with 409 `last_credential` when it is the user's only sign-in method. |
 
@@ -8205,6 +8208,21 @@ The provider account is identified by the provider's own user ID, so the same pr
 </Info>
 
 ## Account linking
+
+To link another provider from account settings, post to the link route and send the browser to the returned `url`:
+
+```ts
+const res = await fetch("/auth/oauth/link", {
+  method: "POST",
+  credentials: "include",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ provider: "github" }),
+});
+const { url } = await res.json();
+window.location.assign(url);
+```
+
+The route sets a cookie that the callback requires, so the flow has to finish in the browser that started it. The callback links whatever account the provider returns and redirects to `{baseUrl}/?linked=<provider>`. It creates no session. The authorize and callback URLs must be on the same host, or the browser will not send the cookie back.
 
 When the email returned by the provider matches an existing user, theAuth links the provider account to that user only if the provider says the address is verified and the existing user's address is verified too. If either side is unverified, the callback answers 409 and links nothing: the user signs in with their existing method and links the provider from account settings. This stops account pre-hijacking, where someone registers a victim's address first and keeps access after the victim signs in with a provider. Otherwise it creates a new user, with the email marked verified only when the provider vouched for it. Providers that do not report verification (Microsoft, Linear, Cloudflare, PayPal, Kick, Spotify and Apple) never link by email. A user can have several linked providers. Only the email and name are copied onto the user record; the avatar is not stored.
 
@@ -9783,7 +9801,7 @@ Default scope: `identity`. Scopes you pass are added on top of the default.
 
 The `oauth()` plugin matches or creates a theAuth user by email. Because Reddit returns none, a Reddit callback does not produce a session: the provider account is stored without a user, and the callback responds with JSON (`isNewAccount`, `account`, `userInfo`) instead of redirecting. The same happens on later sign-ins with that account.
 
-To support Reddit sign-in you need to collect an email yourself and attach the account to a user, for example with `POST /auth/oauth/link` from an authenticated session or `linkAccount` on a module built with `createOAuthModule`.
+To support Reddit sign-in you need to collect an email yourself and attach the account to a user, for example with the [link flow](/auth/oauth#account-linking) from an authenticated session.
 
 ## Related
 
@@ -12361,14 +12379,14 @@ All plugin routes require an authenticated user.
 |--------|------|-------------|
 | POST | `/auth/org/create` | Create an organization, body `{ name, slug, metadata? }`. The caller becomes owner |
 | GET | `/auth/org/list` | List the caller's organizations as `{ organizations }` |
-| POST | `/auth/org/:id/invite` | Send an invitation, body `{ email, role? }` (default role `member`). Owner or admin only |
+| POST | `/auth/org/:id/invite` | Send an invitation, body `{ email, role? }` (default role `member`). Needs `members:invite` |
 | POST | `/auth/org/:id/members` | List members as `{ members }`. Caller must be a member (this route lists, it does not add) |
-| PATCH | `/auth/org/:id/members/:userId` | Update a member's role, body `{ role }`. Owner or admin only |
-| DELETE | `/auth/org/:id/members/:userId` | Remove a member. Owner or admin only |
+| PATCH | `/auth/org/:id/members/:userId` | Update a member's role, body `{ role }`. Needs `members:roles` |
+| DELETE | `/auth/org/:id/members/:userId` | Remove a member. Needs `members:remove` |
 
 ### `theauth.org.handleRequest` (module)
 
-The module's own handler serves a larger set of paths for the signed-in user and answers 401 without one (a standalone module may opt into `trustedServerUse`). Reads need membership, changes need an owner or admin, and only an owner can grant or change the `owner` role. Nobody can create, hand out, change or revoke a role holding permissions they do not hold (the same rule applies to the `organization()` plugin). An invitation is accepted only by the account with the invited email, once that address is verified; set `allowUnverifiedInvitationAccept: true` to skip the verification requirement.
+The module's own handler serves a larger set of paths for the signed-in user and answers 401 without one (a standalone module may opt into `trustedServerUse`). Reads need membership, and each change needs its permission: `org:manage`, `org:delete`, `members:invite` (also for adding members and listing or revoking invitations), `members:roles`, `members:remove` or `roles:manage`. With the default roles an `admin` can invite, add and remove members, but only an owner can rename the organization, change roles or create them. Anyone may leave. Asking about another member's permissions needs `members:invite`. Only an owner can grant or change the `owner` role. Nobody can create, hand out, change or revoke a role holding permissions they do not hold (the same rule applies to the `organization()` plugin). An invitation is accepted only by the account with the invited email, once that address is verified; set `allowUnverifiedInvitationAccept: true` to skip the verification requirement.
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -12577,7 +12595,11 @@ const { user, orgId } = await theauth.sso!.handleOidcCallback(connection.id, cod
 // user.id, user.email, user.name
 ```
 
-OIDC discovery is fetched automatically from `issuer/.well-known/openid-configuration`. The `id_token` is verified using the IdP's JWKS endpoint. `getOidcAuthUrl` also accepts a `nonce` as a third argument, and `handleOidcCallback` accepts `expectedNonce` as a third argument. Use `theauth.sso.generateState()` and `validateState(state)` to create and check short-lived state tokens (`stateTtlSeconds`, default 300).
+OIDC discovery is fetched automatically from `issuer/.well-known/openid-configuration`. The `id_token` is verified using the IdP's JWKS endpoint. `getOidcAuthUrl` also accepts a `nonce` as a third argument, and `handleOidcCallback` accepts `expectedNonce` as a third argument. When you call these methods yourself, store the state and nonce for the browser, check both on the way back and use each once.
+
+The HTTP routes do this for you. `GET /auth/sso/oidc/:id` issues a single-use state and a nonce and sets a cookie; the callback requires that state, cookie and nonce (`stateTtlSeconds`, default 600). A `state` query parameter you pass to the first route comes back as `relayState` in the callback result. The provider callback must reach the same host that started the sign-in.
+
+`GET /auth/sso/saml/:id` also sets a `SameSite=None; Secure` cookie, and the ACS route requires it when a `RelayState` comes back. Set `samlBrowserBinding: false` if the sign-in starts on another host than the ACS URL or is started with `getSamlAuthUrl`. Sign-in starts are limited per connection and client IP (`startRateLimitMax`, default 100 per window).
 
 ## Endpoints
 
@@ -12597,12 +12619,12 @@ const theauth = await createTheAuth({
   database: { provider: 'sqlite-native', url: 'theauth.db' },
   sso: {
     saml: [okta],
-    authorizeConnectionRoutes: async (request) => isAdminRequest(request), // your own check // [!code highlight]
+    authorizeConnectionRoutes: async (request, context) => isOrgAdmin(request, context?.orgId), // your own check // [!code highlight]
   },
 });
 ```
 
-The connection routes answer `403` with code `SSO_CONNECTION_ROUTE_FORBIDDEN` when the function resolves `false` or throws. It receives a clone of the request, so it can read the body. The check is a yes or no for the whole request: to limit an admin to one org, read the org id (or connection id) from the request and compare it yourself.
+The connection routes answer `403` with code `SSO_CONNECTION_ROUTE_FORBIDDEN` when the function resolves `false` or throws. It receives a clone of the request, so it can read the body. The second argument carries the `orgId` the request touches, so you can limit an admin to one org. It is undefined when the connection does not exist: refuse in that case. Impersonation sessions are refused before the function runs.
 
 Without `authorizeConnectionRoutes`, the connection routes need the session of an `admin.adminUserIds` member: 401 without a session, 403 for anyone else. The direct methods (`createConnection`, `listConnections`, `removeConnection`) are never gated. A connection claims an email domain, so check domain ownership before letting organization admins create one.
 
@@ -12616,7 +12638,7 @@ Without `authorizeConnectionRoutes`, the connection routes need the session of a
 | GET | `/auth/sso/oidc/:connectionId` | Initiate OIDC login (302 redirect, optional `state` and `nonce` query) |
 | GET | `/auth/sso/oidc/:connectionId/callback` | OIDC callback, returns the identity as JSON |
 
-Failed logins return `401` (or `429` when rate limited, by default 10 attempts per connection per 60 seconds, set with `rateLimitMax` and `rateLimitWindowSeconds`) with `{ error, code }`. Pass `onAuditEvent` in the `sso` config to receive login success and failure events.
+Failed logins return `401` (or `429` when rate limited, by default 10 failed attempts per connection and client IP per 60 seconds; the IP comes from `trustedProxy`, and without it a valid login is never refused, set with `rateLimitMax` and `rateLimitWindowSeconds`) with `{ error, code }`. Pass `onAuditEvent` in the `sso` config to receive login success and failure events.
 
 ## Related
 

@@ -33,6 +33,7 @@ export const SSO_ERROR = {
 	OIDC_DISCOVERY_FAILED: "OIDC_DISCOVERY_FAILED",
 	OIDC_TOKEN_EXCHANGE_FAILED: "OIDC_TOKEN_EXCHANGE_FAILED",
 	OIDC_NONCE_MISMATCH: "OIDC_NONCE_MISMATCH",
+	OIDC_STATE_INVALID: "OIDC_STATE_INVALID",
 	OIDC_MISSING_EMAIL: "OIDC_MISSING_EMAIL",
 	STATE_EXPIRED: "SSO_STATE_EXPIRED",
 	RATE_LIMITED: "SSO_RATE_LIMITED",
@@ -49,7 +50,7 @@ export interface SsoConfig {
 	/** Lifetime of a pending SAML AuthnRequest in seconds (default: 600). */
 	samlRequestTtlSeconds?: number;
 	oidc?: OidcProvider[];
-	/** State parameter TTL in seconds (default: 300 = 5 minutes) */
+	/** TTL in seconds of `generateState` tokens (default: 300) and HTTP OIDC sign-ins (default: 600). */
 	stateTtlSeconds?: number;
 	/** Rate limit: max SSO attempts per IP per window (default: 10) */
 	rateLimitMax?: number;
@@ -57,10 +58,22 @@ export interface SsoConfig {
 	rateLimitWindowSeconds?: number;
 	onAuditEvent?: (event: SsoAuditEvent) => void;
 	/**
+	 * The ACS route only accepts a RelayState from the browser that started the sign-in, tracked by a
+	 * `SameSite=None; Secure` cookie (default: true). Set false when the sign-in starts on another host
+	 * than the ACS URL, or is started without the `GET /auth/sso/saml/:id` route.
+	 */
+	samlBrowserBinding?: boolean;
+	/** Sign-in starts per connection and client IP per `rateLimitWindowSeconds` (default: 100). */
+	startRateLimitMax?: number;
+	/**
 	 * Gate for the connection create, list and delete routes of `handleRequest`. They answer 403 when it resolves false or throws.
 	 * Unset, only a signed-in `admin.adminUserIds` member passes. It receives a clone of the request, so reading the body is safe.
 	 */
-	authorizeConnectionRoutes?: (request: Request) => Promise<boolean>;
+	authorizeConnectionRoutes?: (
+		request: Request,
+		/** Organization whose connections the request touches, when it can be told. */
+		context?: { orgId?: string },
+	) => Promise<boolean>;
 }
 
 export interface SamlProvider {
@@ -162,6 +175,7 @@ export interface SsoModule {
 		connectionId: string,
 		code: string,
 		expectedNonce?: string,
+		clientKey?: string,
 	) => Promise<{ user: { id: string; email: string; name?: string }; orgId: string }>;
 	/** Every SSO route, including connection management. See `SsoConfig.authorizeConnectionRoutes`. */
 	handleRequest: (request: Request) => Promise<Response | null>;
@@ -173,6 +187,8 @@ export interface SsoModule {
 
 /** Options for `handleSamlResponse`. A plain string is treated as `expectedRequestId`. */
 export interface SamlResponseOptions {
+	/** Who is asking, such as the client IP. Failed attempts are limited per connection and this key. */
+	clientKey?: string;
 	/** RelayState posted back by the IdP. Resolves the stored AuthnRequest id (single use). */
 	relayState?: string;
 	/** Expected InResponseTo, when the caller tracks AuthnRequest ids itself. */

@@ -1,4 +1,4 @@
-/** A reset clears credentials on a contested account only. A verification link keeps everything. */
+/** A reset on a never verified address clears what was added before the proof. A verification link keeps it. */
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import {
@@ -34,7 +34,7 @@ const CHOSEN = "OwnerChosen123";
 const NEXT = "next@example.com";
 const BEARER = "test-scim-token-secret";
 
-async function setup(emailVerified: 0 | 1) {
+async function setup(emailVerified: 0 | 1, keepUnverifiedCredentials?: boolean) {
 	const { db } = await sessionFixture(["owner"]);
 	await db.update(users).set({ email: EMAIL, emailVerified }).where(eq(users.id, "owner"));
 	const userId = "owner";
@@ -111,6 +111,7 @@ async function setup(emailVerified: 0 | 1) {
 				mailed = token;
 			},
 			revokeSessionsOnReset: false,
+			...(keepUnverifiedCredentials !== undefined && { keepUnverifiedCredentials }),
 		},
 		db,
 		sm,
@@ -235,8 +236,15 @@ const SWEPT = {
 };
 
 describe("password reset on a never verified address", () => {
-	it("keeps sign-in methods, API keys and the authenticator when uncontested", async () => {
+	it("removes sign-in methods, API keys and the authenticator added before the proof", async () => {
 		const t = await setup(0);
+		await t.reset(await t.requestReset());
+		expect(await t.state()).toMatchObject({ ...SWEPT, verified: 1, newPassword: true });
+		expect(await isMailboxProven(t.db, "owner")).toBe(true);
+	});
+
+	it("keeps them when keepUnverifiedCredentials is set and the account is uncontested", async () => {
+		const t = await setup(0, true);
 		await t.reset(await t.requestReset());
 		expect(await t.state()).toMatchObject({ ...KEPT, verified: 0, newPassword: true });
 		expect(await t.secondStep()).toBe("two_factor_required");
@@ -266,7 +274,7 @@ describe("password reset on a never verified address", () => {
 	});
 
 	it("still asks for a valid factor on a challenge issued before a plain reset", async () => {
-		const t = await setup(0);
+		const t = await setup(0, true);
 		const complete = await t.challenge();
 		await t.reset(await t.requestReset());
 		expect(await complete("wrong-code")).toEqual({ ok: false, reason: "invalid_code" });
@@ -299,7 +307,7 @@ describe("password reset on a never verified address", () => {
 		await holdProofForNewAddress(t.db, "owner");
 		await t.db.update(users).set({ emailVerified: 0 }).where(eq(users.id, "owner"));
 		await t.reset(await t.requestReset());
-		expect(await t.state()).toMatchObject({ ...KEPT, verified: 0, newPassword: true });
+		expect(await t.state()).toMatchObject({ ...KEPT, verified: 1, newPassword: true });
 	});
 
 	it("proves nothing with a link mailed to an address the account has left", async () => {
@@ -392,7 +400,7 @@ describe("host tokens that reuse a record's name", () => {
 	});
 
 	it("do not make an account contested", async () => {
-		const t = await setup(0);
+		const t = await setup(0, true);
 		await t.tokens.createToken({ purpose: "custom", identifier: "account-contest:owner" });
 		await t.reset(await t.requestReset());
 		expect(await t.state()).toMatchObject({ ...KEPT, verified: 0 });
@@ -400,9 +408,23 @@ describe("host tokens that reuse a record's name", () => {
 });
 
 describe("verification link on a never verified address", () => {
-	it("keeps the password and the passkey", async () => {
+	const ADDED = { passkeys: 0, links: 0, keys: 0, trusted: 0, sessions: 0, agent: "revoked" };
+
+	it("keeps the password and second factor, and removes what else was added", async () => {
 		const t = await setup(0);
 		expect((await t.verification.verify(await t.requestVerify())).success).toBe(true);
+		expect(await t.state()).toMatchObject({
+			...ADDED,
+			totp: 1,
+			verified: 1,
+			oldPassword: true,
+		});
+	});
+
+	it("keeps everything when the account's own session confirms it", async () => {
+		const t = await setup(0);
+		const token = await t.requestVerify();
+		expect((await t.verification.verify(token, { sessionUserId: "owner" })).success).toBe(true);
 		expect(await t.state()).toMatchObject({ ...KEPT, verified: 1, oldPassword: true });
 	});
 });

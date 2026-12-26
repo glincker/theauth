@@ -20,9 +20,21 @@ export function createSharedProof(db: Database, config: EmailAuthConfig) {
 		throw new Error("TheAuth email: upgrade @glinr/theauth to settle a repeated sign-up.");
 	}
 
+	/** Clears what was added before the first mailbox proof. True when it did. */
+	async function settleUnproven(
+		userId: string,
+		keep?: Parameters<typeof core.settleUnprovenAccount>[3],
+	): Promise<boolean> {
+		if (config.keepUnverifiedCredentials) return false;
+		if (typeof core.settleUnprovenAccount !== "function") {
+			throw new Error("TheAuth email: upgrade @glinr/theauth to 2.2.0 or later.");
+		}
+		return core.settleUnprovenAccount(db, userId, effects, keep);
+	}
+
 	async function confirmAddress(userId: string): Promise<void> {
 		await core.confirmChangedAddress?.(db, userId);
 	}
 
-	return { settle, confirmAddress };
+	return { settle, settleUnproven, confirmAddress };
 }
