@@ -9,7 +9,7 @@
 
 # theAuth: auth library for TypeScript and AI agents
 
-**Your users. Their AI. Your rules.** theAuth lets people sign in to your app, and lets you decide what their AI agents are allowed to do.
+Your users. Their AI. Your rules. theAuth lets people sign in to your app, and lets you decide what their AI agents are allowed to do.
 
 Sign-in for people (email, passkeys, OAuth) and limited, revocable, audited access for their AI agents. TypeScript, self-hosted.
 
