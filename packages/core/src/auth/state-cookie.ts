@@ -4,5 +4,5 @@ export function stateCookieName(prefix: string, state: string): string {
 	return `${prefix}${state.replace(/[^A-Za-z0-9_-]/g, "")}`;
 }
 
-/** Name prefix of the cookie that ties a SAML sign-in to the browser that started it. */
-export const SAML_COOKIE_PREFIX = "theauth_sso_saml_";
+/** Ties a SAML sign-in to the browser that started it. __Host- stops a sibling subdomain planting one. */
+export const SAML_COOKIE_PREFIX = "__Host-theauth_sso_saml_";
