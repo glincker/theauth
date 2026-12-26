@@ -363,6 +363,7 @@ beforeAll(async () => {
 		}),
 	};
 	handler = createTheAuthHandler(auth, {
+		grantablePermissions: "any",
 		mcp,
 		rateLimit: false,
 	});

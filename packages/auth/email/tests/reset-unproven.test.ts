@@ -1,4 +1,4 @@
-/** A reset through the email package clears core credentials on a contested account only. */
+/** The first mailbox proof through the email package clears what was added before it. */
 import { describe, expect, it } from "vitest";
 import { oauthAccounts } from "../../../core/src/auth/oauth/schema.js";
 import { createScimModule } from "../../../core/src/auth/scim.js";
@@ -10,7 +10,7 @@ import {
 	totpRecords,
 	trustedDevices,
 } from "../../../core/src/db/schema.js";
-import { queryRaw } from "../src/db-raw.js";
+import { queryRaw, runRaw } from "../src/db-raw.js";
 import { createEmailAuth } from "../src/email-auth.js";
 import { ErrorCodes } from "../src/errors.js";
 
@@ -20,7 +20,7 @@ const FIRST = "FirstCaller123";
 const CHOSEN = "OwnerChosen123";
 const BEARER = "test-scim-token-secret";
 
-async function setup() {
+async function setup(extra: { keepUnverifiedCredentials?: boolean } = {}) {
 	const verifications: string[] = [];
 	const resets: string[] = [];
 	const db = await createDatabase({ provider: "sqlite", url: ":memory:" });
@@ -35,6 +35,7 @@ async function setup() {
 				resets.push(token);
 			},
 			requireVerification: false,
+			...extra,
 		},
 		db,
 	);
@@ -103,6 +104,10 @@ async function setup() {
 	});
 	const sessionAlive = () =>
 		queryRaw(db, `SELECT id FROM theauth_sessions WHERE id = ?`, [session]).length === 1;
+	/** Proven without redeeming the link, so what was planted is still there. */
+	const prove = () => {
+		runRaw(db, `UPDATE theauth_email_accounts SET email_verified = 1 WHERE user_id = ?`, [user.id]);
+	};
 	const rename = async () => {
 		const res = await createScimModule({ bearerToken: BEARER }, db).handleRequest(
 			new Request(`https://api.example.com/scim/v2/Users/${user.id}`, {
@@ -122,6 +127,7 @@ async function setup() {
 		requestReset,
 		core,
 		sessionAlive,
+		prove,
 		rename,
 		contest,
 		verified,
@@ -130,23 +136,35 @@ async function setup() {
 }
 
 const KEPT = { passkeys: 1, links: 1, keys: 1 };
+const NONE = { passkeys: 0, links: 0, keys: 0 };
 const FACTOR = { backupCodes: ["code-hash"], trusted: 1 };
 
 describe("reset through the email package", () => {
-	it("keeps core credentials and the authenticator on an uncontested account", async () => {
+	it("sweeps a never verified account and marks it verified", async () => {
 		const t = await setup();
+		await t.auth.resetPassword(await t.requestReset(), CHOSEN);
+		expect(await t.core()).toEqual(NONE);
+		expect(await t.secondFactor()).toEqual({ backupCodes: undefined, trusted: 0 });
+		expect(await t.verified()).toBe(true);
+		await expect(t.auth.signIn({ email: EMAIL, password: CHOSEN })).resolves.toBeDefined();
+	});
+
+	it("keeps everything with keepUnverifiedCredentials", async () => {
+		const t = await setup({ keepUnverifiedCredentials: true });
 		await t.auth.resetPassword(await t.requestReset(), CHOSEN);
 		expect(await t.core()).toEqual(KEPT);
 		expect(await t.secondFactor()).toEqual(FACTOR);
-		expect(await t.verified()).toBe(false);
-		await expect(t.auth.signIn({ email: EMAIL, password: CHOSEN })).resolves.toBeDefined();
+		const other = await setup({ keepUnverifiedCredentials: true });
+		await other.verify();
+		expect(await other.core()).toEqual(KEPT);
+		expect(other.sessionAlive()).toBe(true);
 	});
 
 	it("sweeps a contested account, the authenticator included", async () => {
 		const t = await setup();
 		await t.contest();
 		await t.auth.resetPassword(await t.requestReset(), CHOSEN);
-		expect(await t.core()).toEqual({ passkeys: 0, links: 0, keys: 0 });
+		expect(await t.core()).toEqual(NONE);
 		expect(await t.secondFactor()).toEqual({ backupCodes: undefined, trusted: 0 });
 		expect(t.sessionAlive()).toBe(false);
 		await expect(t.auth.signIn({ email: EMAIL, password: CHOSEN })).resolves.toMatchObject({
@@ -156,7 +174,7 @@ describe("reset through the email package", () => {
 
 	it("keeps core credentials on a verified address", async () => {
 		const t = await setup();
-		await t.verify();
+		t.prove();
 		await t.auth.resetPassword(await t.requestReset(), CHOSEN);
 		expect(await t.core()).toEqual(KEPT);
 		expect(await t.secondFactor()).toEqual(FACTOR);
@@ -164,17 +182,19 @@ describe("reset through the email package", () => {
 
 	it("keeps core credentials on a proven account that moved", async () => {
 		const t = await setup();
-		await t.verify();
+		t.prove();
 		await t.rename();
 		await t.auth.resetPassword(await t.requestReset(NEXT), CHOSEN);
 		expect(await t.core()).toEqual(KEPT);
 		expect(await t.secondFactor()).toEqual(FACTOR);
 	});
 
-	it("keeps the password and core credentials on a verification link", async () => {
+	it("keeps the password and second factors on a verification link", async () => {
 		const t = await setup();
 		await expect(t.verify()).resolves.toEqual({ verified: true });
-		expect(await t.core()).toEqual(KEPT);
+		expect(await t.core()).toEqual(NONE);
+		expect((await t.secondFactor()).backupCodes).toEqual(FACTOR.backupCodes);
+		expect(t.sessionAlive()).toBe(false);
 		await expect(t.auth.signIn({ email: EMAIL, password: FIRST })).resolves.toBeDefined();
 	});
 

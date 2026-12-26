@@ -42,6 +42,7 @@ export function makeHarness(config: Partial<McpConfig> = {}): Harness {
 			signingSecret: SECRET,
 			resource: RESOURCE,
 			scopes: ["mcp:read", "mcp:write", "mcp:admin"],
+			skipConsent: true,
 			jtiDenylist: createInMemoryJtiDenylist(),
 			...config,
 		},

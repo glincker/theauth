@@ -61,7 +61,7 @@ Every `evaluate()` call returns a `PolicyDecision`. Never throw on a denied deci
 
 ### Direct and delegated permissions
 
-For agent subjects, the engine fetches permissions stored directly on the agent (via the `permissions` table) and permissions received through active, non-expired delegation chains. Delegated permissions reach the engine with their constraints, and the constraints are applied. `delegate()` stores them narrowed against the parent: `requireApproval` is OR-ed, `maxCallsPerHour` takes the lower value, and `allowedArgPatterns` and `ipAllowlist` are intersected. A permission whose constraint requires approval makes the decision `escalate`, not `deny`.
+For agent subjects, the engine fetches permissions stored directly on the agent (via the `permissions` table) and permissions received through active, non-expired delegation chains. Delegated permissions reach the engine with their constraints, and the constraints are applied. `delegate()` stores them narrowed against the parent: `requireApproval` is OR-ed, `maxCallsPerHour` takes the lower value, `allowedArgPatterns` from both sides must all match, and `ipAllowlist` keeps the overlap. A permission whose constraint requires approval makes the decision `escalate`, not `deny`, unless its time window, IP allowlist or another constraint already fails, which denies. An approval is bound to every argument of the call, including names such as `approvalId`.
 
 Unlike `authorize()`, the engine evaluates every matching permission (not just the first) and combines the results.
 

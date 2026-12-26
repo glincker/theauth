@@ -1,3 +1,4 @@
+import { databaseHooksFromConfig } from "../hooks/user-update-hooks.js";
 import { json, parseBody, parseRememberMe } from "../plugin/helpers.js";
 import type { TheAuthPlugin } from "../plugin/types.js";
 import type { MagicLinkConfig } from "./magic-link.js";
@@ -26,7 +27,7 @@ export function magicLink(config: MagicLinkConfig): TheAuthPlugin {
 				ctx.db,
 				ctx.sessionManager,
 				ctx.signInGate,
-				undefined,
+				databaseHooksFromConfig(ctx.config),
 				ctx.revocations,
 			);
 

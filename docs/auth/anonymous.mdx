@@ -82,6 +82,8 @@ The body takes `email` (required) and `name`. It does not take a password, so af
 | 401 | No authenticated session |
 | 500 | Any other failure, including an email that is already taken |
 
+The address is trimmed and lowercased. An invalid address, or one ending in `@phone.local`, `@username.local` or `@theauth.anonymous`, is refused with `400`.
+
 ## Guest cleanup
 
 Anonymous accounts that are never upgraded accumulate. The plugin does not schedule cleanup and does not expose the cleanup function. Use the module directly, with the instance's database and session manager:

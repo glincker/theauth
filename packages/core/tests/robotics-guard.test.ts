@@ -22,7 +22,7 @@ describe("guardRobotCommand", () => {
 		];
 		expect(call[0]).toBe("https://auth.example.com/api/auth/authorize/token");
 		expect((call[1].headers as Record<string, string>).authorization).toBe("Bearer tok");
-		expect(JSON.parse(String(call[1].body))).toEqual(cmd);
+		expect(JSON.parse(String(call[1].body))).toEqual({ ...cmd, arguments: {} });
 	});
 
 	it("forwards arguments and approvalId and accepts a token function", async () => {

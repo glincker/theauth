@@ -36,6 +36,7 @@ import type { RevocationBus } from "../mcp/revocation-bus.js";
 import { endRememberedDevices } from "../session/persistent/cascade.js";
 import { anonymizedEmail } from "./gdpr-anon.js";
 import { runDeleteUser } from "./gdpr-delete.js";
+import { eraseOidcGrants } from "./user-revocation.js";
 
 export interface UserDataExport {
 	user: { id: string; email: string; name: string | null; createdAt: string };
@@ -224,7 +225,9 @@ export function createGdprModule(
 		await endRememberedDevices(db, userId, "user_anonymized", { erase: true });
 		// Credentials first and the user row last in the same group: the anonymous address is the
 		// "done" flag, so a half run (no atomic batch) is finished by calling again.
+		await eraseOidcGrants(db, userId);
 		await applyWriteOps(db, [
+			{ op: "delete", model: "apiKeys", where: [{ field: "userId", op: "eq", value: userId }] },
 			{ op: "delete", model: "totpRecords", where: [{ field: "userId", op: "eq", value: userId }] },
 			{
 				op: "delete",

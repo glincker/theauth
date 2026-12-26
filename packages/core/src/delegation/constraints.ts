@@ -1,10 +1,9 @@
+import { ipEntryCovers } from "../policy/abac.js";
 import { narrowAttestationConstraint } from "../policy/attestation-constraint.js";
 import type { PermissionConstraints } from "../types.js";
 
 // Deny-all representations. abac.ts reads an empty list as "no constraint", so
 // an empty intersection has to be a non-empty value that can never match.
-// A regex that matches nothing: every string argument fails it.
-const DENY_ALL_ARG_PATTERN = "(?!)";
 // An out-of-range prefix never matches any IP, and a missing IP is denied too.
 const DENY_ALL_IP_ENTRY = "0.0.0.0/33";
 // parseClock in abac.ts rejects "24:00", so the window never contains any time.
@@ -33,17 +32,24 @@ export function narrowConstraints(
 		out.maxCallsPerHour = a.maxCallsPerHour ?? b.maxCallsPerHour;
 	}
 
-	// Patterns: both sides present means the common ones; if nothing is common
-	// the result denies everything (an empty list would read as "no restriction").
-	if (a.allowedArgPatterns && b.allowedArgPatterns) {
-		const common = b.allowedArgPatterns.filter((p) => a.allowedArgPatterns?.includes(p));
-		out.allowedArgPatterns = common.length > 0 ? common : [DENY_ALL_ARG_PATTERN];
-	} else if (a.allowedArgPatterns || b.allowedArgPatterns) {
-		out.allowedArgPatterns = a.allowedArgPatterns ?? b.allowedArgPatterns;
+	// Every pattern must match (abac.ts), so the stricter list is the union.
+	if (a.allowedArgPatterns || b.allowedArgPatterns) {
+		out.allowedArgPatterns = [
+			...new Set([...(a.allowedArgPatterns ?? []), ...(b.allowedArgPatterns ?? [])]),
+		];
 	}
 
 	if (a.ipAllowlist && a.ipAllowlist.length > 0 && b.ipAllowlist && b.ipAllowlist.length > 0) {
-		const common = b.ipAllowlist.filter((ip) => a.ipAllowlist?.includes(ip));
+		// Where one entry contains the other, the overlap is the narrower one.
+		const common = [
+			...new Set(
+				b.ipAllowlist.flatMap((y) =>
+					(a.ipAllowlist ?? []).flatMap((x) =>
+						ipEntryCovers(x, y) ? [y] : ipEntryCovers(y, x) ? [x] : [],
+					),
+				),
+			),
+		];
 		out.ipAllowlist = common.length > 0 ? common : [DENY_ALL_IP_ENTRY];
 	} else if (a.ipAllowlist?.length || b.ipAllowlist?.length) {
 		out.ipAllowlist = a.ipAllowlist?.length ? a.ipAllowlist : b.ipAllowlist;

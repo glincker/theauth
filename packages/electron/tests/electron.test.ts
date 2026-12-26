@@ -463,6 +463,11 @@ describe("openOAuthWindow callback flow", () => {
 	});
 });
 
+const trustedEvent = (url = "file:///app/index.html", parent: unknown = null) => ({
+	reply: vi.fn(),
+	senderFrame: { url, parent },
+});
+
 describe("setupTheAuthIpc", () => {
 	let mockIpcMain: ReturnType<typeof makeMockIpcMain>;
 
@@ -499,6 +504,19 @@ describe("setupTheAuthIpc", () => {
 		expect(removedChannels).toContain(THEAUTH_IPC_CHANNELS.CLEAR);
 	});
 
+	it.each([
+		["a remote page", trustedEvent("https://evil.example/")],
+		["a subframe", trustedEvent("file:///app/index.html", {})],
+		["a data URL", trustedEvent("data:text/html,x")],
+		["no sender frame", { reply: vi.fn() }],
+	])("refuses a call from %s", async (_name, event) => {
+		const { setupTheAuthIpc } = await import("../src/ipc.js");
+		setupTheAuthIpc(createMemoryStorage());
+		for (const [, handler] of mockIpcMain.handle.mock.calls) {
+			await expect(handler(event, { key: "k", value: "v" })).rejects.toThrow("untrusted");
+		}
+	});
+
 	it("GET handler returns stored value", async () => {
 		const { setupTheAuthIpc, THEAUTH_IPC_CHANNELS } = await import("../src/ipc.js");
 		const storage = createMemoryStorage();
@@ -510,7 +528,7 @@ describe("setupTheAuthIpc", () => {
 		expect(getCall).toBeDefined();
 
 		const handler = getCall![1];
-		const mockEvent = { reply: vi.fn() };
+		const mockEvent = trustedEvent();
 		const result = await handler(mockEvent, { key: "mykey" });
 		expect(result).toEqual({ value: "myvalue" });
 	});
@@ -522,7 +540,7 @@ describe("setupTheAuthIpc", () => {
 
 		const getCall = mockIpcMain.handle.mock.calls.find(([ch]) => ch === THEAUTH_IPC_CHANNELS.GET);
 		const handler = getCall![1];
-		const result = await handler({ reply: vi.fn() }, { key: "nope" });
+		const result = await handler(trustedEvent(), { key: "nope" });
 		expect(result).toEqual({ value: null });
 	});
 
@@ -533,7 +551,7 @@ describe("setupTheAuthIpc", () => {
 
 		const setCall = mockIpcMain.handle.mock.calls.find(([ch]) => ch === THEAUTH_IPC_CHANNELS.SET);
 		const handler = setCall![1];
-		await handler({ reply: vi.fn() }, { key: "ipc-key", value: "ipc-val" });
+		await handler(trustedEvent(), { key: "ipc-key", value: "ipc-val" });
 
 		expect(await storage.get("ipc-key")).toBe("ipc-val");
 	});
@@ -548,7 +566,7 @@ describe("setupTheAuthIpc", () => {
 			([ch]) => ch === THEAUTH_IPC_CHANNELS.REMOVE,
 		);
 		const handler = removeCall![1];
-		await handler({ reply: vi.fn() }, { key: "del-key" });
+		await handler(trustedEvent(), { key: "del-key" });
 
 		expect(await storage.get("del-key")).toBeNull();
 	});
@@ -564,7 +582,7 @@ describe("setupTheAuthIpc", () => {
 			([ch]) => ch === THEAUTH_IPC_CHANNELS.CLEAR,
 		);
 		const handler = clearCall![1];
-		await handler({ reply: vi.fn() });
+		await handler(trustedEvent());
 
 		expect(await storage.get("c1")).toBeNull();
 		expect(await storage.get("c2")).toBeNull();

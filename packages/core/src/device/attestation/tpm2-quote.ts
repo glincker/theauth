@@ -33,7 +33,7 @@ const EvidenceSchema = z.object({
 	signature: z.string().min(1).max(2048),
 	pcrs: z
 		.record(z.string(), z.record(z.string().regex(/^\d{1,2}$/), z.string().regex(/^[0-9a-fA-F]+$/)))
-		.default({}),
+		.prefault({}),
 	akCertificates: z.array(z.string().min(1).max(8192)).max(6).default([]),
 });
 

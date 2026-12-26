@@ -1,4 +1,4 @@
-import { and, sql } from "drizzle-orm";
+import { and, ne, sql } from "drizzle-orm";
 import { users } from "../db/schema.js";
 import type { FilterAst } from "./scim-filter.js";
 import { evaluateFilter, ScimFilterError } from "./scim-filter.js";
@@ -14,6 +14,7 @@ import {
 	sortResources,
 	userRowToScim,
 } from "./scim-helpers.js";
+import { SCIM_GROUP_OWNER_ID } from "./scim-offboarding.js";
 import type { ScimHandlerContext, UserRow } from "./scim-types.js";
 
 /** GET /Users with filter, sort and paging (RFC 7644 3.4.2). */
@@ -45,7 +46,8 @@ export function createScimListHandler(ctx: ScimHandlerContext) {
 		}
 
 		const conditions = clauses ? buildUserSqlConditions(clauses) : null;
-		const whereClause = conditions && conditions.length > 0 ? and(...conditions) : undefined;
+		const listable = ne(users.id, SCIM_GROUP_OWNER_ID);
+		const whereClause = and(listable, ...(conditions ?? []));
 
 		// Sorting needs the full filtered set before pagination, and SQL ORDER BY cannot reach JSON metadata.
 		if (conditions !== null && !sortSpec) {
@@ -72,7 +74,7 @@ export function createScimListHandler(ctx: ScimHandlerContext) {
 			});
 		}
 
-		const allRows = (await db.select().from(users)) as UserRow[];
+		const allRows = (await db.select().from(users).where(listable)) as UserRow[];
 		const mapped = allRows.map((r) => ({ row: r, scim: userRowToScim(r, baseUrl) }));
 		const matched = ast
 			? mapped.filter(({ scim }) => evaluateFilter(ast as FilterAst, scim))

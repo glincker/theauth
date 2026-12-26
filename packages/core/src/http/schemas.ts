@@ -16,6 +16,7 @@ export const PermissionSchema = z.object({
 	resource: z.string().min(1),
 	actions: z.array(z.string().min(1)).min(1),
 	constraints: PermissionConstraintsSchema.optional(),
+	relation: z.string().min(1).optional(),
 });
 
 export const CreateAgentSchema = z.object({
@@ -24,7 +25,7 @@ export const CreateAgentSchema = z.object({
 	type: z.enum(["autonomous", "delegated", "service"]),
 	permissions: z.array(PermissionSchema).min(1),
 	expiresAt: z.coerce.date().optional(),
-	metadata: z.record(z.unknown()).optional(),
+	metadata: z.record(z.string(), z.unknown()).optional(),
 	cnf: AgentConfirmationSchema.optional().describe(
 		"Bind the agent token to a key or certificate (RFC 7800), for example { jkt: <DPoP key thumbprint> }",
 	),
@@ -44,14 +45,14 @@ export const UpdateAgentSchema = z.object({
 	name: z.string().min(1).optional(),
 	permissions: z.array(PermissionSchema).optional(),
 	expiresAt: z.coerce.date().optional(),
-	metadata: z.record(z.unknown()).optional(),
+	metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const AuthorizeSchema = z.object({
 	agentId: z.string().min(1),
 	action: z.string().min(1),
 	resource: z.string().min(1),
-	arguments: z.record(z.unknown()).optional(),
+	arguments: z.record(z.string(), z.unknown()).optional(),
 	approvalId: z.string().min(1).optional(),
 	/** Where the inputs of the call came from. Hashed and recorded in the audit row, content is never stored. */
 	inputs: InputSourcesSchema.optional(),
@@ -60,7 +61,7 @@ export const AuthorizeSchema = z.object({
 export const AuthorizeByTokenSchema = z.object({
 	action: z.string().min(1),
 	resource: z.string().min(1),
-	arguments: z.record(z.unknown()).optional(),
+	arguments: z.record(z.string(), z.unknown()).optional(),
 	approvalId: z.string().min(1).optional(),
 	/** Where the inputs of the call came from. Hashed and recorded in the audit row, content is never stored. */
 	inputs: InputSourcesSchema.optional(),
@@ -78,7 +79,7 @@ export const ExplainSchema = z.object({
 	agentId: z.string().min(1),
 	action: z.string().min(1),
 	resource: z.string().min(1),
-	arguments: z.record(z.unknown()).optional(),
+	arguments: z.record(z.string(), z.unknown()).optional(),
 	context: z.object({ ip: z.string().optional(), userAgent: z.string().optional() }).optional(),
 	at: z.coerce.date().optional(),
 	runHooks: z.boolean().optional(),

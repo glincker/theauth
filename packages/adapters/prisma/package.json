@@ -38,7 +38,7 @@
     "directory": "packages/adapters/prisma"
   },
   "peerDependencies": {
-    "@glinr/theauth": ">=0.6.0 <3.0.0",
+    "@glinr/theauth": ">=0.6.0 <4.0.0",
     "@prisma/client": ">=5.0.0"
   },
   "devDependencies": {
@@ -46,7 +46,7 @@
     "@types/node": "^25.6.0",
     "tsup": "^8.4.0",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   },
   "homepage": "https://docs.theauth.dev/prisma",
   "bugs": {

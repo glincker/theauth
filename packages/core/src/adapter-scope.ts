@@ -3,8 +3,10 @@
  * When an adapter runs with the default session resolver, a signed-in user is only allowed to act on their own agents, delegations and audit rows. When the host passed its own `authenticate` resolver (or opted out of authentication for local development) the scope is unrestricted and every check passes, which keeps the host's explicit trust decision intact. The scope is built once per request by `AdapterGuard.resolve`. Adapters only need to call the matching check before a handler touches a resource. Every check fails closed: if ownership cannot be determined the answer is a denial. Resources the caller does not own are reported as "not found" so the routes do not reveal which ids exist.
  */
 
+import type { GrantablePermissionsOption } from "./permission/grant-ceiling.js";
+import { mayGrant } from "./permission/grant-ceiling.js";
 import type { TheAuth } from "./theauth.js";
-import type { AgentFilter, AuditExportOptions, AuditFilter } from "./types.js";
+import type { AgentFilter, AuditExportOptions, AuditFilter, Permission } from "./types.js";
 
 /** Why a request was refused. `status` and `code` map straight onto the error body. */
 export interface ScopeDenial {
@@ -24,6 +26,11 @@ export interface AdapterScope {
 	readonly ownerId: string | null;
 	/** `POST /agents`: the new agent must be owned by the caller. */
 	checkAgentCreate(ownerId: string): ScopeDenial | null;
+	/** Routes that set permissions on an agent, device or enrollment token. `current` is what the target already holds: keeping or narrowing it is always allowed, anything more needs `grantablePermissions`. */
+	checkPermissionGrant(
+		requested: Permission[] | undefined,
+		current?: Permission[],
+	): Promise<ScopeDenial | null>;
 	/** Routes keyed by an agent id: get, update, revoke, rotate, authorize, delegate (from), list chains. */
 	checkAgent(agentId: string): Promise<ScopeDenial | null>;
 	/** Routes keyed by a delegation chain id: revoke. */
@@ -44,6 +51,13 @@ const FORBIDDEN: ScopeDenial = {
 	message: "You can only act on your own resources",
 };
 
+const GRANT_FORBIDDEN: ScopeDenial = {
+	status: 403,
+	code: "FORBIDDEN",
+	message:
+		"You cannot grant these permissions. The server sets what users may grant with the grantablePermissions option",
+};
+
 function notFound(what: string): ScopeDenial {
 	return { status: 404, code: "NOT_FOUND", message: `${what} not found` };
 }
@@ -54,6 +68,7 @@ export function createUnrestrictedScope(): AdapterScope {
 		restricted: false,
 		ownerId: null,
 		checkAgentCreate: () => null,
+		checkPermissionGrant: async () => null,
 		checkAgent: async () => null,
 		checkChain: async () => null,
 		scopeAgentFilter: (filter) => ({ ok: true, value: filter }),
@@ -64,7 +79,11 @@ export function createUnrestrictedScope(): AdapterScope {
 }
 
 /** Scope limited to the resources owned by `ownerId`. */
-export function createOwnerScope(theauth: TheAuth, ownerId: string): AdapterScope {
+export function createOwnerScope(
+	theauth: TheAuth,
+	ownerId: string,
+	grantable?: GrantablePermissionsOption,
+): AdapterScope {
 	async function ownsAgent(agentId: string): Promise<boolean> {
 		try {
 			const agent = await theauth.agent.get(agentId);
@@ -78,6 +97,17 @@ export function createOwnerScope(theauth: TheAuth, ownerId: string): AdapterScop
 		restricted: true,
 		ownerId,
 		checkAgentCreate: (requestedOwner) => (requestedOwner === ownerId ? null : FORBIDDEN),
+		async checkPermissionGrant(requested, current) {
+			if (!requested) return null;
+			const allowed = await mayGrant(
+				grantable,
+				{ id: ownerId },
+				requested,
+				current,
+				theauth.resourceMatching,
+			);
+			return allowed ? null : GRANT_FORBIDDEN;
+		},
 		async checkAgent(agentId) {
 			return (await ownsAgent(agentId)) ? null : notFound("Agent");
 		},

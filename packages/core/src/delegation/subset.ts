@@ -11,6 +11,9 @@ export function isPermissionSubset(
 ): boolean {
 	for (const childPerm of childPerms) {
 		const parentMatch = parentPerms.find((p) => {
+			// A relation is checked against the delegate's own relationships, not the delegator's, so
+			// delegating one could reach objects the delegator cannot. Such a rule covers nothing.
+			if (p.relation) return false;
 			// Check resource match (child must be same or more specific)
 			if (!isResourceSubset(p.resource, childPerm.resource, mode)) return false;
 

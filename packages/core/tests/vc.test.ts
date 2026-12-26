@@ -1,3 +1,4 @@
+import { CompactSign, importJWK } from "jose";
 import { describe, expect, it } from "vitest";
 import { generateDidKey } from "../src/did/key-method.js";
 import { createVCIssuer } from "../src/vc/issuer.js";
@@ -447,7 +448,44 @@ describe("VC verification: presentations", () => {
 		expect(result.success).toBe(true);
 		if (!result.success) return;
 		expect(result.data.credentials).toHaveLength(2);
-		expect(result.data.holder).toBe(keyPair.did);
+		// An unsigned presentation does not prove its holder.
+		expect(result.data.holder).toBeNull();
+	});
+
+	it("treats a holder whose DID resolver throws as unproven", async () => {
+		const { issuer, keyPair } = await createTestIssuer();
+		const issued = await issuer.issueAgentCredential({ agentId: "agent-1", format: "json-ld" });
+		if (!issued.success) throw new Error("issue failed");
+		const verifier = createVCVerifier({
+			resolveDidKey: async (did: string) => {
+				if (did === "did:web:holder.example") throw new Error("resolver down");
+				return null;
+			},
+		});
+		const body = {
+			"@context": [VC_CONTEXT_V2],
+			type: ["VerifiablePresentation"],
+			holder: "did:web:holder.example",
+			verifiableCredential: [issued.data.credential],
+		};
+		const jws = await new CompactSign(new TextEncoder().encode(JSON.stringify(body)))
+			.setProtectedHeader({ alg: "EdDSA" })
+			.sign(await importJWK(keyPair.privateKeyJwk, "EdDSA"));
+		const result = await verifier.verifyPresentation(
+			{
+				...body,
+				proof: {
+					type: "JsonWebSignature2020",
+					created: new Date().toISOString(),
+					verificationMethod: "did:web:holder.example#key-1",
+					proofPurpose: "authentication",
+					jws,
+				},
+			},
+			keyPair.publicKeyJwk,
+		);
+		if (!result.success) throw new Error(result.error.code);
+		expect(result.data.holder).toBeNull();
 	});
 
 	it("fails if any credential in the presentation is invalid", async () => {

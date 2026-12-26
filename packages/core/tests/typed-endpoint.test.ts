@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
+import { z as z3 } from "zod/v3";
 import type { ApiOf } from "../src/plugin/typed-endpoint.js";
 import { defineEndpoint } from "../src/plugin/typed-endpoint.js";
 import type { EndpointContext } from "../src/plugin/types.js";
@@ -86,5 +87,24 @@ describe("defineEndpoint types", () => {
 			notify: boolean;
 		}>();
 		expectTypeOf<Api["GET /ping"]["response"]>().toEqualTypeOf<{ pong: boolean }>();
+	});
+});
+
+describe("defineEndpoint with a zod 3 schema", () => {
+	const legacy = defineEndpoint({
+		method: "POST",
+		path: "/legacy",
+		body: z3.object({ name: z3.string() }),
+		async handler({ body }) {
+			expectTypeOf(body).toEqualTypeOf<{ name: string }>();
+			return { name: body.name };
+		},
+	});
+
+	it("still validates and types the input", async () => {
+		expect(await (await legacy.handler(post("/legacy", { name: "a" }), ctx)).json()).toEqual({
+			name: "a",
+		});
+		expect((await legacy.handler(post("/legacy", {}), ctx)).status).toBe(400);
 	});
 });

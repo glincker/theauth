@@ -1,5 +1,4 @@
 import { eq } from "drizzle-orm";
-import { stripReservedAuditKeys } from "../audit/reserved.js";
 import { sha256 } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
 import { approvalRequests } from "../db/schema.js";
@@ -88,7 +87,7 @@ function stepUpCovers(
 }
 
 /**
- * Canonical hash of what an approver signs off on: the action, the resource and the arguments. Absent arguments and an empty object hash the same. The canonical form is the one theauth-go hashes (see `canonical.ts`), so the same request has the same hash in both libraries for JSON shaped arguments.
+ * Canonical hash of what an approver signs off on: the action, the resource and the arguments. Absent arguments and an empty object hash the same. Every argument is covered. The canonical form follows theauth-go (see `canonical.ts`).
  */
 export async function hashApprovalAction(
 	action: string,
@@ -99,7 +98,7 @@ export async function hashApprovalAction(
 		canonicalApprovalJson({
 			action,
 			resource,
-			arguments: stripReservedAuditKeys(args ?? undefined) ?? {},
+			arguments: args ?? {},
 		}),
 	);
 }

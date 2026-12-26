@@ -182,6 +182,8 @@ async function main(): Promise<void> {
 			baseUrl: `${BASE_URL}/api`,
 			signingSecret: SIGNING_SECRET,
 			scopes: ["mcp:read", "mcp:execute", "mcp:write"],
+			// Demo only: there is no consent page here. Set consentPage in a real server.
+			skipConsent: true,
 			accessTokenTtl: 3600,
 			refreshTokenTtl: 86400,
 		},

@@ -206,6 +206,8 @@ describe("finding 2: JWKS cache is bounded and prechecked", () => {
 			return new Response("nope", { status: 404 });
 		}) as unknown as typeof fetch;
 		const { ctx } = rig({ fetchImpl });
+		// Only a client that is already stored gets as far as its JWKS.
+		await resolveClient(ctx, CID);
 		const now = Math.floor(Date.now() / 1000);
 		const token = await new SignJWT({ jti: "j9" })
 			.setProtectedHeader({ alg: "ES256" })

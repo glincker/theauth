@@ -34,10 +34,10 @@
     "@glinr/theauth-client": "workspace:*"
   },
   "devDependencies": {
-    "vue": "^3.5.32",
+    "vue": "^3.5.42",
     "tsup": "^8.4.0",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   },
   "homepage": "https://docs.theauth.dev/vue",
   "bugs": {

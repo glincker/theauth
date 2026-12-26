@@ -441,6 +441,104 @@ describe("handleWebhook event dispatch", () => {
 		expect(rows[0]?.stripePriceId).toBe("price_pro_monthly");
 	});
 
+	it.each([
+		["by default", {}, null],
+		["when allowClientReferenceId is set", { allowClientReferenceId: true }, "cus_new"],
+	])("client_reference_id %s", async (_name, overrides, expected) => {
+		await seedUser(db, "fresh", "fresh@example.com");
+		mockFetch(() =>
+			jsonResponse({
+				id: "sub_ref",
+				status: "active",
+				customer: "cus_new",
+				cancel_at_period_end: false,
+				current_period_end: 1_900_000_000,
+				items: { data: [{ price: { id: "price_pro_monthly" } }] },
+			}),
+		);
+		await createStripeModule(makeConfig(overrides), db).handleWebhook(
+			await buildWebhookRequest({
+				type: "checkout.session.completed",
+				data: {
+					object: {
+						customer: "cus_new",
+						subscription: "sub_ref",
+						client_reference_id: "fresh",
+						metadata: {},
+					},
+				},
+			}),
+		);
+		const [row] = await db.select().from(users).where(eq(users.id, "fresh"));
+		expect(row?.stripeCustomerId).toBe(expected);
+	});
+
+	it("ignores client_reference_id on a payment link session", async () => {
+		await seedUser(db, "victim", "victim@example.com");
+		mockFetch(() =>
+			jsonResponse({
+				id: "sub_link",
+				status: "active",
+				customer: "cus_other",
+				cancel_at_period_end: false,
+				current_period_end: 1_900_000_000,
+				items: { data: [{ price: { id: "price_pro_monthly" } }] },
+			}),
+		);
+		const res = await mod.handleWebhook(
+			await buildWebhookRequest({
+				type: "checkout.session.completed",
+				data: {
+					object: {
+						customer: "cus_other",
+						subscription: "sub_link",
+						client_reference_id: "victim",
+						payment_link: "plink_1",
+						metadata: {},
+					},
+				},
+			}),
+		);
+		expect(res.status).toBe(200);
+		const [row] = await db.select().from(users).where(eq(users.id, "victim"));
+		expect(row?.stripeCustomerId).toBeNull();
+		expect(row?.stripeSubscriptionId).toBeNull();
+	});
+
+	it.each([
+		["a user linked to another customer", USER_ID, "cus_other"],
+		["a second user for a known customer", "victim", CUSTOMER_ID],
+	])("checkout does not move billing for %s", async (_name, reference, customer) => {
+		await seedUser(db, "victim", "victim@example.com");
+		mockFetch(() =>
+			jsonResponse({
+				id: "sub_foreign",
+				status: "active",
+				customer,
+				cancel_at_period_end: false,
+				current_period_end: 1_900_000_000,
+				items: { data: [{ price: { id: "price_pro_monthly" } }] },
+			}),
+		);
+		await mod.handleWebhook(
+			await buildWebhookRequest({
+				type: "checkout.session.completed",
+				data: {
+					object: {
+						customer,
+						subscription: "sub_foreign",
+						client_reference_id: reference,
+						metadata: {},
+					},
+				},
+			}),
+		);
+		const rows = await db.select().from(users);
+		const changed = rows.filter((r) => r.stripeSubscriptionId === "sub_foreign").map((r) => r.id);
+		// The known customer's own account may update; nobody else may.
+		expect(changed).toEqual(customer === CUSTOMER_ID ? [USER_ID] : []);
+	});
+
 	it("customer.subscription.updated persists new subscription data", async () => {
 		const req = await buildWebhookRequest({
 			type: "customer.subscription.updated",

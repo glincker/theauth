@@ -38,8 +38,10 @@ export interface TrustedDeviceModule {
 	revokeAllDevices(userId: string): Promise<void>;
 	/** List all active trusted devices for a user. */
 	listDevices(userId: string): Promise<TrustedDevice[]>;
-	/** Derive a stable, HMAC-protected fingerprint from request headers. The same request will always produce the same fingerprint; changing user-agent or accept-language invalidates the fingerprint. */
+	/** HMAC of the device cookie and request headers. Without the cookie the result is random, so it never matches. */
 	generateFingerprint(request: Request): Promise<string>;
+	/** `Set-Cookie` value for a new random device. Set it, then fingerprint requests that carry it. */
+	createDeviceCookie(): string;
 }
 
 const DEFAULT_TRUST_DURATION = 30 * 24 * 60 * 60; // 30 days in seconds
@@ -60,6 +62,14 @@ function labelFromUserAgent(ua: string): string {
 	if (/Linux/.test(ua)) return "Linux";
 
 	return "Unknown device";
+}
+
+const DEVICE_COOKIE = "theauth_device";
+
+function deviceCookieValue(request: Request): string | null {
+	const header = request.headers.get("cookie") ?? "";
+	const match = header.match(new RegExp(`(?:^|;\\s*)${DEVICE_COOKIE}=([0-9a-f]{64})(?:;|$)`));
+	return match?.[1] ?? null;
 }
 
 /** Generate a URL-safe random id. */
@@ -83,9 +93,15 @@ export function createTrustedDeviceModule(
 		const encoding = request.headers.get("accept-encoding") ?? "";
 		const accept = request.headers.get("accept") ?? "";
 
-		const payload = [ua, lang, encoding, accept].join("|");
+		// Headers are all public, so the random cookie is what identifies the device.
+		const device = deviceCookieValue(request) ?? randomBytesHex(32);
+		const payload = [device, ua, lang, encoding, accept].join("|");
 
 		return hmacSha256(hmacSecret, payload);
+	}
+
+	function createDeviceCookie(): string {
+		return `${DEVICE_COOKIE}=${randomBytesHex(32)}; Path=/; Max-Age=${trustDurationSeconds}; HttpOnly; Secure; SameSite=Lax`;
 	}
 
 	async function trustDevice(userId: string, deviceFingerprint: string): Promise<string> {
@@ -188,6 +204,7 @@ export function createTrustedDeviceModule(
 		revokeAllDevices,
 		listDevices,
 		generateFingerprint,
+		createDeviceCookie,
 	};
 }
 

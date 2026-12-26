@@ -14,6 +14,18 @@ export interface OidcProviderConfig {
 	accessTokenTtl?: number;
 	/** Refresh token lifetime in seconds. Default: 2592000 (30 days). */
 	refreshTokenTtl?: number;
+	/** Limit requested scopes to the ones the client registered (default: true). */
+	enforceClientScopes?: boolean;
+	/** Clients `authorize` may issue a code to without `consentGranted`, e.g. your own apps. */
+	trustedClientIds?: string[];
+	/** Set false to issue codes without consent, when every registered client is your own (default: true). */
+	requireConsent?: boolean;
+	/** Extra redirect URI schemes besides https and loopback http, e.g. `com.example.app`, or `http` for any host. */
+	allowedRedirectSchemes?: string[];
+	/** List `registration_endpoint` in discovery, when you mount it behind your own access control (default: false). */
+	advertiseRegistration?: boolean;
+	/** Accept access tokens without the `at+jwt` header type, e.g. ones issued by an older release (default: false). */
+	acceptUntypedAccessTokens?: boolean;
 	/** Authorization code lifetime in seconds. Default: 600 (10 minutes). */
 	authCodeTtl?: number;
 	/** ID token lifetime in seconds. Default: 3600 (1 hour). */
@@ -58,6 +70,8 @@ export interface AuthorizeParams {
 	nonce?: string;
 	codeChallenge?: string;
 	codeChallengeMethod?: string;
+	/** True once this user approved this client and these scopes. Needed unless the client is trusted. */
+	consentGranted?: boolean;
 	/** The authenticated user's ID. Must be resolved before calling authorize. */
 	userId: string;
 	/** Provider session id of the signed-in user. With `config.logout` it is indexed so session revoke and logout can notify this client. */
@@ -107,7 +121,7 @@ export interface OidcDiscoveryDocument {
 	token_endpoint: string;
 	userinfo_endpoint: string;
 	jwks_uri: string;
-	registration_endpoint: string;
+	registration_endpoint?: string;
 	scopes_supported: string[];
 	response_types_supported: string[];
 	grant_types_supported: string[];

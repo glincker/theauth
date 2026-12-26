@@ -542,9 +542,14 @@ for (const [provider, url] of SERVERS) {
 			it("limits the HTTP route and clears the count on a correct code", async () => {
 				const user = await addUser(db);
 				const sessions = createSessionManager({ secret: SECRET }, db);
-				const totp = createTotpModule({ attemptStorage: databaseStorage(db) }, db, {
-					resolveUser: createRequestUserResolver(db, sessions, null),
-				});
+				const totp = createTotpModule(
+					// The guess budget is under test, and the same code is used twice.
+					{ attemptStorage: databaseStorage(db), allowCodeReuse: true },
+					db,
+					{
+						resolveUser: createRequestUserResolver(db, sessions, null),
+					},
+				);
 				const { token } = await sessions.create(user);
 				const record = await totp.setup(user);
 				expect((await totp.enable(user, await totpCode(record.secret))).enabled).toBe(true);
@@ -694,6 +699,7 @@ for (const [provider, url] of SERVERS) {
 					scope: "openid email",
 					state: "s",
 					userId: user,
+					consentGranted: true,
 				});
 				if (!authorized.success) throw new Error("authorize failed");
 				// The code is read once before the claim, the refresh path reads the client and the token.
@@ -718,7 +724,18 @@ for (const [provider, url] of SERVERS) {
 						mod.exchangeToken({ ...credentials, grantType: "refresh_token", refreshToken }),
 					),
 				);
-				expect(refreshed.filter((r) => r.success)).toHaveLength(1);
+				// A reused token ends the family, so the winner may be refused too and keeps nothing.
+				const rotated = refreshed.flatMap((r) => (r.success ? [r.data] : []));
+				expect(rotated.length).toBeLessThanOrEqual(1);
+				for (const { refreshToken: next } of rotated) {
+					if (!next) continue;
+					const reused = await mod.exchangeToken({
+						...credentials,
+						grantType: "refresh_token",
+						refreshToken: next,
+					});
+					expect(reused.success).toBe(false);
+				}
 			});
 
 			it("spends a passkey challenge once", async () => {

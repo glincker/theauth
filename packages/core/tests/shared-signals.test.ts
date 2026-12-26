@@ -195,6 +195,18 @@ describe("transmitter: configuration and streams", () => {
 		expect(doc.configuration_endpoint).toBe(`${ISS}/ssf/stream`);
 	});
 
+	it("refuses an audience that is not pinned to the receiver", async () => {
+		const { call } = await makeTransmitter();
+		const create = (aud: string[]) =>
+			call("POST", "/ssf/stream", {
+				delivery: { method: "urn:ietf:rfc:8936" },
+				events_requested: [],
+				aud,
+			});
+		expect((await create(["https://other.example"])).status).toBe(400);
+		expect((await create(["https://rp.example"])).status).toBe(201);
+	});
+
 	it("requires authentication and hides other receivers' streams", async () => {
 		const { call } = await makeTransmitter();
 		const anon = await call(

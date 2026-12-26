@@ -86,7 +86,7 @@ async function askServer(
 			body: JSON.stringify({
 				action: command.action,
 				resource: command.resource,
-				...(command.arguments ? { arguments: command.arguments } : {}),
+				arguments: command.arguments ?? {},
 				...(command.approvalId ? { approvalId: command.approvalId } : {}),
 			}),
 			signal: controller.signal,

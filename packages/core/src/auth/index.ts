@@ -65,7 +65,7 @@ export { apiKeys } from "./api-key-plugin.js";
 export type { CaptchaConfig, CaptchaModule, CaptchaVerifyResult } from "./captcha.js";
 export { createCaptchaModule } from "./captcha.js";
 export type { TrustedProxyConfig } from "./client-ip.js";
-export { resolveClientIp } from "./client-ip.js";
+export { rateLimitIpKey, resolveClientIp } from "./client-ip.js";
 export type {
 	BudgetCheckResult,
 	CostAlert,

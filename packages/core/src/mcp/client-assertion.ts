@@ -81,7 +81,7 @@ export async function verifyClientAssertion(
 	const early = cheapPreconditions(input, claims, ctx.config.issuer);
 	if (early) return invalid(early);
 
-	const client = await resolveClient(ctx, clientId);
+	const client = await resolveClient(ctx, clientId, { storedOnly: true });
 	if (!client || client.disabled) return invalid("Unknown client_id");
 	if (client.tokenEndpointAuthMethod !== "private_key_jwt") {
 		return invalid("Client is not registered for private_key_jwt");

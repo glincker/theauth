@@ -98,6 +98,7 @@ export async function createPresentation(options: {
 export async function verifyPresentation(
 	jwt: string,
 	publicKeyJwk: JsonWebKey,
+	options: { audience?: string } = {},
 ): Promise<{
 	valid: boolean;
 	agentId?: string;
@@ -107,7 +108,15 @@ export async function verifyPresentation(
 }> {
 	try {
 		const publicKey = await importJWK(publicKeyJwk, "EdDSA");
-		const { payload } = await jwtVerify(jwt, publicKey);
+		const { payload } = await jwtVerify(
+			jwt,
+			publicKey,
+			options.audience !== undefined ? { audience: options.audience } : {},
+		);
+		// A token bound to an audience is refused by a caller that did not say which one it is.
+		if (options.audience === undefined && payload.aud !== undefined) {
+			return { valid: false, error: "Presentation has an audience; pass the expected one" };
+		}
 
 		const agentId = typeof payload.agentId === "string" ? payload.agentId : undefined;
 		const did = typeof payload.iss === "string" ? payload.iss : undefined;

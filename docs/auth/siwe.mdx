@@ -37,9 +37,9 @@ const theauth = await createTheAuth({
 
 <Step>
 
-### Add a signature verifier (production)
+### Add a signature verifier
 
-Out of the box, the plugin validates message structure, domain, URI, version, and nonce but does not do secp256k1 signature recovery. For production, pass a `verifySignature` function using [viem](https://viem.sh) or [ethers](https://docs.ethers.org):
+The plugin validates message structure, domain, URI, version, and nonce. Signature recovery is yours: `siwe()` and `createSiweModule()` throw without a `verifySignature` function. Write one with [viem](https://viem.sh) or [ethers](https://docs.ethers.org):
 
 <Tabs>
   <Tab title="viem">
@@ -73,7 +73,7 @@ siwe({
 </Tabs>
 
 <Warning>
-  Without `verifySignature`, the plugin trusts the address in the message body and only checks that a signature string of at least 10 characters is present. Anyone can forge a sign-in by submitting a valid-looking message with a made-up signature. Always add signature recovery before going to production.
+  `unsafeSkipSignatureVerification: true` starts the plugin without a verifier. It then accepts any address with any signature of 10 characters or more. Use it for local development only.
 </Warning>
 
 </Step>
@@ -108,20 +108,20 @@ const { nonce } = await res.json(); // [!code highlight]
 Construct the EIP-4361 message string from the user's address, the nonce, and your app metadata. Pass it to the wallet for signing.
 
 ```typescript
-import { createSiweModule } from '@glinr/theauth/auth';
-
-// Build the message client-side using the same config as the server
-const siweModule = createSiweModule({
-  domain: 'example.com',
-  uri: 'https://example.com',
-  statement: 'Sign in to Example App',
-});
-
-const message = siweModule.buildMessage( // [!code highlight]
-  address,     // e.g. '0xAbC...' from the connected wallet // [!code highlight]
-  nonce,       // from the previous step // [!code highlight]
-  1,           // chain ID (1 = Ethereum mainnet) // [!code highlight]
-); // [!code highlight]
+// Build the message client-side with the same domain and URI as the server
+const message = [ // [!code highlight]
+  'example.com wants you to sign in with your Ethereum account:',
+  '',
+  address, // e.g. '0xAbC...' from the connected wallet
+  '',
+  'Sign in to Example App',
+  '',
+  'URI: https://example.com',
+  'Version: 1',
+  'Chain ID: 1', // 1 = Ethereum mainnet
+  `Nonce: ${nonce}`, // from the previous step
+  `Issued At: ${new Date().toISOString()}`,
+].join('\n');
 
 // Request wallet signature (works with any EIP-1193 provider)
 const signature = await window.ethereum.request({ // [!code highlight]
@@ -227,11 +227,12 @@ const { token, session } = await theauth.auth.session!.create(userId);
 | `uri` | `string` | required | Full origin URI (e.g. `https://example.com`). Must match what the wallet signed |
 | `statement` | `string` |, | Human-readable statement shown in the wallet (e.g. `Sign in to Example App`) |
 | `nonceTtlSeconds` | `number` | `300` | How long a nonce is valid before it expires |
-| `verifySignature` | `(message, signature) => Promise<string>` |, | Custom signature recovery function. Returns the recovered address, which must match the address in the message. Required in production |
+| `verifySignature` | `(message, signature) => Promise<string>` |, | Signature recovery function. Returns the recovered address, which must match the address in the message. Required |
+| `unsafeSkipSignatureVerification` | `boolean` | `false` | Local development only: accept addresses without checking the signature |
 
 ## Security considerations
 
-**Always add `verifySignature` in production.** Without it, the plugin validates message structure and nonce state, but anyone can submit a well-formed SIWE message for any address without a real signature.
+**Signature checking is your `verifySignature`.** Never set `unsafeSkipSignatureVerification` where real users sign in.
 
 **Domain and URI binding.** The plugin rejects messages where `domain` or `uri` do not match the server's config exactly. This prevents phishing attacks where a malicious site captures a signature meant for a different origin.
 

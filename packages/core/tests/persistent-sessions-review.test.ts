@@ -168,7 +168,7 @@ describe("remember intent cookie", () => {
 
 	const callback = (world: World, state: string | null, intent: string | undefined) =>
 		call(world, "GET", `/auth/oauth/callback/mock?code=c&state=${state}`, {
-			cookies: { [INTENT_COOKIE]: intent },
+			cookies: { [INTENT_COOKIE]: intent, [`theauth_oauth_state_${state}`]: "1" },
 		});
 
 	it("does not remember a later sign-in that did not ask", async () => {

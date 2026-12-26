@@ -1,4 +1,5 @@
 import { recordAuditEvent } from "../../audit/record.js";
+import { rateLimitIpKey } from "../../auth/client-ip.js";
 import type { Database } from "../../db/database.js";
 import type { SecondaryStorage } from "../../storage/types.js";
 import type { AgentIdentity } from "../../types.js";
@@ -111,6 +112,12 @@ export function createDeviceSpiffeService(deps: Deps) {
 		}).catch(() => {});
 	}
 
+	/** The certificate of this request's TLS handshake (or trusted proxy header), or null. */
+	async function clientCertificate(request: Request): Promise<string | Uint8Array[] | null> {
+		if (config.clientCertificate) return config.clientCertificate(request);
+		return config.trustedProxyHeader ? chainFromHeader(request, config.trustedProxyHeader) : null;
+	}
+
 	const bridge: SpiffeBridge = createSpiffeBridge({
 		trustDomains: config.trustDomains,
 		...(config.audience && { audience: config.audience }),
@@ -127,17 +134,17 @@ export function createDeviceSpiffeService(deps: Deps) {
 			...(config.agentMap && { map: config.agentMap }),
 			...(config.resolveAgent && { resolve: config.resolveAgent }),
 		},
-		clientCertificate: async (request) => {
-			if (config.clientCertificate) return config.clientCertificate(request);
-			return config.trustedProxyHeader ? chainFromHeader(request, config.trustedProxyHeader) : null;
-		},
+		clientCertificate,
 		onOutcome: audit,
 	});
 
 	/** True when the caller is over the limit. A missing IP shares one bucket, so the limit still holds. */
 	async function limited(ip: string | undefined): Promise<boolean> {
 		try {
-			const { count } = await deps.storage.incr(`spiffe:${ip ?? "unknown"}`, windowSeconds);
+			const { count } = await deps.storage.incr(
+				`spiffe:${rateLimitIpKey(ip ?? "unknown")}`,
+				windowSeconds,
+			);
 			return count > max;
 		} catch {
 			return true;
@@ -165,6 +172,7 @@ export function createDeviceSpiffeService(deps: Deps) {
 		bridge,
 		limited,
 		authenticateRequest,
+		clientCertificate,
 		checkLinkable,
 		verify: (presentation: SpiffePresentation) => bridge.verify(presentation),
 		authenticate: (presentation: SpiffePresentation) => bridge.authenticate(presentation),

@@ -26,18 +26,32 @@ import { users } from "../db/schema.js";
 import type { DatabaseHookRunner } from "../hooks/database-hooks.js";
 import { createDatabaseHookRunner } from "../hooks/database-hooks.js";
 import { withUserUpdate } from "../hooks/user-update-hooks.js";
+import { memoryStorage } from "../storage/memory.js";
+import type { SecondaryStorage } from "../storage/types.js";
 
 export interface PolarConfig {
 	/** Polar access token */
 	accessToken: string;
 	/** Polar webhook secret for HMAC-SHA256 signature verification */
 	webhookSecret: string;
+	/** Product ids a caller may buy through the checkout endpoint. Anything else is refused. */
+	allowedProductIds?: readonly string[];
+	/** Let the checkout endpoint accept any product id (default: false). */
+	allowAnyProduct?: boolean;
 	/** Optional organization ID to scope requests */
 	organizationId?: string;
 	/** Use sandbox.polar.sh instead of polar.sh (default: false) */
 	sandbox?: boolean;
 	/** Callback fired whenever subscription data changes for a user */
 	onSubscriptionChange?: (userId: string, subscription: PolarSubscription) => Promise<void>;
+	/** Process each signed delivery once (default: true). */
+	replayProtection?: boolean;
+	/** Where deliveries are remembered. The plugin passes the `nonces` secondary storage, the module alone uses process memory. */
+	replayStorage?: SecondaryStorage;
+	/** How long a delivery is remembered, in seconds (default: 7 days). */
+	replayWindowSeconds?: number;
+	/** How long a delivery stays claimed while it is processed, in seconds (default: 60). */
+	processingTtlSeconds?: number;
 }
 
 export interface PolarSubscription {
@@ -194,6 +208,10 @@ export function createPolarModule(
 				.where(eq(users.id, userId));
 		});
 	}
+
+	const seen = config.replayStorage ?? memoryStorage();
+	const replayTtl = config.replayWindowSeconds ?? 7 * 24 * 60 * 60;
+	const processingTtl = config.processingTtlSeconds ?? 60;
 
 	const baseUrl = config.sandbox ? POLAR_SANDBOX_API_BASE : POLAR_API_BASE;
 
@@ -401,6 +419,28 @@ export function createPolarModule(
 			);
 		}
 
+		// The signature covers only the body, so an identical body is the same delivery.
+		const doneKey = `polar-webhook:done:${signatureHeader}`;
+		const claimKey = `polar-webhook:claim:${signatureHeader}`;
+		const replay = config.replayProtection !== false;
+		if (replay) {
+			const duplicate = (): Response =>
+				new Response(JSON.stringify({ received: true, duplicate: true }), {
+					status: 200,
+					headers: { "Content-Type": "application/json" },
+				});
+			if (await seen.get(doneKey)) return duplicate();
+			if ((await seen.incr(claimKey, processingTtl)).count > 1) {
+				// Not a success, so the provider sends it again if the first attempt never finishes.
+				return new Response(JSON.stringify({ error: "Delivery is being processed" }), {
+					status: 409,
+					headers: { "Content-Type": "application/json" },
+				});
+			}
+			// The first attempt may have finished between the two reads.
+			if (await seen.get(doneKey)) return duplicate();
+		}
+
 		try {
 			switch (event.type) {
 				case "subscription.created":
@@ -413,12 +453,19 @@ export function createPolarModule(
 				// Other event types are silently ignored
 			}
 		} catch (err) {
+			// Let the provider retry a delivery that failed here.
+			if (replay) await seen.delete(claimKey);
 			return new Response(
 				JSON.stringify({
 					error: err instanceof Error ? err.message : "Webhook handler error",
 				}),
 				{ status: 500, headers: { "Content-Type": "application/json" } },
 			);
+		}
+
+		if (replay) {
+			await seen.set(doneKey, "1", replayTtl);
+			await seen.delete(claimKey);
 		}
 
 		return new Response(JSON.stringify({ received: true }), {

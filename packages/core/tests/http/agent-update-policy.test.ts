@@ -28,7 +28,7 @@ async function policyAuth(hook: typeof noWildcards) {
 		hooks: { beforeAgentCreate: hook },
 	});
 	const token = await sessionToken(auth, "u1");
-	const handler = createTheAuthHandler(auth, { rateLimit: false });
+	const handler = createTheAuthHandler(auth, { rateLimit: false, grantablePermissions: "any" });
 	const call = (method: string, path: string, body?: unknown) =>
 		handler(
 			new Request(`${BASE}${path}`, {

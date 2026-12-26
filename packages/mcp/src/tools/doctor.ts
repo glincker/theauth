@@ -103,7 +103,7 @@ export const doctor = defineTool({
 	description:
 		"Sanity-check the configured theAuth deployment: URL transport, whether the key is accepted by the management routes, audit queryability, MCP OAuth metadata and the simulator plugin. Read-only; sends a handful of GET requests and one dry-run simulate probe that writes nothing.",
 	inputSchema: {},
-	async run(_args: z.objectOutputType<Record<string, never>, z.ZodTypeAny>, { client }) {
+	async run(_args: z.output<z.ZodObject<Record<string, never>>>, { client }) {
 		return success(await runDoctor(client));
 	},
 });

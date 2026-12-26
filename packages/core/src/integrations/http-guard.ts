@@ -1,6 +1,7 @@
 // HTTP guard for Node orchestrators (LangGraph.js, CrewAI sidecars, any HTTP caller). It calls
 // POST <baseUrl>/authorize/token with the agent bearer token. Uses the global `fetch`.
 
+import { toCallArguments } from "../policy/call-arguments.js";
 import type { ToolDenial } from "./gate.js";
 
 export interface HttpGuardOptions {
@@ -67,7 +68,7 @@ export function createHttpGuard(options: HttpGuardOptions): HttpGuard {
 				body: JSON.stringify({
 					action,
 					resource: options.resource ? options.resource(toolName, record) : `tool:${toolName}`,
-					...(record ? { arguments: record } : {}),
+					arguments: toCallArguments(args),
 				}),
 				signal: controller.signal,
 			});

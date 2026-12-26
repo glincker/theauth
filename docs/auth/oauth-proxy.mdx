@@ -39,8 +39,12 @@ Mobile app                TheAuth                    Google
     │                         ◀───────────────────────────│
     │                         │                           │
     │ 302 → myapp://callback  │                           │
-    │   ?access_token=...      │                           │
+    │   ?code=...              │                           │
     ◀──────────────────────────│                           │
+    │                         │                           │
+    │ POST /auth/oauth-proxy   │                           │
+    │   /token (code, verifier)│                           │
+    │──────────────────────────▶                           │
 ```
 
 ## Setup
@@ -102,10 +106,12 @@ import * as WebBrowser from 'expo-web-browser';
 const BASE_URL = 'https://auth.example.com';
 
 async function signInWithGoogle() {
-  // 1. Start the proxy flow
+  // 1. Create a PKCE pair, then start the proxy flow
+  const codeVerifier = createCodeVerifier(); // 43+ random base64url characters
+  const codeChallenge = await s256(codeVerifier); // base64url SHA-256 of the verifier
   const redirectUri = Linking.createURL('oauth/callback'); // e.g. com.example.myapp://oauth/callback
   const startRes = await fetch(
-    `${BASE_URL}/auth/oauth-proxy/start?provider=google&redirect_uri=${encodeURIComponent(redirectUri)}`
+    `${BASE_URL}/auth/oauth-proxy/start?provider=google&redirect_uri=${encodeURIComponent(redirectUri)}&code_challenge=${codeChallenge}&response_mode=code`
   );
   const { authUrl } = await startRes.json();
 
@@ -114,11 +120,14 @@ async function signInWithGoogle() {
 
   if (result.type !== 'success') return;
 
-  // 3. Parse tokens from the redirect URL
-  const url = new URL(result.url);
-  const accessToken = url.searchParams.get('access_token');
-  const refreshToken = url.searchParams.get('refresh_token');
-  const idToken = url.searchParams.get('id_token');
+  // 3. Trade the one-time code for the tokens
+  const code = new URL(result.url).searchParams.get('code');
+  const tokenRes = await fetch(`${BASE_URL}/auth/oauth-proxy/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, code_verifier: codeVerifier }),
+  });
+  const { accessToken, refreshToken, idToken } = await tokenRes.json();
 
   // Use the tokens to authenticate with your backend
 }
@@ -134,6 +143,7 @@ async function signInWithGoogle() {
 |----------|--------|-------------|
 | `/auth/oauth-proxy/start` | `GET` | Start a proxy flow, returns the provider auth URL |
 | `/auth/oauth-proxy/callback` | `GET` | Provider callback, exchanges the code and redirects to the mobile app |
+| `/auth/oauth-proxy/token` | `POST` | Trade `code` and `code_verifier` for the tokens. The code works once, for 60 seconds |
 
 ### `/auth/oauth-proxy/start` query parameters
 
@@ -142,7 +152,8 @@ async function signInWithGoogle() {
 | `provider` | Yes | Provider ID as configured in `providers` (e.g. `google`, `github`) |
 | `redirect_uri` | Yes | Mobile app callback URI. Must be in `allowedRedirectUris` |
 | `state` | No | Opaque value forwarded to the mobile app after the flow completes |
-| `code_challenge` | No | Accepted but ignored. The server always generates its own PKCE verifier |
+| `code_challenge` | Yes | S256 challenge of the app's `code_verifier`. Optional only for old-style flows under `tokenDelivery: "redirect"` |
+| `response_mode` | No | `code` asks for code delivery while `tokenDelivery` is `"redirect"` |
 
 ### `/auth/oauth-proxy/start` response
 
@@ -157,14 +168,11 @@ Redirect the user to `authUrl`. `proxyState` is managed internally and round-tri
 
 ### Callback redirect to mobile app
 
-After a successful exchange, the server issues a `302` redirect to the mobile app URI with tokens as query parameters:
+After a successful exchange, the server issues a `302` redirect to the mobile app URI with a one-time code:
 
 ```
 com.example.myapp://oauth/callback
-  ?access_token=ya29.a0ARrdaM...
-  &refresh_token=1//0eXz...
-  &id_token=eyJhbGci...
-  &expires_in=3600
+  ?code=4f1c...
   &state=<your-state>   ← only if state was provided
 ```
 
@@ -172,11 +180,13 @@ If the user denies the request or the provider returns an error, the redirect in
 
 ## PKCE support
 
-The proxy generates a PKCE code verifier and challenge for every flow. The verifier is stored server-side alongside the proxy state and is used when exchanging the authorization code. The mobile app never needs to supply its own verifier, the server handles this entirely, preventing authorization code interception attacks even for providers that do not require PKCE.
+There are two PKCE pairs. The server creates one for the exchange with the provider. The app creates a second one and proves it at `/token`, so a redirect URL seen by another app is not enough to get the tokens. Store the returned tokens in the device's secure keychain.
 
-<Warning>
-  Tokens are passed as URL query parameters so that custom-scheme handlers on iOS and Android can read them. Treat them as you would any OAuth token, store them in the device's secure keychain, not in plain storage.
-</Warning>
+## Installed apps that cannot be updated yet
+
+Set `tokenDelivery: "redirect"` to keep the old flow, where `access_token`, `refresh_token`, `id_token` and `expires_in` arrive as query parameters on the redirect URL. This is weaker than the default and the server logs a warning at startup.
+
+While it is set, release app versions that send `code_challenge` and `response_mode=code` as in the example above. Those flows already use code delivery. Once the old versions are gone, remove the option.
 
 ## Security
 
@@ -197,6 +207,7 @@ The proxy generates a PKCE code verifier and challenge for every flow. The verif
 | `rateLimit.max` | `number` | `20` | Max requests per window per IP |
 | `rateLimit.windowSeconds` | `number` | `60` | Rate limit window in seconds |
 | `stateTtlSeconds` | `number` | `600` | Proxy state lifetime in seconds |
+| `tokenDelivery` | `"code" \| "redirect"` | `"code"` | How tokens reach the app |
 
 ## Related
 

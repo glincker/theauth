@@ -1,7 +1,7 @@
 import { APPROVAL_CODES, consumeApproval, decisionCodeOfApproval } from "../approval/consume.js";
+import { auditArguments } from "../audit/arguments.js";
 import { insertAuditRow } from "../audit/chain.js";
 import { captureInputProvenance } from "../audit/provenance.js";
-import { stripReservedAuditKeys } from "../audit/reserved.js";
 import { generateId } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
 import { evaluateConstraints, findMatchingPermission, inspectConstraints } from "../policy/abac.js";
@@ -178,7 +178,7 @@ export function createPermissionEngine(config: PermissionEngineConfig) {
 				action: request.action,
 				event: "authorize",
 				resource: request.resource,
-				parameters: extra?.parameters ?? stripReservedAuditKeys(request.arguments) ?? {},
+				parameters: extra?.parameters ?? auditArguments(request.arguments) ?? {},
 				result: extra?.result ?? "denied",
 				reason: extra?.reason ?? code,
 				decisionCode: code,
@@ -268,7 +268,7 @@ async function writeAuditLog(
 			event: "authorize",
 			resource: request.resource,
 			parameters: {
-				...(stripReservedAuditKeys(request.arguments) ?? {}),
+				...(auditArguments(request.arguments) ?? {}),
 				...(consumed ? { approvalId: consumed.approvalId } : {}),
 				...(auditParameters ?? {}),
 			},

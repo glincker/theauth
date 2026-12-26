@@ -15,13 +15,16 @@ import { normalizeEmail } from "../normalize-email.js";
 import { createOneTimeTokenModule } from "../one-time-token.js";
 import { withRateLimit } from "../rate-limit-middleware.js";
 import { createRateLimiter } from "../rate-limiter.js";
+import { isImpersonationRequest, requestSession } from "../request-user.js";
 import { signInGateRedirect } from "../sign-in-gate.js";
+import { stateCookieName } from "../state-cookie.js";
 import { OAuthTokenError } from "./errors.js";
 import { idpAmrFromTokens } from "./idp-amr.js";
+import { createLinkFlow, LINK_COOKIE, LINK_TTL_SECONDS } from "./link-flow.js";
 import type { MobileFlow, MobileOAuthConfig } from "./mobile.js";
 import { createMobileOAuth, MOBILE_COOKIE } from "./mobile.js";
 import { createOAuthModule } from "./module.js";
-import type { OAuthModuleConfig, OAuthTokens, OAuthUserInfo } from "./types.js";
+import type { OAuthModuleConfig } from "./types.js";
 
 export interface OAuthPluginConfig extends OAuthModuleConfig {
 	/** Build the redirect URI for a given provider. */
@@ -43,12 +46,12 @@ function jsonResponse(body: unknown, status = 200): Response {
 	});
 }
 
-function redirectResponse(url: string, setCookie?: string): Response {
-	return new Response(null, {
-		status: 302,
-		headers: { Location: url, ...(setCookie && { "Set-Cookie": setCookie }) },
-	});
+function redirectResponse(url: string, setCookie: string): Response {
+	return new Response(null, { status: 302, headers: { Location: url, "Set-Cookie": setCookie } });
 }
+
+/** Prefix of the per-flow cookie that binds an OAuth state to a browser. */
+const STATE_COOKIE = "theauth_oauth_state_";
 
 /** Carries the optional `rememberMe` choice from the authorize redirect to the callback. Short lived, never holds a secret. */
 const REMEMBER_COOKIE = "theauth_oauth_remember";
@@ -82,6 +85,7 @@ export function oauth(config: OAuthPluginConfig): TheAuthPlugin {
 			const module = createOAuthModule(ctx.db, { ...config, databaseHooks });
 
 			const baseUrl = ctx.config.baseUrl ?? "";
+			const stateTtl = config.stateTtlSeconds ?? 600;
 			const baseUrls = ctx.config.allowedHosts?.length
 				? createBaseUrlResolver({
 						baseUrl: ctx.config.baseUrl,
@@ -99,9 +103,9 @@ export function oauth(config: OAuthPluginConfig): TheAuthPlugin {
 
 			const authorizeLimiter = createRateLimiter({ max: 20, window: 60 });
 			const exchangeLimiter = createRateLimiter({ max: 20, window: 60 });
-			const mobile = config.mobile
-				? createMobileOAuth(config.mobile, createOneTimeTokenModule({}, ctx.db))
-				: null;
+			const oneTimeTokens = createOneTimeTokenModule({}, ctx.db);
+			const mobile = config.mobile ? createMobileOAuth(config.mobile, oneTimeTokens) : null;
+			const linkFlow = createLinkFlow(oneTimeTokens);
 
 			const secureFor = (request: Request): boolean =>
 				secureCookieFor(ctx.config.baseUrl, request, ctx.config.trustedProxy);
@@ -144,31 +148,30 @@ export function oauth(config: OAuthPluginConfig): TheAuthPlugin {
 					}
 
 					try {
-						const { url: authUrl } = await module.getAuthorizationUrl(provider, redirectUri);
+						const { url: authUrl, state } = await module.getAuthorizationUrl(provider, redirectUri);
+						const secure = secureFor(request);
+						const headers = new Headers({ Location: authUrl });
+						// The callback must come back to the browser that asked for this state.
+						headers.append(
+							"Set-Cookie",
+							buildSetCookie(stateCookieName(STATE_COOKIE, state), "1", stateTtl, "/", secure),
+						);
 						if (mobile && mobileFlow) {
 							const pending = await mobile.begin(mobileFlow);
-							const secure = secureFor(request);
-							return new Response(null, {
-								status: 302,
-								headers: {
-									Location: authUrl,
-									"Set-Cookie": buildSetCookie(MOBILE_COOKIE, pending, 600, "/", secure),
-								},
-							});
+							headers.append(
+								"Set-Cookie",
+								buildSetCookie(MOBILE_COOKIE, pending, 600, "/", secure),
+							);
+							return new Response(null, { status: 302, headers });
 						}
 						const rememberMe = parseRememberMe(url.searchParams.get("rememberMe"));
-						return redirectResponse(
-							authUrl,
-							rememberMe === undefined
-								? undefined
-								: buildSetCookie(
-										REMEMBER_COOKIE,
-										rememberMe ? "1" : "0",
-										600,
-										"/",
-										secureFor(request),
-									),
-						);
+						if (rememberMe !== undefined) {
+							headers.append(
+								"Set-Cookie",
+								buildSetCookie(REMEMBER_COOKIE, rememberMe ? "1" : "0", 600, "/", secure),
+							);
+						}
+						return new Response(null, { status: 302, headers });
 					} catch (err) {
 						return jsonResponse(
 							{ error: err instanceof Error ? err.message : "Failed to build authorization URL" },
@@ -182,7 +185,7 @@ export function oauth(config: OAuthPluginConfig): TheAuthPlugin {
 				method: "GET",
 				path: "/auth/oauth/callback/:provider",
 				metadata: { description: "Handle OAuth provider callback" },
-				async handler(request) {
+				async handler(request, endpointCtx) {
 					const url = new URL(request.url);
 					const provider = url.searchParams.get("_param_provider");
 					const code = url.searchParams.get("code");
@@ -214,7 +217,40 @@ export function oauth(config: OAuthPluginConfig): TheAuthPlugin {
 					const redirectUri = getRedirectUri(provider, request);
 
 					try {
+						// Decided before the code is exchanged, so a refused callback stores nothing.
+						// A sign-in state has its own cookie; a link state has only the link cookie.
+						let linkUserId: string | null = null;
+						if (getCookie(request, stateCookieName(STATE_COOKIE, state)) === null) {
+							const pending = await linkFlow.redeem(getCookie(request, LINK_COOKIE), state);
+							const current = pending ? await endpointCtx.getUser(request) : null;
+							if (!pending || (current && current.id !== pending.userId)) {
+								return fail("This sign-in was not started in this browser", 403);
+							}
+							// The starter must still be signed in. Without a session record, ask now.
+							const live = pending.sessionId
+								? (await sessionManager.list(pending.userId)).some(
+										(s) => s.id === pending.sessionId,
+									)
+								: current !== null;
+							if (!live) return fail("Sign in again to link this account", 403);
+							linkUserId = pending.userId;
+						}
+
 						const result = await module.handleCallback(provider, code, state, redirectUri);
+
+						if (linkUserId) {
+							await module.linkAccount(linkUserId, provider, result.userInfo, {
+								accessToken: result.account.accessToken,
+								refreshToken: result.account.refreshToken ?? undefined,
+								expiresIn: result.tokens.expiresIn,
+								tokenType: "Bearer",
+								raw: {},
+							});
+							return redirectResponse(
+								`${baseUrl}/?linked=${encodeURIComponent(provider)}`,
+								buildClearCookie(LINK_COOKIE),
+							);
+						}
 
 						// Find or create a theauth user by email
 						const email = result.userInfo.email;
@@ -380,12 +416,15 @@ export function oauth(config: OAuthPluginConfig): TheAuthPlugin {
 				path: "/auth/oauth/link",
 				metadata: {
 					requireAuth: true,
-					description: "Link an OAuth provider account to the authenticated user",
+					description: "Start linking a provider account to the authenticated user",
 				},
 				async handler(request, endpointCtx) {
 					const user = await endpointCtx.getUser(request);
 					if (!user) {
 						return jsonResponse({ error: "Authentication required" }, 401);
+					}
+					if (await isImpersonationRequest(request, sessionManager)) {
+						return jsonResponse({ error: "Not allowed while impersonating" }, 403);
 					}
 
 					let body: unknown;
@@ -395,28 +434,32 @@ export function oauth(config: OAuthPluginConfig): TheAuthPlugin {
 						return jsonResponse({ error: "Invalid JSON body" }, 400);
 					}
 
-					const b = body as Record<string, unknown>;
+					const b = (body ?? {}) as Record<string, unknown>;
 					const provider = typeof b.provider === "string" ? b.provider : null;
-					const userInfo =
-						typeof b.userInfo === "object" && b.userInfo !== null
-							? (b.userInfo as OAuthUserInfo)
-							: null;
-					const tokens =
-						typeof b.tokens === "object" && b.tokens !== null ? (b.tokens as OAuthTokens) : null;
-
-					if (!provider || !userInfo || !tokens) {
-						return jsonResponse(
-							{ error: "Missing required fields: provider, userInfo, tokens" },
-							400,
-						);
+					if (!provider) {
+						return jsonResponse({ error: "Missing required field: provider" }, 400);
 					}
 
 					try {
-						const account = await module.linkAccount(user.id, provider, userInfo, tokens);
-						return jsonResponse({ account });
+						const { url, state } = await module.getAuthorizationUrl(
+							provider,
+							getRedirectUri(provider, request),
+						);
+						const session = await requestSession(request, sessionManager);
+						const sessionId = session?.userId === user.id ? session.id : undefined;
+						const cookie = buildSetCookie(
+							LINK_COOKIE,
+							await linkFlow.begin(user.id, state, sessionId),
+							LINK_TTL_SECONDS,
+							"/",
+							secureFor(request),
+						);
+						return new Response(JSON.stringify({ url }), {
+							headers: { "Content-Type": "application/json", "Set-Cookie": cookie },
+						});
 					} catch (err) {
 						return jsonResponse(
-							{ error: err instanceof Error ? err.message : "Failed to link account" },
+							{ error: err instanceof Error ? err.message : "Failed to start account link" },
 							400,
 						);
 					}

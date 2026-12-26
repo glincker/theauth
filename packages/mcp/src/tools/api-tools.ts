@@ -40,7 +40,7 @@ export const checkPermission = defineTool({
 		action: z.string().min(1).max(200).describe("Action, for example read, write, execute"),
 		resource: z.string().min(1).max(500).describe("Resource, for example mcp:github:issues"),
 		arguments: z
-			.record(z.unknown())
+			.record(z.string(), z.unknown())
 			.optional()
 			.describe("Call arguments, evaluated against allowedArgPatterns constraints"),
 		ip: z.string().max(100).optional().describe("Caller IP, evaluated against ipAllowlist"),

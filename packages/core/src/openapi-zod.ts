@@ -21,13 +21,28 @@ export interface JsonSchema {
 }
 
 interface ZodDef {
-	typeName: string;
-	description?: string;
+	type: string;
 	[key: string]: unknown;
 }
 
+interface ZodCheck {
+	check?: string;
+	format?: string;
+	value?: number;
+	minimum?: number;
+}
+
 function defOf(schema: ZodTypeAny): ZodDef {
-	return schema._def as ZodDef;
+	return schema._zod.def as unknown as ZodDef;
+}
+
+function checksOf(def: ZodDef): ZodCheck[] {
+	const checks = (def.checks as Array<{ _zod: { def: ZodCheck } }> | undefined) ?? [];
+	return checks.map((c) => c._zod.def);
+}
+
+function minLengthOf(def: ZodDef): number | undefined {
+	return checksOf(def).find((c) => c.check === "min_length")?.minimum;
 }
 
 /** Names registered components so a schema instance becomes a `$ref`. */
@@ -44,20 +59,22 @@ function describe(schema: JsonSchema, description: string | undefined): JsonSche
 }
 
 function numberSchema(def: ZodDef): JsonSchema {
-	const checks = (def.checks as Array<{ kind: string; value?: number }> | undefined) ?? [];
-	const out: JsonSchema = { type: checks.some((c) => c.kind === "int") ? "integer" : "number" };
+	const checks = checksOf(def);
+	// `z.int()` carries the format on the schema itself, `.int()` adds it as a check.
+	const int = [def as ZodCheck, ...checks].some((c) => c.format?.includes("int"));
+	const out: JsonSchema = { type: int ? "integer" : "number" };
 	for (const check of checks) {
-		if (check.kind === "min" && typeof check.value === "number") out.minimum = check.value;
+		if (check.check === "greater_than" && typeof check.value === "number") {
+			out.minimum = check.value;
+		}
 	}
 	return out;
 }
 
 function stringSchema(def: ZodDef): JsonSchema {
-	const checks = (def.checks as Array<{ kind: string; value?: number }> | undefined) ?? [];
 	const out: JsonSchema = { type: "string" };
-	for (const check of checks) {
-		if (check.kind === "min" && typeof check.value === "number") out.minLength = check.value;
-	}
+	const min = minLengthOf(def);
+	if (min !== undefined) out.minLength = min;
 	return out;
 }
 
@@ -75,61 +92,70 @@ export function zodToJsonSchema(
 	const named = registry.get(schema);
 	if (named && !skipRef) return { $ref: `#/components/schemas/${named}` };
 	const def = defOf(schema);
+	const description = schema.description;
 	const recurse = (inner: ZodTypeAny): JsonSchema => zodToJsonSchema(inner, registry);
-	switch (def.typeName) {
-		case "ZodString":
-			return describe(stringSchema(def), def.description);
-		case "ZodNumber":
-			return describe(numberSchema(def), def.description);
-		case "ZodBoolean":
-			return describe({ type: "boolean" }, def.description);
-		case "ZodDate":
-			return describe({ type: "string", format: "date-time" }, def.description);
-		case "ZodUnknown":
-		case "ZodAny":
-			return describe({}, def.description);
-		case "ZodLiteral":
-			return { const: def.value as string | number | boolean };
-		case "ZodEnum":
-			return describe({ type: "string", enum: [...(def.values as string[])] }, def.description);
-		case "ZodNullable":
+	switch (def.type) {
+		case "string":
+			return describe(stringSchema(def), description);
+		case "number":
+			return describe(numberSchema(def), description);
+		case "boolean":
+			return describe({ type: "boolean" }, description);
+		case "date":
+			return describe({ type: "string", format: "date-time" }, description);
+		case "unknown":
+		case "any":
+		case "custom":
+			return describe({}, description);
+		case "literal":
+			return { const: (def.values as Array<string | number | boolean>)[0] };
+		case "enum":
+			return describe(
+				{ type: "string", enum: Object.values(def.entries as Record<string, string>) },
+				description,
+			);
+		case "nullable":
 			return withNull(recurse(def.innerType as ZodTypeAny));
-		case "ZodOptional":
-		case "ZodDefault":
+		case "optional":
+		case "default":
+		case "prefault":
 			return recurse(def.innerType as ZodTypeAny);
-		case "ZodEffects":
-			return recurse(def.schema as ZodTypeAny);
-		case "ZodArray": {
-			const out: JsonSchema = { type: "array", items: recurse(def.type as ZodTypeAny) };
-			const min = def.minLength as { value: number } | null | undefined;
-			if (min) out.minItems = min.value;
-			return describe(out, def.description);
+		case "pipe": {
+			// `.transform()` documents its input; `z.preprocess()` documents its target.
+			const input = def.in as ZodTypeAny;
+			return recurse(defOf(input).type === "transform" ? (def.out as ZodTypeAny) : input);
 		}
-		case "ZodRecord":
+		case "array": {
+			const out: JsonSchema = { type: "array", items: recurse(def.element as ZodTypeAny) };
+			const min = minLengthOf(def);
+			if (min !== undefined) out.minItems = min;
+			return describe(out, description);
+		}
+		case "record":
 			return describe(
 				{ type: "object", additionalProperties: recurse(def.valueType as ZodTypeAny) },
-				def.description,
+				description,
 			);
-		case "ZodUnion":
-			return { oneOf: (def.options as ZodTypeAny[]).map(recurse) };
-		case "ZodDiscriminatedUnion":
-			return {
-				oneOf: [...(def.options as Iterable<ZodTypeAny>)].map(recurse),
-				discriminator: { propertyName: def.discriminator as string },
-			};
-		case "ZodObject": {
-			const shape = (def.shape as () => Record<string, ZodTypeAny>)();
+		case "union": {
+			const out: JsonSchema = { oneOf: (def.options as ZodTypeAny[]).map(recurse) };
+			if (typeof def.discriminator === "string") {
+				out.discriminator = { propertyName: def.discriminator };
+			}
+			return out;
+		}
+		case "object": {
+			const shape = def.shape as Record<string, ZodTypeAny>;
 			const properties: Record<string, JsonSchema> = {};
 			const required: string[] = [];
 			for (const [key, value] of Object.entries(shape)) {
 				properties[key] = recurse(value);
-				if (!value.isOptional()) required.push(key);
+				if (!value.safeParse(undefined).success) required.push(key);
 			}
 			const out: JsonSchema = { type: "object", properties };
 			if (required.length > 0) out.required = required;
-			return describe(out, def.description);
+			return describe(out, description);
 		}
 		default:
-			throw new Error(`openapi: unsupported zod type ${def.typeName}`);
+			throw new Error(`openapi: unsupported zod type ${def.type}`);
 	}
 }

@@ -329,7 +329,7 @@ describe("customSession plugin endpoints", () => {
 		const theauth = await createTheAuth({
 			database: { provider: "sqlite", url: ":memory:" },
 			auth: { session: { secret: SESSION_SECRET } },
-			plugins: [customSession()],
+			plugins: [customSession({ clientWritable: ["role"] })],
 		});
 
 		const userId = randomUUID();

@@ -367,7 +367,7 @@ describe("SAML condition validation", () => {
 			...SAML_PROVIDER,
 			cert: TEST_KEYS.cert,
 		};
-		const mod = createSsoModule({ saml: [provider] }, db);
+		const mod = createSsoModule({ allowAnyEmailDomain: true, saml: [provider] }, db);
 		const conn = await mod.createConnection({
 			orgId: "org_1",
 			providerId: "okta",
@@ -393,7 +393,7 @@ describe("SAML condition validation", () => {
 			cert: TEST_KEYS.cert,
 			clockSkewSeconds: 0,
 		};
-		const mod = createSsoModule({ saml: [provider] }, db);
+		const mod = createSsoModule({ allowAnyEmailDomain: true, saml: [provider] }, db);
 		const conn = await mod.createConnection({
 			orgId: "org_1",
 			providerId: "okta",
@@ -417,7 +417,7 @@ describe("SAML condition validation", () => {
 			...SAML_PROVIDER,
 			cert: TEST_KEYS.cert,
 		};
-		const mod = createSsoModule({ saml: [provider] }, db);
+		const mod = createSsoModule({ allowAnyEmailDomain: true, saml: [provider] }, db);
 		const conn = await mod.createConnection({
 			orgId: "org_1",
 			providerId: "okta",
@@ -440,7 +440,7 @@ describe("SAML condition validation", () => {
 			...SAML_PROVIDER,
 			cert: TEST_KEYS.cert,
 		};
-		const mod = createSsoModule({ saml: [provider] }, db);
+		const mod = createSsoModule({ allowAnyEmailDomain: true, saml: [provider] }, db);
 		const conn = await mod.createConnection({
 			orgId: "org_1",
 			providerId: "okta",
@@ -463,7 +463,7 @@ describe("SAML condition validation", () => {
 			...SAML_PROVIDER,
 			cert: TEST_KEYS.cert,
 		};
-		const mod = createSsoModule({ saml: [provider] }, db);
+		const mod = createSsoModule({ allowAnyEmailDomain: true, saml: [provider] }, db);
 		const conn = await mod.createConnection({
 			orgId: "org_1",
 			providerId: "okta",
@@ -497,7 +497,7 @@ describe("SAML InResponseTo validation", () => {
 			...SAML_PROVIDER,
 			cert: TEST_KEYS.cert,
 		};
-		const mod = createSsoModule({ saml: [provider] }, db);
+		const mod = createSsoModule({ allowAnyEmailDomain: true, saml: [provider] }, db);
 		const conn = await mod.createConnection({
 			orgId: "org_1",
 			providerId: "okta",
@@ -520,7 +520,7 @@ describe("SAML InResponseTo validation", () => {
 			...SAML_PROVIDER,
 			cert: TEST_KEYS.cert,
 		};
-		const mod = createSsoModule({ saml: [provider] }, db);
+		const mod = createSsoModule({ allowAnyEmailDomain: true, saml: [provider] }, db);
 		const conn = await mod.createConnection({
 			orgId: "org_1",
 			providerId: "okta",
@@ -550,7 +550,7 @@ describe("SAML encrypted assertion detection", () => {
 			...SAML_PROVIDER,
 			cert: TEST_KEYS.cert,
 		};
-		const mod = createSsoModule({ saml: [provider] }, db);
+		const mod = createSsoModule({ allowAnyEmailDomain: true, saml: [provider] }, db);
 		const conn = await mod.createConnection({
 			orgId: "org_1",
 			providerId: "okta",
@@ -581,7 +581,7 @@ describe("Malformed XML handling", () => {
 			...SAML_PROVIDER,
 			cert: TEST_KEYS.cert,
 		};
-		const mod = createSsoModule({ saml: [provider] }, db);
+		const mod = createSsoModule({ allowAnyEmailDomain: true, saml: [provider] }, db);
 		const conn = await mod.createConnection({
 			orgId: "org_1",
 			providerId: "okta",
@@ -597,7 +597,7 @@ describe("Malformed XML handling", () => {
 			...SAML_PROVIDER,
 			cert: TEST_KEYS.cert,
 		};
-		const mod = createSsoModule({ saml: [provider] }, db);
+		const mod = createSsoModule({ allowAnyEmailDomain: true, saml: [provider] }, db);
 		const conn = await mod.createConnection({
 			orgId: "org_1",
 			providerId: "okta",
@@ -615,7 +615,7 @@ describe("Malformed XML handling", () => {
 			...SAML_PROVIDER,
 			cert: TEST_KEYS.cert,
 		};
-		const mod = createSsoModule({ saml: [provider] }, db);
+		const mod = createSsoModule({ allowAnyEmailDomain: true, saml: [provider] }, db);
 		const conn = await mod.createConnection({
 			orgId: "org_1",
 			providerId: "okta",
@@ -665,7 +665,7 @@ describe("State parameter", () => {
 
 	it("SsoModule exposes generateState and validateState", async () => {
 		const db = await createTestDb();
-		const mod = createSsoModule({ saml: [SAML_PROVIDER] }, db);
+		const mod = createSsoModule({ allowAnyEmailDomain: true, saml: [SAML_PROVIDER] }, db);
 		const state = await mod.generateState();
 		await expect(mod.validateState(state)).resolves.toBe(true);
 	});
@@ -673,7 +673,10 @@ describe("State parameter", () => {
 	it("SsoModule respects custom stateTtlSeconds", async () => {
 		const db = await createTestDb();
 		// TTL of -1 means already expired
-		const mod = createSsoModule({ saml: [SAML_PROVIDER], stateTtlSeconds: -1 }, db);
+		const mod = createSsoModule(
+			{ allowAnyEmailDomain: true, saml: [SAML_PROVIDER], stateTtlSeconds: -1 },
+			db,
+		);
 		const state = await mod.generateState();
 		await expect(mod.validateState(state)).resolves.toBe(false);
 	});
@@ -687,7 +690,7 @@ describe("Rate limiting", () => {
 			cert: TEST_KEYS.cert,
 		};
 		const mod = createSsoModule(
-			{ saml: [provider], rateLimitMax: 2, rateLimitWindowSeconds: 60 },
+			{ allowAnyEmailDomain: true, saml: [provider], rateLimitMax: 2, rateLimitWindowSeconds: 60 },
 			db,
 		);
 		const conn = await mod.createConnection({
@@ -697,16 +700,32 @@ describe("Rate limiting", () => {
 			domain: "acme.com",
 		});
 
-		// Fresh responses each time: the assertion replay cache would reject a repeat.
+		// Only failures count, so a valid login is never blocked by other people's attempts.
 		const fresh = () => encodeSamlResponse(buildTestSamlResponse({ email: "user@example.com" }));
+		const bad = (clientKey?: string) =>
+			mod.handleSamlResponse(conn.id, "bm90LXhtbA==", {
+				expectedRequestId: TEST_REQUEST_ID,
+				...(clientKey !== undefined && { clientKey }),
+			});
+		const limited = /Too many SSO login attempts/;
 
-		await mod.handleSamlResponse(conn.id, fresh(), TEST_REQUEST_ID);
-		await mod.handleSamlResponse(conn.id, fresh(), TEST_REQUEST_ID);
+		for (const client of ["203.0.113.1", undefined]) {
+			await expect(bad(client)).rejects.not.toThrow(limited);
+			await expect(bad(client)).rejects.not.toThrow(limited);
+			await expect(bad(client)).rejects.toThrow(limited);
+		}
 
-		// Third should be rate limited
-		await expect(mod.handleSamlResponse(conn.id, fresh(), TEST_REQUEST_ID)).rejects.toThrow(
-			/Too many SSO login attempts/,
-		);
+		const login = (clientKey?: string) =>
+			mod.handleSamlResponse(conn.id, fresh(), {
+				expectedRequestId: TEST_REQUEST_ID,
+				...(clientKey !== undefined && { clientKey }),
+			});
+		// The client that failed is blocked, everyone else still signs in.
+		await expect(login("203.0.113.1")).rejects.toThrow(limited);
+		await expect(login("198.51.100.7")).resolves.toBeDefined();
+		await expect(login()).resolves.toBeDefined();
+		await expect(login()).resolves.toBeDefined();
+		await expect(login()).resolves.toBeDefined();
 	});
 });
 
@@ -718,7 +737,10 @@ describe("Audit trail", () => {
 			...SAML_PROVIDER,
 			cert: TEST_KEYS.cert,
 		};
-		const mod = createSsoModule({ saml: [provider], onAuditEvent: (e) => events.push(e) }, db);
+		const mod = createSsoModule(
+			{ allowAnyEmailDomain: true, saml: [provider], onAuditEvent: (e) => events.push(e) },
+			db,
+		);
 		const conn = await mod.createConnection({
 			orgId: "org_1",
 			providerId: "okta",
@@ -742,7 +764,10 @@ describe("Audit trail", () => {
 			...SAML_PROVIDER,
 			cert: TEST_KEYS.cert,
 		};
-		const mod = createSsoModule({ saml: [provider], onAuditEvent: (e) => events.push(e) }, db);
+		const mod = createSsoModule(
+			{ allowAnyEmailDomain: true, saml: [provider], onAuditEvent: (e) => events.push(e) },
+			db,
+		);
 		const conn = await mod.createConnection({
 			orgId: "org_1",
 			providerId: "okta",
@@ -761,7 +786,10 @@ describe("Audit trail", () => {
 	it("emits audit event for connection removal", async () => {
 		const events: SsoAuditEvent[] = [];
 		const db = await createTestDb();
-		const mod = createSsoModule({ saml: [SAML_PROVIDER], onAuditEvent: (e) => events.push(e) }, db);
+		const mod = createSsoModule(
+			{ allowAnyEmailDomain: true, saml: [SAML_PROVIDER], onAuditEvent: (e) => events.push(e) },
+			db,
+		);
 		const conn = await mod.createConnection({
 			orgId: "org_1",
 			providerId: "okta",
@@ -780,7 +808,10 @@ describe("SsoModule.createConnection", () => {
 
 	beforeEach(async () => {
 		db = await createTestDb();
-		mod = createSsoModule({ saml: [SAML_PROVIDER], oidc: [OIDC_PROVIDER] }, db);
+		mod = createSsoModule(
+			{ allowAnyEmailDomain: true, saml: [SAML_PROVIDER], oidc: [OIDC_PROVIDER] },
+			db,
+		);
 	});
 
 	it("persists and returns the connection", async () => {
@@ -816,7 +847,7 @@ describe("SsoModule.getConnectionByDomain", () => {
 
 	beforeEach(async () => {
 		db = await createTestDb();
-		mod = createSsoModule({ saml: [SAML_PROVIDER] }, db);
+		mod = createSsoModule({ allowAnyEmailDomain: true, saml: [SAML_PROVIDER] }, db);
 	});
 
 	it("returns the connection for an enabled domain", async () => {
@@ -843,7 +874,10 @@ describe("SsoModule.listConnections", () => {
 
 	beforeEach(async () => {
 		db = await createTestDb();
-		mod = createSsoModule({ saml: [SAML_PROVIDER], oidc: [OIDC_PROVIDER] }, db);
+		mod = createSsoModule(
+			{ allowAnyEmailDomain: true, saml: [SAML_PROVIDER], oidc: [OIDC_PROVIDER] },
+			db,
+		);
 	});
 
 	it("returns all connections for an org", async () => {
@@ -893,7 +927,7 @@ describe("SsoModule.removeConnection", () => {
 
 	beforeEach(async () => {
 		db = await createTestDb();
-		mod = createSsoModule({ saml: [SAML_PROVIDER] }, db);
+		mod = createSsoModule({ allowAnyEmailDomain: true, saml: [SAML_PROVIDER] }, db);
 	});
 
 	it("removes the connection", async () => {
@@ -919,7 +953,10 @@ describe("SsoModule.getSamlAuthUrl", () => {
 
 	beforeEach(async () => {
 		db = await createTestDb();
-		mod = createSsoModule({ saml: [SAML_PROVIDER], oidc: [OIDC_PROVIDER] }, db);
+		mod = createSsoModule(
+			{ allowAnyEmailDomain: true, saml: [SAML_PROVIDER], oidc: [OIDC_PROVIDER] },
+			db,
+		);
 	});
 
 	it("throws for an unknown connection", async () => {
@@ -966,7 +1003,10 @@ describe("SsoModule.getOidcAuthUrl", () => {
 
 	beforeEach(async () => {
 		db = await createTestDb();
-		mod = createSsoModule({ saml: [SAML_PROVIDER], oidc: [OIDC_PROVIDER] }, db);
+		mod = createSsoModule(
+			{ allowAnyEmailDomain: true, saml: [SAML_PROVIDER], oidc: [OIDC_PROVIDER] },
+			db,
+		);
 	});
 
 	it("throws for an unknown connection", async () => {
@@ -1007,7 +1047,7 @@ describe("SsoModule.handleRequest", () => {
 			updatedAt: new Date(),
 		});
 		const sessionManager = testSessions(db);
-		mod = createSsoModule({ saml: [SAML_PROVIDER] }, db, {
+		mod = createSsoModule({ allowAnyEmailDomain: true, saml: [SAML_PROVIDER] }, db, {
 			access: {
 				sessionManager,
 				resolveUser: createRequestUserResolver(db, sessionManager, null),
@@ -1058,7 +1098,10 @@ describe("SsoModule.handleRequest", () => {
 		const provider = {
 			...SAML_PROVIDER,
 		};
-		const modWithSigning = createSsoModule({ saml: [provider] }, db);
+		const modWithSigning = createSsoModule(
+			{ allowAnyEmailDomain: true, saml: [provider], samlBrowserBinding: false },
+			db,
+		);
 		const conn = await modWithSigning.createConnection({
 			orgId: "org_1",
 			providerId: "okta",
@@ -1112,7 +1155,7 @@ describe("SsoConfig.authorizeConnectionRoutes", () => {
 
 	beforeEach(async () => {
 		db = await createTestDb();
-		const seed = createSsoModule({ saml: [SAML_PROVIDER] }, db);
+		const seed = createSsoModule({ allowAnyEmailDomain: true, saml: [SAML_PROVIDER] }, db);
 		connectionId = (await seed.createConnection(CONNECTION_INPUT)).id;
 	});
 
@@ -1128,7 +1171,10 @@ describe("SsoConfig.authorizeConnectionRoutes", () => {
 
 	for (const [label, authorizeConnectionRoutes] of refusals) {
 		it(`refuses create, list and delete when it ${label}`, async () => {
-			const mod = createSsoModule({ saml: [SAML_PROVIDER], authorizeConnectionRoutes }, db);
+			const mod = createSsoModule(
+				{ allowAnyEmailDomain: true, saml: [SAML_PROVIDER], authorizeConnectionRoutes },
+				db,
+			);
 			for (const [name, build] of connectionRequests(connectionId)) {
 				const res = await mod.handleRequest(build());
 				expect(res?.status, name).toBe(403);
@@ -1144,7 +1190,7 @@ describe("SsoConfig.authorizeConnectionRoutes", () => {
 	it("serves all three routes when it returns true", async () => {
 		const authorize = vi.fn(async (_request: Request) => true);
 		const mod = createSsoModule(
-			{ saml: [SAML_PROVIDER], authorizeConnectionRoutes: authorize },
+			{ allowAnyEmailDomain: true, saml: [SAML_PROVIDER], authorizeConnectionRoutes: authorize },
 			db,
 		);
 		const statuses: Array<number | undefined> = [];
@@ -1158,6 +1204,7 @@ describe("SsoConfig.authorizeConnectionRoutes", () => {
 	it("lets the authorizer read the body without consuming it", async () => {
 		const mod = createSsoModule(
 			{
+				allowAnyEmailDomain: true,
 				saml: [SAML_PROVIDER],
 				authorizeConnectionRoutes: async (request) => {
 					const body = (await request.json()) as { orgId?: string };
@@ -1178,7 +1225,7 @@ describe("SsoConfig.authorizeConnectionRoutes", () => {
 	it("is not consulted for login routes or unmatched paths", async () => {
 		const authorize = vi.fn(async (_request: Request) => false);
 		const mod = createSsoModule(
-			{ saml: [SAML_PROVIDER], authorizeConnectionRoutes: authorize },
+			{ allowAnyEmailDomain: true, saml: [SAML_PROVIDER], authorizeConnectionRoutes: authorize },
 			db,
 		);
 		const login = await mod.handleRequest(
@@ -1190,7 +1237,7 @@ describe("SsoConfig.authorizeConnectionRoutes", () => {
 	});
 
 	it("refuses every connection route without it", async () => {
-		const mod = createSsoModule({ saml: [SAML_PROVIDER] }, db);
+		const mod = createSsoModule({ allowAnyEmailDomain: true, saml: [SAML_PROVIDER] }, db);
 		for (const [name, build] of connectionRequests(connectionId)) {
 			expect((await mod.handleRequest(build()))?.status, name).toBe(401);
 		}
@@ -1205,7 +1252,10 @@ describe("SsoModule.handleLoginRequest", () => {
 
 	beforeEach(async () => {
 		db = await createTestDb();
-		mod = createSsoModule({ saml: [SAML_PROVIDER], oidc: [OIDC_PROVIDER] }, db);
+		mod = createSsoModule(
+			{ allowAnyEmailDomain: true, saml: [SAML_PROVIDER], oidc: [OIDC_PROVIDER] },
+			db,
+		);
 		connectionId = (await mod.createConnection(CONNECTION_INPUT)).id;
 	});
 

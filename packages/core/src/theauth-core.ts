@@ -9,6 +9,7 @@ import { registerEmailPasswordEndpoints } from "./auth/email-password-http.js";
 import { createHumanAuthModules } from "./auth/human-modules.js";
 import type { SignInGate } from "./auth/sign-in-gate.js";
 import { createSignInGate } from "./auth/sign-in-gate.js";
+import { twoFactorConfigOf } from "./auth/totp-plugin.js";
 import type { ResolvedUser } from "./auth/types.js";
 import { createAuthorizePipeline } from "./authorize/pipeline.js";
 import type { Database } from "./db/database.js";
@@ -127,10 +128,13 @@ export async function createTheAuthWith(config: TheAuthConfig, openDatabase: Dat
 
 	// Always created. Without config, only the forced password change is active.
 	// It reads only tables whose feature is enabled, mirroring createTables feature detection.
+	const pluginTotp = twoFactorConfigOf(config.plugins);
+	const totpConfig = pluginTotp ? { ...config.totp, ...pluginTotp } : config.totp;
 	const signInGate: SignInGate = createSignInGate({
 		db,
 		attemptStorage: secondaryStorage.for("rateLimit"),
-		attemptLimit: config.totp?.attemptLimit,
+		attemptLimit: totpConfig?.attemptLimit,
+		totpConfig,
 		config: config.signInGate,
 		sessionSecret: config.auth?.session?.secret,
 		totpAvailable: !!config.totp || (config.plugins?.some((p) => p.id === "theauth-2fa") ?? false),
@@ -251,6 +255,8 @@ export async function createTheAuthWith(config: TheAuthConfig, openDatabase: Dat
 		user: userModule,
 		authorize,
 		authorizeByToken,
+		/** @internal The configured pattern matching mode, for callers that compare permissions. */
+		resourceMatching: config.resourceMatching,
 		/** @internal Reads DPoP and certificate proofs off a request for `requireAgent` and the HTTP handler. */
 		agentConfirmation,
 		/** Read-only account of what `authorize()` would decide and why. No audit rows, no counters. */

@@ -149,4 +149,32 @@ describe("refresh", () => {
 		expect(seen).toEqual([null]);
 		expect(await auth.getSession()).toBeNull();
 	});
+
+	it.each([
+		"same instance",
+		"another instance",
+	])("signOut is not undone by a refresh in flight (%s)", async (mode) => {
+		const server = fakeServer();
+		const storage = fakeStorage();
+		let now = 1_000_000;
+		const options = () => baseOptions(server, storage, { clock: () => now });
+		const auth = createExtensionAuth(options());
+		await auth.signIn();
+		now += 3_600_000;
+
+		const g = gate();
+		server.onToken = async () => {
+			await g.promise;
+			return tokenJson({ access_token: "at-2", refresh_token: "rt-2", expires_in: 3600 });
+		};
+		const refreshing = auth.getAccessToken().catch(() => undefined);
+		await new Promise((r) => setTimeout(r, 20));
+		const out = (mode === "same instance" ? auth : createExtensionAuth(options())).signOut();
+		await new Promise((r) => setTimeout(r, 20));
+		g.open();
+		await Promise.all([refreshing, out]);
+		await expect(createExtensionAuth(options()).getAccessToken()).rejects.toBeInstanceOf(
+			ExtensionAuthError,
+		);
+	});
 });

@@ -60,6 +60,8 @@ export interface VaultAccessToken {
 	expiresAt: number | null;
 	/** The scopes the caller asked for (always a subset of consent and connection). */
 	scopes: string[];
+	/** Scopes the provider token really carries. `scopes` is only what was asked for. */
+	tokenScopes: string[];
 }
 
 export interface StoreConnectionInput {

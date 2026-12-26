@@ -31,7 +31,7 @@ import type {
 	TwoFactorFactor,
 } from "./sign-in-gate-types.js";
 import { SIGN_IN_METHODS } from "./sign-in-gate-types.js";
-import type { TotpModule } from "./totp.js";
+import type { TotpConfig, TotpModule } from "./totp.js";
 import { createTotpModule } from "./totp.js";
 import type { TotpAttemptLimit } from "./totp-attempts.js";
 import { createTotpAttempts } from "./totp-attempts.js";
@@ -135,6 +135,8 @@ export interface CreateSignInGateOptions {
 	/** Budget for those guesses (default: 5 per 300 seconds). */
 	attemptLimit?: TotpAttemptLimit;
 	config?: SignInGateConfig;
+	/** The instance's `totp` config, so the gate checks codes the way the HTTP routes do. */
+	totpConfig?: TotpConfig;
 	/** Fallback signing secret (the session secret). */
 	sessionSecret?: string;
 	/** TOTP module to read enrollment from. Defaults to a module over `db`. */
@@ -157,11 +159,15 @@ export function createSignInGate(options: CreateSignInGateOptions): SignInGate {
 	const trustSeconds = td?.trustDurationSeconds ?? DEFAULT_TRUST_SECONDS;
 	const cookieName = td?.cookieName ?? DEFAULT_COOKIE_NAME;
 
-	const totp = options.totp ?? createTotpModule({}, db);
-	const totpAttempts = createTotpAttempts(
-		options.attemptStorage ?? memoryStorage(),
-		options.attemptLimit,
-	);
+	// Same store as the HTTP routes, so a code used on one is used on the other.
+	const totpStorage = options.totpConfig?.attemptStorage ?? options.attemptStorage;
+	const totp =
+		options.totp ??
+		createTotpModule(
+			{ ...options.totpConfig, ...(totpStorage && { attemptStorage: totpStorage }) },
+			db,
+		);
+	const totpAttempts = createTotpAttempts(totpStorage ?? memoryStorage(), options.attemptLimit);
 	const totpFactor: TwoFactorFactor = {
 		id: "totp",
 		isEnabled: (userId) => totp.isEnabled(userId),

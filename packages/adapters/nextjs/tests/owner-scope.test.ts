@@ -84,7 +84,7 @@ async function dataOf<T>(res: Response): Promise<T> {
 describe("nextjs adapter owner scope with the default guard", () => {
 	it("POST /agents accepts the caller as owner and rejects another owner", async () => {
 		const w = await makeWorld();
-		const h = theAuthNextjs(w.auth);
+		const h = theAuthNextjs(w.auth, { grantablePermissions: READ_DOCS });
 		const body = { name: "n", type: "autonomous", permissions: READ_DOCS };
 		expect((await w.call(h, "u1", "POST", "/agents", { ...body, ownerId: "u1" })).status).toBe(201);
 		expect((await w.call(h, "u1", "POST", "/agents", { ...body, ownerId: "u2" })).status).toBe(403);

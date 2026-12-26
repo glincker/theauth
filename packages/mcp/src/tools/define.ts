@@ -22,7 +22,7 @@ export interface ToolSpec<Shape extends z.ZodRawShape> {
 	title: string;
 	description: string;
 	inputSchema: Shape;
-	run(args: z.objectOutputType<Shape, z.ZodTypeAny>, ctx: ToolContext): Promise<Outcome>;
+	run(args: z.output<z.ZodObject<Shape>>, ctx: ToolContext): Promise<Outcome>;
 }
 
 export interface RegisteredTool {
@@ -40,7 +40,7 @@ export function defineTool<Shape extends z.ZodRawShape>(spec: ToolSpec<Shape>): 
 		register(server, ctx) {
 			// The SDK callback type is conditional on the shape; the runtime contract is
 			// (parsedArgs) => CallToolResult, which this satisfies.
-			const callback = (async (args: z.objectOutputType<Shape, z.ZodTypeAny>, extra?: unknown) => {
+			const callback = (async (args: z.output<z.ZodObject<Shape>>, extra?: unknown) => {
 				try {
 					const outcome = await spec.run(args, ctx);
 					await ctx.audit?.record({

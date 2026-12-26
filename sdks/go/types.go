@@ -122,6 +122,21 @@ type AuthorizeRequest struct {
 	Inputs []ProvenanceInput `json:"inputs,omitempty"`
 }
 
+// authorizeWire omits a nil map but sends an empty one, which omitempty alone cannot do. The
+// server denies patterned permissions when the field is absent.
+type authorizeWire struct {
+	AuthorizeRequest
+	Arguments *map[string]interface{} `json:"arguments,omitempty"`
+}
+
+func wire(req AuthorizeRequest) authorizeWire {
+	w := authorizeWire{AuthorizeRequest: req}
+	if req.Arguments != nil {
+		w.Arguments = &req.Arguments
+	}
+	return w
+}
+
 // AuthorizeResult is the result of an authorization check. A denied call
 // still returns a result (the server answers 403, or 401 for an identity
 // failure) so callers can branch on Code.

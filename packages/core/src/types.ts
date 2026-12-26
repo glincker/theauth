@@ -36,6 +36,7 @@ import type { DidWebConfig } from "./did/types.js";
 import type { DatabaseHooks } from "./hooks/database-hooks.js";
 import type { TheAuthHooks } from "./hooks/lifecycle.js";
 import type { HookSafetyConfig } from "./hooks/safety.js";
+import type { SafeFetchOptions } from "./mcp/safe-fetch.js";
 import type { McpConfig, Result } from "./mcp/types.js";
 import type { ObservabilityConfig, TheAuthLogger } from "./observability/types.js";
 import type { DecisionCode } from "./permission/codes.js";
@@ -102,6 +103,8 @@ export interface TheAuthConfig {
 	did?: {
 		/** did:web config, required for generating did:web identities. */
 		web?: DidWebConfig;
+		/** How did:web documents are fetched. Runtimes without DNS (Workers) need a `resolver` such as `createDohResolver()`, otherwise nothing resolves. */
+		fetch?: SafeFetchOptions;
 	};
 
 	/** Auth plugins (email, OAuth, 2FA, org, etc.) */

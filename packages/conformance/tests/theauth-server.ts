@@ -68,6 +68,7 @@ export async function startTheauthServer(): Promise<RunningServer> {
 				resource: `${base}/mcp`,
 				loginPage: `${base}/login`,
 				scopes: ["mcp:read", "mcp:write"],
+				skipConsent: true,
 				dpop: {},
 			},
 			storeClient: async (client) => {

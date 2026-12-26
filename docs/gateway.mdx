@@ -79,13 +79,17 @@ The default `--database` is `:memory:`, so protected requests get 401. The CLI i
 
 ## Request order
 
-The first matching policy wins.
+The first matching policy wins. Matching ignores case and looks through percent-encoding, repeated slashes, dot segments and path parameters. If those readings of one path lead to different policies, all of them apply, and a public policy applies only when every reading is public. Set `caseSensitivePaths: true` when your upstream treats `/Admin` and `/admin` as different paths. A path holding `%2F` or `%5C` gets 400 unless you set `allowEncodedSlashes: true`. `HEAD` matches policies for `GET`, and a protected `/admin/` also covers `/admin`. A public policy written for `HEAD` still needs the `GET` reading of that path to be public.
+
+A gateway behind a TLS proxy sees `http` URLs, so DPoP proofs made for your public `https` URL fail. Set `agents.confirmation.dpop.resourceUrl` on `createTheAuth` to a function that returns the public URL of the request.
+
+Creating an agent over the HTTP management routes answers 403 for permissions until the adapter's `grantablePermissions` is set (see [adapters](/adapters)).
 
 | Step | Check | On failure |
 |------|-------|------------|
 | 1 | `/_theauth/health`, then CORS preflight | None |
 | 2 | First policy matching path glob and method | Still needs a token, but no permission check or route limit |
-| 3 | Agent token, unless `public` or `requireAuth: false` | 401, `WWW-Authenticate: Bearer` |
+| 3 | Agent token, unless `public` or `requireAuth: false`. Always needed when the policy lists permissions. A token bound to a key or certificate needs its proof | 401, `WWW-Authenticate` |
 | 4 | Global and policy rate limits | 429, `Retry-After` |
 | 5 | Every `requiredPermissions` pair | 403 |
 | 6 | Forward, then audit | None |
@@ -133,6 +137,8 @@ Error codes: `UNAUTHORIZED`, `FORBIDDEN`, `RATE_LIMITED`, `PAYLOAD_TOO_LARGE`, `
   "cors": { "origins": ["https://app.example.com"], "credentials": true }, // unlisted callers never get the first origin
   "rateLimit": { "windowMs": 60000, "max": 100 }, // per agent, or per client on anonymous routes
   "trustedProxy": { "trustedProxyCount": 1 },
+  "caseSensitivePaths": false,                 // default
+  "allowEncodedSlashes": false,                // default: %2F and %5C get 400
   // "mcp" turns on MCP mode. "basePath" is accepted but has no effect on routing.
   "policies": [
     { "path": "/health", "public": true },     // micromatch: /api/* one level, /api/** any depth
@@ -188,7 +194,7 @@ CMD ["npx", "@glinr/theauth-gateway", "--config", "/etc/gateway.json", "--databa
 
 - **Direct upstream access bypasses it.** Bind the upstream to a private network.
 - **No body inspection.** Policies match method and path only.
-- **Paths match as the gateway sees them.** Test encoded paths such as `%2F`.
+- **Paths are forwarded as sent.** Matching reads the decoded path, the upstream gets the original.
 - **HTTP only.** No TLS or WebSocket. Put a TLS proxy in front.
 - **Rate limits are in memory, per process.**
 - **Audit is not an access log.** It records a permission check, not the decision.

@@ -4,6 +4,7 @@ import {
 	GRANT_TYPE_JWT_BEARER,
 	GRANT_TYPE_TOKEN_EXCHANGE,
 } from "./grant-types.js";
+import { isRegistrableScheme } from "./lenient.js";
 import { checkFetchableUrl } from "./safe-fetch.js";
 import type { McpAuthContext, McpClient, McpClientRegistrationResponse, Result } from "./types.js";
 import { McpClientRegistrationSchema } from "./types.js";
@@ -115,13 +116,7 @@ export async function registerClient(
 	for (const uri of redirectUris) {
 		try {
 			const parsed = new URL(uri);
-			// Localhost is allowed for development; production requires HTTPS
-			if (
-				parsed.protocol !== "https:" &&
-				parsed.hostname !== "localhost" &&
-				parsed.hostname !== "127.0.0.1" &&
-				parsed.hostname !== "[::1]"
-			) {
+			if (!isRegistrableScheme(parsed)) {
 				return {
 					success: false,
 					error: {

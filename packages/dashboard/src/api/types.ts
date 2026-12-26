@@ -9,6 +9,7 @@ export interface AgentPermission {
 	resource: string;
 	actions: string[];
 	constraints: Record<string, unknown>;
+	relation?: string;
 }
 
 export interface Agent {

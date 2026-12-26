@@ -1,6 +1,5 @@
 /** Typed plugin endpoints. */
 
-import type { z } from "zod";
 import type { EndpointContext, PluginEndpoint } from "./types.js";
 
 type Method = PluginEndpoint["method"];
@@ -8,16 +7,27 @@ type Method = PluginEndpoint["method"];
 /** Query parameter the router uses to pass `:name` path segments. */
 const PARAM_PREFIX = "_param_";
 
-type Schema = z.ZodTypeAny | undefined;
+/** Structural, so a consumer's zod 3 or zod 4 schema both fit. */
+export interface EndpointSchema {
+	readonly _output: unknown;
+	safeParse(data: unknown):
+		| { success: true; data: unknown }
+		| {
+				success: false;
+				error: { issues: ReadonlyArray<{ path: ReadonlyArray<PropertyKey>; message: string }> };
+		  };
+}
+
+type Schema = EndpointSchema | undefined;
 
 /** Parsed output of a schema, or `Fallback` when the endpoint declares none. */
-type Out<S, Fallback> = S extends z.ZodTypeAny ? z.output<S> : Fallback;
+type Out<S, Fallback> = S extends EndpointSchema ? S["_output"] : Fallback;
 
 export interface EndpointSchemas {
-	params?: z.ZodTypeAny;
-	query?: z.ZodTypeAny;
-	body?: z.ZodTypeAny;
-	response?: z.ZodTypeAny;
+	params?: EndpointSchema;
+	query?: EndpointSchema;
+	body?: EndpointSchema;
+	response?: EndpointSchema;
 }
 
 export interface EndpointInput<SP extends Schema, SQ extends Schema, SB extends Schema> {
@@ -53,7 +63,7 @@ export interface EndpointTypes<SP, SQ, SB, SR, R> {
 	params: Out<SP, undefined>;
 	query: Out<SQ, undefined>;
 	body: Out<SB, undefined>;
-	response: SR extends z.ZodTypeAny ? z.output<SR> : R;
+	response: SR extends EndpointSchema ? SR["_output"] : R;
 }
 
 export type TypedEndpoint<
@@ -101,7 +111,7 @@ export function defineEndpoint<
 			}
 
 			const issues: Array<{ where: string; path: string; message: string }> = [];
-			const parse = (where: string, schema: z.ZodTypeAny | undefined, value: unknown): unknown => {
+			const parse = (where: string, schema: Schema, value: unknown): unknown => {
 				if (!schema) return value;
 				const result = schema.safeParse(value);
 				if (result.success) return result.data;

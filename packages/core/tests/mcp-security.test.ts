@@ -59,6 +59,7 @@ function makeMcp(store: Store, config: Partial<McpConfig> = {}): McpAuthModule {
 	return createMcpModule({
 		config: {
 			enabled: true,
+			skipConsent: true,
 			issuer: ISSUER,
 			baseUrl: BASE_URL,
 			signingSecret: SECRET,

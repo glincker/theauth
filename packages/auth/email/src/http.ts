@@ -119,7 +119,9 @@ export function createRequestHandler(
 				const gated = gateErrorResponse(err);
 				if (gated) return gated;
 				const status =
-					err.code === ErrorCodes.INVALID_CREDENTIALS || err.code === ErrorCodes.EMAIL_NOT_VERIFIED
+					err.code === ErrorCodes.INVALID_CREDENTIALS ||
+					err.code === ErrorCodes.USER_BANNED ||
+					err.code === ErrorCodes.EMAIL_NOT_VERIFIED
 						? 401
 						: err.code === ErrorCodes.DUPLICATE_EMAIL
 							? 409

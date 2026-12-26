@@ -188,7 +188,9 @@ describe("plugin routes", () => {
 		expect(
 			await as("boss", "POST", `${base}/invite`, { email: "z@example.com", role: "owner" }),
 		).toBe(403);
-		expect(await as("boss", "PATCH", `${base}/members/member`, { role: "viewer" })).toBe(200);
+		// The default admin role has no members:roles.
+		expect(await as("boss", "PATCH", `${base}/members/member`, { role: "viewer" })).toBe(403);
+		expect(await as("owner", "PATCH", `${base}/members/member`, { role: "viewer" })).toBe(200);
 		expect(await as("owner", "PATCH", `${base}/members/boss`, { role: "owner" })).toBe(200);
 	});
 });

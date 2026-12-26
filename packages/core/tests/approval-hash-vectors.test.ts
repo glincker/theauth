@@ -52,7 +52,15 @@ describe("approval hash vectors from theauth-go", () => {
 		});
 	}
 
-	for (const c of vectors.cases.filter((v) => !refused.has(v.name))) {
+	// theauth-go still drops reserved top level keys before hashing, this library covers them.
+	const reserved = new Set(["reserved_top_level", "reserved_lookalike_kept"]);
+	for (const c of vectors.cases.filter((v) => reserved.has(v.name))) {
+		it(`covers reserved keys in ${c.name}`, async () => {
+			expect(await hashApprovalAction(c.action, c.resource, args(c))).not.toBe(c.float64.hash);
+		});
+	}
+
+	for (const c of vectors.cases.filter((v) => !refused.has(v.name) && !reserved.has(v.name))) {
 		it(`float64 ${c.name}`, async () => {
 			const got = await hashApprovalAction(c.action, c.resource, args(c));
 			expect(got).toBe(c.float64.hash);
@@ -119,7 +127,7 @@ describe("approval hash, inputs JSON cannot express", () => {
 		expect(await sha256(pre)).toBe(c?.float64.hash);
 	});
 
-	it("approvals for arguments that differ only in a reserved key stay equal", async () => {
-		expect(await h({ a: 1, theauthX: 2 })).toBe(await h({ a: 1 }));
+	it("arguments that differ only in a reserved key hash differently", async () => {
+		expect(await h({ a: 1, theauthX: 2 })).not.toBe(await h({ a: 1 }));
 	});
 });

@@ -121,7 +121,8 @@ These go in the `config` object passed to `createMcpModule`.
 <ParamField path="codeTtl" type="number">Authorization code lifetime in seconds. Defaults to 600.</ParamField>
 <ParamField path="allowedResources" type="string[]">Resource URIs (RFC 8707) that a client may request. A `resource` outside this list is rejected when the list is set.</ParamField>
 <ParamField path="loginPage" type="string">Where users are sent when `resolveUserId` returns `null`.</ParamField>
-<ParamField path="consentPage" type="string">When set, the authorize endpoint redirects here instead of issuing a code, and your page calls `mcp.approveConsent(...)` after the user allows.</ParamField>
+<ParamField path="consentPage" type="string">When set, the authorize endpoint redirects here instead of issuing a code, and your page calls `mcp.approveConsent(...)` after the user allows. Without it, only `preRegisteredClients` and clients allowed by `skipConsent` get a code. Any other client gets `CONSENT_REQUIRED`.</ParamField>
+<ParamField path="skipConsent" type="boolean | (client: McpClient) => boolean | Promise<boolean>">Clients that may get a code with no consent screen while `consentPage` is unset. `true` covers every registered client: use it only when registration is closed or every client is yours. Never applies to Client ID Metadata Document clients.</ParamField>
 <ParamField path="preRegisteredClients" type="Array">Clients stored at startup through `storeClient` (storing an existing client updates it, so this is safe on every boot). Each entry can set `grantTypes` to allow the non-interactive grants and `agentId` to bind the client to an agent.</ParamField>
 <ParamField path="registration.agentForClient" type="(client: McpClient, request: Request) => Promise<string | undefined>">Bind each dynamically registered client to an agent at registration time. Runs on the server after the request validated; the registration body cannot choose its own agent. See [Bind OAuth clients to agents](#bind-oauth-clients-to-agents).</ParamField>
 <ParamField path="clientCredentials" type="object">Opt in to the `client_credentials` grant. See [MCP server grants](/mcp-grants).</ParamField>
@@ -133,6 +134,8 @@ These go in the `config` object passed to `createMcpModule`.
 <ParamField path="jwtBearer" type="object">Opt in to RFC 7523 redemption of ID-JAG assertions from trusted issuers. See [MCP server grants](/mcp-grants).</ParamField>
 <ParamField path="assertionStorage" type="SecondaryStorage">Replay cache for `private_key_jwt` and jwt-bearer assertions. In-process by default. Use a shared store with more than one instance.</ParamField>
 <ParamField path="lenientClients" type="object">Per-option compatibility relaxations for real-world MCP clients, all off by default. See [MCP client compatibility](/mcp-client-compat).</ParamField>
+
+`GET /mcp/authorize` refuses an [impersonation session](/auth/admin#impersonation). If your consent page calls `mcp.approveConsent(...)` itself, refuse there too: check that the signed-in session's `metadata.sessionType` is not `"impersonation"`.
 
 ### Endpoints
 

@@ -219,7 +219,7 @@ func (r *DeviceAPIResource) Authorize(ctx context.Context, credential DeviceAuth
 	if err != nil {
 		return nil, err
 	}
-	return r.tp.doDecision(ctx, "/device/authorize", req, headers)
+	return r.tp.doDecision(ctx, "/device/authorize", wire(req), headers)
 }
 
 // Bundle fetches a fresh offline policy bundle for the calling device.

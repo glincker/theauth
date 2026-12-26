@@ -45,6 +45,7 @@ function createMcpModuleWithStore(
 	return createMcpModule({
 		config: {
 			enabled: true,
+			skipConsent: true,
 			issuer: ISSUER,
 			baseUrl: BASE_URL,
 			signingSecret: SIGNING_SECRET,
@@ -499,6 +500,7 @@ describe("MCP OAuth 2.1 end-to-end flow", () => {
 			const shortMcp = createMcpModule({
 				config: {
 					enabled: true,
+					skipConsent: true,
 					issuer: ISSUER,
 					baseUrl: BASE_URL,
 					signingSecret: SIGNING_SECRET,
@@ -719,6 +721,7 @@ describe("MCP OAuth 2.1 end-to-end flow", () => {
 			const altMcp = createMcpModule({
 				config: {
 					enabled: true,
+					skipConsent: true,
 					issuer: ISSUER,
 					baseUrl: BASE_URL,
 					signingSecret: "a-completely-different-secret-that-is-long-enough!!",
@@ -976,6 +979,7 @@ describe("MCP OAuth 2.1 end-to-end flow", () => {
 			const shortCodeMcp = createMcpModule({
 				config: {
 					enabled: true,
+					skipConsent: true,
 					issuer: ISSUER,
 					baseUrl: BASE_URL,
 					signingSecret: SIGNING_SECRET,
@@ -1102,6 +1106,7 @@ describe("MCP OAuth 2.1 end-to-end flow", () => {
 				createMcpModule({
 					config: {
 						enabled: true,
+						skipConsent: true,
 						baseUrl: BASE_URL,
 						signingSecret: SIGNING_SECRET,
 					},
@@ -1122,6 +1127,7 @@ describe("MCP OAuth 2.1 end-to-end flow", () => {
 				createMcpModule({
 					config: {
 						enabled: true,
+						skipConsent: true,
 						issuer: ISSUER,
 						baseUrl: BASE_URL,
 						signingSecret: "short",

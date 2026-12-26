@@ -7,10 +7,11 @@ import { eq } from "drizzle-orm";
 import { hmacSha1Raw, randomBytes, sha256 } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
 import { totpRecords } from "../db/schema.js";
+import { singleUseFor } from "../db/store/for-database.js";
 import { memoryStorage } from "../storage/memory.js";
 import type { SecondaryStorage } from "../storage/types.js";
 import type { ModuleRequestDeps } from "./request-user.js";
-import { authenticationRequired, requestUserId } from "./request-user.js";
+import { authenticationRequired, impersonationRefused, requestUserId } from "./request-user.js";
 import type { TotpAttemptLimit, TotpAttempts } from "./totp-attempts.js";
 import { createTotpAttempts, tooManyTotpAttempts } from "./totp-attempts.js";
 
@@ -25,6 +26,8 @@ export interface TotpConfig {
 	 * the module counts in process memory.
 	 */
 	attemptStorage?: SecondaryStorage;
+	/** Accept a time step more than once (default: false, per RFC 6238 section 5.2). */
+	allowCodeReuse?: boolean;
 	/** App name shown in authenticator apps (default: "TheAuth") */
 	appName?: string;
 	/** TOTP period in seconds (default: 30) */
@@ -150,15 +153,15 @@ async function verifyTotp(
 	code: string,
 	period: number,
 	window: number,
-): Promise<boolean> {
+): Promise<number | null> {
 	const now = Math.floor(Date.now() / 1000);
 
 	for (let delta = -window; delta <= window; delta++) {
 		const expected = await generateTotp(secret, now + delta * period, period);
-		if (expected === code) return true;
+		if (expected === code) return Math.floor((now + delta * period) / period);
 	}
 
-	return false;
+	return null;
 }
 
 function generateSecret(): string {
@@ -180,6 +183,24 @@ function generateBackupCode(): string {
 
 async function hashBackupCode(code: string): Promise<string> {
 	return sha256(code);
+}
+
+// Shared per database, so the HTTP routes and the sign-in gate see the same used codes.
+const usedCodeStores = new WeakMap<Database, SecondaryStorage>();
+const BACKUP_WRITE_TRIES = 5;
+
+/** The row version for a conditional write. Seconds resolution, so it must always move forward. */
+function nextVersion(previous: Date): Date {
+	return new Date(Math.max(Date.now(), previous.getTime() + 1000));
+}
+
+function usedCodeStoreFor(db: Database): SecondaryStorage {
+	let store = usedCodeStores.get(db);
+	if (!store) {
+		store = memoryStorage();
+		usedCodeStores.set(db, store);
+	}
+	return store;
 }
 
 async function generateBackupCodes(
@@ -256,6 +277,32 @@ export function createTotpModule(
 		config.attemptLimit,
 	);
 
+	const usedCodes = config.attemptStorage ?? usedCodeStoreFor(db);
+	const backupQueue = new Map<string, Promise<unknown>>();
+
+	/** True for the first caller to present `key`. */
+	async function claim(key: string, ttlSeconds: number): Promise<boolean> {
+		return (await usedCodes.incr(key, ttlSeconds)).count === 1;
+	}
+
+	/** RFC 6238 section 5.2: a time step is accepted once. */
+	async function claimStep(userId: string, secret: string, step: number): Promise<boolean> {
+		if (config.allowCodeReuse === true) return true;
+		const tag = (await sha256(secret)).slice(0, 16);
+		return claim(`totp-step:${userId}:${tag}:${step}`, period * (2 * window + 1));
+	}
+
+	/** Runs one backup code write at a time per user, so two writes cannot drop a used mark. */
+	function serialize<T>(userId: string, work: () => Promise<T>): Promise<T> {
+		const next = (backupQueue.get(userId) ?? Promise.resolve()).then(work, work);
+		const settled = next.catch(() => undefined);
+		backupQueue.set(userId, settled);
+		void settled.then(() => {
+			if (backupQueue.get(userId) === settled) backupQueue.delete(userId);
+		});
+		return next;
+	}
+
 	/** Answer one HTTP code check, or 429 once the user's guesses are spent. */
 	async function limited<T>(
 		userId: string,
@@ -320,9 +367,8 @@ export function createTotpModule(
 		}
 
 		const secretBytes = base32Decode(record.secret);
-		const valid = await verifyTotp(secretBytes, code, period, window);
-
-		if (!valid) {
+		const step = await verifyTotp(secretBytes, code, period, window);
+		if (step === null || !(await claimStep(userId, record.secret, step))) {
 			return { enabled: false };
 		}
 
@@ -347,27 +393,35 @@ export function createTotpModule(
 		}
 
 		const secretBytes = base32Decode(record.secret);
-		if (await verifyTotp(secretBytes, code, period, window)) {
-			return { valid: true };
+		const step = await verifyTotp(secretBytes, code, period, window);
+		if (step !== null) {
+			return { valid: await claimStep(userId, record.secret, step) };
 		}
 
+		return serialize(userId, () => useBackupCode(userId, code));
+	}
+
+	async function useBackupCode(
+		userId: string,
+		code: string,
+	): Promise<{ valid: boolean; usedBackupCode?: boolean }> {
 		const codeHash = await hashBackupCode(code.toUpperCase());
-		const backupCodes = record.backupCodes as BackupCodeEntry[];
-		const matchIndex = backupCodes.findIndex((b) => b.hash === codeHash && !b.used);
 
-		if (matchIndex === -1) {
-			return { valid: false };
+		// The write only lands on the row that was read, so another instance cannot spend the code too.
+		for (let attempt = 0; attempt < BACKUP_WRITE_TRIES; attempt++) {
+			const [record] = await db.select().from(totpRecords).where(eq(totpRecords.userId, userId));
+			if (!record?.enabled) break;
+			const backupCodes = record.backupCodes as BackupCodeEntry[];
+			const matchIndex = backupCodes.findIndex((b) => b.hash === codeHash && !b.used);
+			if (matchIndex === -1) break;
+
+			const won = await singleUseFor(db).totp.swapBackupCodes(userId, record.updatedAt, {
+				backupCodes: backupCodes.map((b, i) => (i === matchIndex ? { ...b, used: true } : b)),
+				updatedAt: nextVersion(record.updatedAt),
+			});
+			if (won) return { valid: true, usedBackupCode: true };
 		}
-
-		// Mark the backup code as used
-		const updated = backupCodes.map((b, i) => (i === matchIndex ? { ...b, used: true } : b));
-
-		await db
-			.update(totpRecords)
-			.set({ backupCodes: updated, updatedAt: new Date() })
-			.where(eq(totpRecords.userId, userId));
-
-		return { valid: true, usedBackupCode: true };
+		return { valid: false };
 	}
 
 	async function disable(userId: string, code: string): Promise<{ disabled: boolean }> {
@@ -401,10 +455,14 @@ export function createTotpModule(
 
 		const { plain, hashed } = await generateBackupCodes(backupCodeCount);
 
-		await db
-			.update(totpRecords)
-			.set({ backupCodes: hashed, updatedAt: new Date() })
-			.where(eq(totpRecords.userId, userId));
+		await serialize(userId, async () => {
+			const [record] = await db.select().from(totpRecords).where(eq(totpRecords.userId, userId));
+			if (!record) return;
+			await db
+				.update(totpRecords)
+				.set({ backupCodes: hashed, updatedAt: nextVersion(record.updatedAt) })
+				.where(eq(totpRecords.userId, userId));
+		});
 
 		return { backupCodes: plain };
 	}
@@ -420,6 +478,7 @@ export function createTotpModule(
 		if (path === "/auth/2fa/setup") {
 			const userId = await requestUserId(request, deps.resolveUser);
 			if (!userId) return authenticationRequired();
+			if (await deps.isImpersonation?.(request)) return impersonationRefused();
 
 			const body = await parseBody(request);
 
@@ -433,6 +492,7 @@ export function createTotpModule(
 		if (path === "/auth/2fa/enable") {
 			const userId = await requestUserId(request, deps.resolveUser);
 			if (!userId) return authenticationRequired();
+			if (await deps.isImpersonation?.(request)) return impersonationRefused();
 			const body = await parseBody(request);
 			const code = typeof body.code === "string" ? body.code : null;
 			if (!code) return jsonResponse({ error: "code required" }, 400);

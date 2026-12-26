@@ -67,10 +67,22 @@ export interface McpTokenExchangeInput {
 	binding?: McpDelegationBinding;
 }
 
+/** An exchange that asks for another audience than the subject token has. */
+export interface McpAudienceChangeInput {
+	client: McpClient;
+	subject: { userId: string; clientId: string };
+	from: string | null;
+	to: string;
+}
+
 export interface McpTokenExchangeConfig {
 	enabled: boolean;
 	/** Maximum nested `act` hops on an issued token. Default 3. */
 	maxChainDepth?: number;
+	/**
+	 * Let an exchange move the token to another configured resource (`resource` or `audience`). Default false: the new token keeps the audience of the subject token. A function answers per exchange. `true` lets any client holding this grant move a token to every configured resource.
+	 */
+	allowAudienceChange?: boolean | ((input: McpAudienceChangeInput) => boolean | Promise<boolean>);
 	/** Extra policy gate. Return false to refuse with `access_denied`. Default allows. */
 	authorize?: (input: McpTokenExchangeInput) => Promise<boolean>;
 }

@@ -149,9 +149,10 @@ export async function createWorld(options: WorldOptions = {}): Promise<World> {
 			},
 		},
 		signInGate: { require2faFor: ["password"] },
-		totp: {},
+		// Scripted steps sign in several times within one time step.
+		totp: { allowCodeReuse: true },
 		plugins: [
-			twoFactor(),
+			twoFactor({ allowCodeReuse: true }),
 			passkey({ rpName: "Conformance", rpId: RP_ID, origin: ORIGIN, attestation: "none" }),
 			oauth({ providers: { mock: provider } }),
 			scim({ bearerToken: SCIM_TOKEN }),

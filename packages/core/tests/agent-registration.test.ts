@@ -152,7 +152,9 @@ describe("agentRegistration plugin", () => {
 			database: { provider: "sqlite", url: ":memory:" },
 			agents: { enabled: true },
 			auth: { session: { secret: SECRET } },
-			plugins: [agentRegistration({ isAdmin: (u) => u.id === "admin" })],
+			plugins: [
+				agentRegistration({ isAdmin: (u) => u.id === "admin", grantablePermissions: PERMS }),
+			],
 		});
 		for (const id of ["admin", "u1", "u2"]) {
 			auth.db
@@ -204,6 +206,17 @@ describe("agentRegistration plugin", () => {
 		expect(
 			((await list!.json()) as { tokens: Array<{ id: string; status: string }> }).tokens[0],
 		).toMatchObject({ id, status: "used" });
+	});
+
+	it("mints only grantable permissions for a user, and anything for an admin", async () => {
+		const { bearer, call } = await plugin();
+		const wide = { permissions: [{ resource: "*", actions: ["*"] }] };
+		const path = "/auth/agent-registration/tokens";
+		expect((await call("POST", path, await bearer("u1"), wide))?.status).toBe(403);
+		expect((await call("POST", path, await bearer("admin"), wide))?.status).toBe(201);
+		expect((await call("POST", path, await bearer("u1"), { permissions: ["x"] }))?.status).toBe(
+			400,
+		);
 	});
 
 	it("requires a session to mint, and non-admins cannot mint, list or revoke for others", async () => {

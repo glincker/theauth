@@ -110,7 +110,7 @@ describe("OidcProvider.registerClient", () => {
 		db = await createTestDb();
 		const { privateKey } = await createTestKeyPair();
 		mod = createOidcProviderModule(
-			{ issuer: TEST_ISSUER, signingKey: privateKey },
+			{ requireConsent: false, issuer: TEST_ISSUER, signingKey: privateKey },
 			db,
 			stubGetUserClaims,
 		);
@@ -186,7 +186,7 @@ describe("OidcProvider.getClient", () => {
 		db = await createTestDb();
 		const { privateKey } = await createTestKeyPair();
 		mod = createOidcProviderModule(
-			{ issuer: TEST_ISSUER, signingKey: privateKey },
+			{ requireConsent: false, issuer: TEST_ISSUER, signingKey: privateKey },
 			db,
 			stubGetUserClaims,
 		);
@@ -232,7 +232,7 @@ describe("OidcProvider.deleteClient", () => {
 		db = await createTestDb();
 		const { privateKey } = await createTestKeyPair();
 		mod = createOidcProviderModule(
-			{ issuer: TEST_ISSUER, signingKey: privateKey },
+			{ requireConsent: false, issuer: TEST_ISSUER, signingKey: privateKey },
 			db,
 			stubGetUserClaims,
 		);
@@ -270,7 +270,7 @@ describe("OidcProvider.authorize", () => {
 		db = await createTestDb();
 		const { privateKey } = await createTestKeyPair();
 		mod = createOidcProviderModule(
-			{ issuer: TEST_ISSUER, signingKey: privateKey },
+			{ requireConsent: false, issuer: TEST_ISSUER, signingKey: privateKey },
 			db,
 			stubGetUserClaims,
 		);
@@ -369,7 +369,7 @@ describe("OidcProvider.exchangeToken (authorization_code)", () => {
 		db = await createTestDb();
 		const { privateKey } = await createTestKeyPair();
 		mod = createOidcProviderModule(
-			{ issuer: TEST_ISSUER, signingKey: privateKey },
+			{ requireConsent: false, issuer: TEST_ISSUER, signingKey: privateKey },
 			db,
 			stubGetUserClaims,
 		);
@@ -551,7 +551,7 @@ describe("OidcProvider.exchangeToken (PKCE)", () => {
 		db = await createTestDb();
 		const { privateKey } = await createTestKeyPair();
 		mod = createOidcProviderModule(
-			{ issuer: TEST_ISSUER, signingKey: privateKey },
+			{ requireConsent: false, issuer: TEST_ISSUER, signingKey: privateKey },
 			db,
 			stubGetUserClaims,
 		);
@@ -637,7 +637,7 @@ describe("OidcProvider.exchangeToken (refresh_token)", () => {
 		db = await createTestDb();
 		const { privateKey } = await createTestKeyPair();
 		mod = createOidcProviderModule(
-			{ issuer: TEST_ISSUER, signingKey: privateKey },
+			{ requireConsent: false, issuer: TEST_ISSUER, signingKey: privateKey },
 			db,
 			stubGetUserClaims,
 		);
@@ -746,7 +746,7 @@ describe("OidcProvider ID token claims", () => {
 		db = await createTestDb();
 		const { privateKey } = await createTestKeyPair();
 		mod = createOidcProviderModule(
-			{ issuer: TEST_ISSUER, signingKey: privateKey },
+			{ requireConsent: false, issuer: TEST_ISSUER, signingKey: privateKey },
 			db,
 			stubGetUserClaims,
 		);
@@ -874,7 +874,7 @@ describe("OidcProvider.getUserInfo", () => {
 		db = await createTestDb();
 		const { privateKey } = await createTestKeyPair();
 		mod = createOidcProviderModule(
-			{ issuer: TEST_ISSUER, signingKey: privateKey },
+			{ requireConsent: false, issuer: TEST_ISSUER, signingKey: privateKey },
 			db,
 			stubGetUserClaims,
 		);
@@ -922,7 +922,7 @@ describe("OidcProvider.getDiscoveryDocument", () => {
 		const db = await createTestDb();
 		const { privateKey } = await createTestKeyPair();
 		mod = createOidcProviderModule(
-			{ issuer: TEST_ISSUER, signingKey: privateKey },
+			{ requireConsent: false, issuer: TEST_ISSUER, signingKey: privateKey },
 			db,
 			stubGetUserClaims,
 		);
@@ -936,7 +936,7 @@ describe("OidcProvider.getDiscoveryDocument", () => {
 		expect(doc.token_endpoint).toBe(`${TEST_ISSUER}/token`);
 		expect(doc.userinfo_endpoint).toBe(`${TEST_ISSUER}/userinfo`);
 		expect(doc.jwks_uri).toBe(`${TEST_ISSUER}/.well-known/jwks.json`);
-		expect(doc.registration_endpoint).toBe(`${TEST_ISSUER}/register`);
+		expect(doc.registration_endpoint).toBeUndefined();
 	});
 
 	it("includes supported scopes", () => {
@@ -980,6 +980,7 @@ describe("OidcProvider.getDiscoveryDocument", () => {
 		const { privateKey } = await createTestKeyPair();
 		const customMod = createOidcProviderModule(
 			{
+				requireConsent: false,
 				issuer: TEST_ISSUER,
 				signingKey: privateKey,
 				supportedScopes: ["openid", "profile", "email", "phone"],
@@ -999,7 +1000,7 @@ describe("OidcProvider.getJwks", () => {
 		const db = await createTestDb();
 		const { privateKey } = await createTestKeyPair();
 		mod = createOidcProviderModule(
-			{ issuer: TEST_ISSUER, signingKey: privateKey },
+			{ requireConsent: false, issuer: TEST_ISSUER, signingKey: privateKey },
 			db,
 			stubGetUserClaims,
 		);
@@ -1038,7 +1039,7 @@ describe("OidcProvider.getJwks", () => {
 		const db = await createTestDb();
 		const { privateKey } = await createTestKeyPair();
 		const oidc = createOidcProviderModule(
-			{ issuer: TEST_ISSUER, signingKey: privateKey },
+			{ requireConsent: false, issuer: TEST_ISSUER, signingKey: privateKey },
 			db,
 			stubGetUserClaims,
 		);
@@ -1072,7 +1073,7 @@ describe("OidcProvider.validateAccessToken", () => {
 		db = await createTestDb();
 		const { privateKey } = await createTestKeyPair();
 		mod = createOidcProviderModule(
-			{ issuer: TEST_ISSUER, signingKey: privateKey },
+			{ requireConsent: false, issuer: TEST_ISSUER, signingKey: privateKey },
 			db,
 			stubGetUserClaims,
 		);
@@ -1102,6 +1103,7 @@ describe("OidcProvider.validateAccessToken", () => {
 		const { privateKey } = await createTestKeyPair();
 		const shortLivedMod = createOidcProviderModule(
 			{
+				requireConsent: false,
 				issuer: TEST_ISSUER,
 				signingKey: privateKey,
 				accessTokenTtl: -1, // Already expired when issued
@@ -1163,6 +1165,7 @@ describe("OidcProvider expired authorization code", () => {
 		const { privateKey } = await createTestKeyPair();
 		const mod = createOidcProviderModule(
 			{
+				requireConsent: false,
 				issuer: TEST_ISSUER,
 				signingKey: privateKey,
 				authCodeTtl: 0, // Expire immediately
@@ -1200,11 +1203,7 @@ describe("OidcProvider config overrides", () => {
 		const db = await createTestDb();
 		const { privateKey } = await createTestKeyPair();
 		const mod = createOidcProviderModule(
-			{
-				issuer: TEST_ISSUER,
-				signingKey: privateKey,
-				accessTokenTtl: 7200,
-			},
+			{ requireConsent: false, issuer: TEST_ISSUER, signingKey: privateKey, accessTokenTtl: 7200 },
 			db,
 			stubGetUserClaims,
 		);
@@ -1229,7 +1228,7 @@ describe("OidcProvider with JWK config", () => {
 		const jwk = await jose.exportJWK(privateKey);
 
 		const mod = createOidcProviderModule(
-			{ issuer: TEST_ISSUER, signingKey: jwk },
+			{ requireConsent: false, issuer: TEST_ISSUER, signingKey: jwk },
 			db,
 			stubGetUserClaims,
 		);

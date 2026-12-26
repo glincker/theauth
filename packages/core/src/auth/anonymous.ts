@@ -15,6 +15,7 @@
  */
 
 import { and, eq, lt } from "drizzle-orm";
+import { z } from "zod";
 import type { Database } from "../db/database.js";
 import type { IdSource } from "../db/id-generation.js";
 import { defaultIdSource } from "../db/id-generation.js";
@@ -23,6 +24,7 @@ import type { DatabaseHookRunner } from "../hooks/database-hooks.js";
 import { createDatabaseHookRunner } from "../hooks/database-hooks.js";
 import { withUserUpdate } from "../hooks/user-update-hooks.js";
 import type { SessionManager } from "../session/session.js";
+import { isInternalEmail, normalizeEmail } from "./normalize-email.js";
 
 export interface AnonymousAuthConfig {
 	/** How long anonymous sessions last in seconds (default: 86400 = 24 hours) */
@@ -45,6 +47,7 @@ export interface AnonymousAuthModule {
 const DEFAULT_SESSION_TTL_SECONDS = 60 * 60 * 24; // 24 hours
 const DEFAULT_MAX_AGE_MS = 1000 * 60 * 60 * 24; // 24 hours
 const ANONYMOUS_EMAIL_DOMAIN = "theauth.anonymous";
+const emailShape = z.string().email().max(320);
 
 export function createAnonymousAuthModule(
 	config: AnonymousAuthConfig,
@@ -102,6 +105,11 @@ export function createAnonymousAuthModule(
 		anonymousUserId: string,
 		upgrade: { email: string; name?: string },
 	): Promise<void> {
+		const email = normalizeEmail(upgrade.email);
+		if (!emailShape.safeParse(email).success || isInternalEmail(email)) {
+			throw new Error("Invalid email address");
+		}
+
 		const rows = await db
 			.select({ id: users.id, metadata: users.metadata })
 			.from(users)
@@ -131,7 +139,7 @@ export function createAnonymousAuthModule(
 			databaseHooks,
 			db,
 			anonymousUserId,
-			{ email: upgrade.email, name: upgrade.name ?? null, metadata: nextMetadata },
+			{ email, name: upgrade.name ?? null, metadata: nextMetadata },
 			async (hooked) => {
 				await db
 					.update(users)

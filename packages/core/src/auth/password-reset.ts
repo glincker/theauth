@@ -34,7 +34,11 @@ import { usernameAccounts, users } from "../db/schema.js";
 import type { RevocationBus } from "../mcp/revocation-bus.js";
 import type { AuthError, Result, TheAuthError } from "../mcp/types.js";
 import type { SessionManager } from "../session/session.js";
-import { settleContestedAccount } from "./email-claim.js";
+import {
+	confirmChangedAddress,
+	settleContestedAccount,
+	settleUnprovenAccount,
+} from "./email-claim.js";
 import { normalizeEmail } from "./normalize-email.js";
 import type { OneTimeTokenModule } from "./one-time-token.js";
 import type { OtpService } from "./otp.js";
@@ -50,11 +54,20 @@ export interface PasswordResetConfig {
 	/** PBKDF2-SHA256 iteration target for the new hash (default: `THEAUTH_PBKDF2_ITERATIONS` or 600000). */
 	pbkdf2Iterations?: number;
 
+	/** Receives the pending send, so a serverless host keeps running until it finishes (Workers `ctx.waitUntil`). */
+	waitUntil?: (promise: Promise<unknown>) => void;
+
 	/** Reset page URL. The token is appended as `?token=<token>`. */
 	resetUrl: string;
 
 	/** Token TTL in seconds. Default: 3600 (1 hour). Keep it short: reset tokens are high-value targets. */
 	tokenTtlSeconds?: number;
+
+	/**
+	 * Keep passkeys, linked providers, second factors, API keys, agents and sessions when a reset
+	 * is the first proof of the address. Default false. Accounts signed up for again are cleared either way.
+	 */
+	keepUnverifiedCredentials?: boolean;
 
 	/** Revoke all sessions on reset. Default: true, so an attacker holding a stolen session is kicked out too. */
 	revokeSessionsOnReset?: boolean;
@@ -189,13 +202,15 @@ export function createPasswordResetModule(
 
 		const resetUrl = `${config.resetUrl}?token=${tokenResult.data.token}`;
 
-		// Not awaited, so response timing does not reveal whether the email exists.
-		try {
-			await config.sendResetEmail(normalizedEmail, tokenResult.data.token, resetUrl);
-		} catch (err) {
-			// Email failures are swallowed: the token exists and the user can request another reset.
-			void err;
-		}
+		// With waitUntil the send is not awaited, so timing does not reveal whether the email exists.
+		// Without it we await, because a serverless host can drop work left after the response.
+		// Failures are swallowed: the token exists and the user can request another reset.
+		const sending = (async () =>
+			config.sendResetEmail(normalizedEmail, tokenResult.data.token, resetUrl))().catch(
+			() => undefined,
+		);
+		if (config.waitUntil) config.waitUntil(sending);
+		else await sending;
 
 		return { success: true, data: { sent: true } };
 	}
@@ -272,14 +287,20 @@ export function createPasswordResetModule(
 			.from(users)
 			.where(eq(users.id, accountUserId));
 		if (owner && normalizeEmail(owner.email) === normalizeEmail(email)) {
-			// A reset token proves the mailbox, so a contested account is cleared before the new password.
-			const contested = await settleContestedAccount(db, accountUserId, {
-				revokeSessions: (id) => sessionManager.revokeAll(id),
+			// A reset token proves the mailbox, so what was added before the proof goes first.
+			const effects = {
+				revokeSessions: (id: string) => sessionManager.revokeAll(id),
 				revocations,
-			});
-			if (contested) {
+			};
+			const cleared =
+				(await settleContestedAccount(db, accountUserId, effects)) ||
+				(!config.keepUnverifiedCredentials &&
+					(await settleUnprovenAccount(db, accountUserId, effects)));
+			if (cleared) {
 				await db.update(users).set({ emailVerified: 1 }).where(eq(users.id, accountUserId));
 			}
+			// A token mailed to the new address of a moved account proves it.
+			await confirmChangedAddress(db, accountUserId);
 		}
 
 		const newHash = await pbkdf2Hash(newPassword, undefined, config.pbkdf2Iterations);
@@ -344,12 +365,17 @@ export function createPasswordResetModule(
 
 		// Cooldown, lockout and delivery failures are swallowed so the caller cannot
 		// tell a throttled known account from an unknown one.
-		const sent = await otpConfig.service.send({
+		const sending = otpConfig.service.send({
 			purpose: "reset-password",
 			channel: otpConfig.channel ?? "email",
 			identifier: normalizedEmail,
 		});
-		return { success: true, data: { sent: sent.success } };
+		// Same reason as requestReset: an awaited send shows which accounts exist.
+		if (config.waitUntil) {
+			config.waitUntil(sending.catch(() => undefined));
+			return { success: true, data: { sent: true } };
+		}
+		return { success: true, data: { sent: (await sending).success } };
 	}
 
 	async function resetPasswordWithOtp(
@@ -445,9 +471,7 @@ export function createPasswordResetModule(
 			}
 			const result = await resetPasswordWithOtp(b.email, b.code, b.password);
 			if (!result.success) {
-				if (result.error.details?.locked === true) {
-					return jsonResponse({ error: "Too many attempts. Try again later." }, 429);
-				}
+				// A lockout only happens for an account with a code, so it answers like a wrong code.
 				return jsonResponse({ error: result.error.message }, 400);
 			}
 			return new Response(null, { status: 204 });

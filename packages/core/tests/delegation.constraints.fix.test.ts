@@ -56,12 +56,12 @@ describe("narrowConstraints fails closed on empty intersections", () => {
 });
 
 describe("narrowConstraints keeps real intersections", () => {
-	it("intersects overlapping arg patterns", () => {
+	it("keeps the patterns of both sides", () => {
 		const out = narrowConstraints(
 			{ allowedArgPatterns: ["^a", "^b"] },
 			{ allowedArgPatterns: ["^b", "^c"] },
 		);
-		expect(out?.allowedArgPatterns).toEqual(["^b"]);
+		expect(out?.allowedArgPatterns).toEqual(["^a", "^b", "^c"]);
 	});
 
 	it("intersects overlapping IP allowlists", () => {

@@ -56,6 +56,7 @@ class AuthorizeRequest:
             "action": self.action,
             "resource": self.resource,
         }
+        # None means not supplied, which the server denies on patterned permissions.
         if self.arguments is not None:
             out["arguments"] = self.arguments
         if self.approval_id is not None:

@@ -49,6 +49,17 @@ export function createSingleUseStores(kernel: StoreKernel): SingleUseStores {
 			markUsed: (id) =>
 				flip("oneTimeTokens", [eqTo("id", id), eqTo("used", false)], { used: true }),
 		},
+		totp: {
+			swapBackupCodes: (userId, readAt, set) =>
+				flip(
+					"totpRecords",
+					[eqTo("userId", userId), { field: "updatedAt", op: "eq", value: readAt }],
+					{
+						backupCodes: set.backupCodes,
+						updatedAt: set.updatedAt,
+					},
+				),
+		},
 		passkeyChallenges: {
 			consume: (id) => remove("passkeyChallenges", [eqTo("id", id)]),
 		},

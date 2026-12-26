@@ -7,6 +7,7 @@ import {
 	CLIENT_SECRET_BYTE_LENGTH,
 	generateRandomHex,
 	hashSecret,
+	isAllowedRedirectUri,
 	makeError,
 	registerClientSchema,
 } from "./oidc-provider-helpers.js";
@@ -25,8 +26,8 @@ export function createOidcClients(ctx: OidcProviderContext) {
 		if (!parsed.success) {
 			return {
 				success: false,
-				error: makeError("INVALID_INPUT", parsed.error.errors[0]?.message ?? "Invalid input", {
-					issues: parsed.error.errors,
+				error: makeError("INVALID_INPUT", parsed.error.issues[0]?.message ?? "Invalid input", {
+					issues: parsed.error.issues,
 				}),
 			};
 		}
@@ -41,6 +42,17 @@ export function createOidcClients(ctx: OidcProviderContext) {
 			postLogoutRedirectUris,
 			backchannelLogoutUri,
 		} = parsed.data;
+
+		const schemes = ctx.config.allowedRedirectSchemes;
+		if (!redirectUris.every((uri) => isAllowedRedirectUri(uri, schemes))) {
+			return {
+				success: false,
+				error: makeError(
+					"INVALID_REDIRECT_URI",
+					"redirectUris must be https or loopback http, without a fragment",
+				),
+			};
+		}
 
 		if ((postLogoutRedirectUris || backchannelLogoutUri) && !logout) {
 			return {

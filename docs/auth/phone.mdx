@@ -104,6 +104,12 @@ The handler does not set a cookie, so your app stores the session token.
 <ParamField path="attemptLimit" type="{ max: number; window: number }" default="{ max: 10, window: 3600 }">Wrong guesses allowed for one phone number across all codes sent to it, in `window` seconds. A correct code clears the count.</ParamField>
 <ParamField path="attemptStorage" type="SecondaryStorage">Where that count lives. `createTheAuth` passes its `rateLimit` storage; a module you build yourself keeps it in memory.</ParamField>
 
+## Phone numbers on accounts
+
+A number signs in to the account that holds it in `metadata.verifiedPhone`. Accounts created by older releases keep it in `metadata.phone`, which still works, except for rows from a Supabase import: an earlier import did not check confirmation. Run the import again with `phone_confirmed_at` in the export **before** phone sign-in serves this version, or set `trustImportedPhones: true` if every imported number was confirmed. A second run changes only the phone keys of users already imported.
+
+If a number signed in before the second run, a new account holds it. The run reports that user as `PHONE_IN_USE` and leaves both as they are. The new account has a random `@phone.local` address and no external id: move any data you need from it to the imported account, delete it, then run the import again. A run never replaces a `verifiedPhone` an account already has. New accounts get a random `@phone.local` placeholder address, so look users up by phone, not by address.
+
 ## Related
 
 <CardGroup cols={2}>

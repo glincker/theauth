@@ -125,14 +125,14 @@ func (r *AgentsResource) RotateWith(ctx context.Context, agentID string, opts Ro
 // authorizeBody is the body of POST /authorize: the agent id plus the request.
 type authorizeBody struct {
 	AgentID string `json:"agentId"`
-	AuthorizeRequest
+	authorizeWire
 }
 
 // Authorize checks whether an agent is permitted to perform an action on a resource.
 // A denial is a normal result (Allowed false, Code set), not an error. Errors are
 // for transport failures, bad input and scope refusals.
 func (r *AgentsResource) Authorize(ctx context.Context, agentID string, req AuthorizeRequest) (*AuthorizeResult, error) {
-	return r.tp.doDecision(ctx, "/authorize", authorizeBody{AgentID: agentID, AuthorizeRequest: req}, nil)
+	return r.tp.doDecision(ctx, "/authorize", authorizeBody{AgentID: agentID, authorizeWire: wire(req)}, nil)
 }
 
 // GetEffectivePermissions returns the merged set of permissions for an agent,

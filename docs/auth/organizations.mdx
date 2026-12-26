@@ -153,14 +153,14 @@ All plugin routes require an authenticated user.
 |--------|------|-------------|
 | POST | `/auth/org/create` | Create an organization, body `{ name, slug, metadata? }`. The caller becomes owner |
 | GET | `/auth/org/list` | List the caller's organizations as `{ organizations }` |
-| POST | `/auth/org/:id/invite` | Send an invitation, body `{ email, role? }` (default role `member`). Owner or admin only |
+| POST | `/auth/org/:id/invite` | Send an invitation, body `{ email, role? }` (default role `member`). Needs `members:invite` |
 | POST | `/auth/org/:id/members` | List members as `{ members }`. Caller must be a member (this route lists, it does not add) |
-| PATCH | `/auth/org/:id/members/:userId` | Update a member's role, body `{ role }`. Owner or admin only |
-| DELETE | `/auth/org/:id/members/:userId` | Remove a member. Owner or admin only |
+| PATCH | `/auth/org/:id/members/:userId` | Update a member's role, body `{ role }`. Needs `members:roles` |
+| DELETE | `/auth/org/:id/members/:userId` | Remove a member. Needs `members:remove` |
 
 ### `theauth.org.handleRequest` (module)
 
-The module's own handler serves a larger set of paths for the signed-in user and answers 401 without one (a standalone module may opt into `trustedServerUse`). Reads need membership, changes need an owner or admin, and only an owner can grant or change the `owner` role. Nobody can create, hand out, change or revoke a role holding permissions they do not hold (the same rule applies to the `organization()` plugin). An invitation is accepted only by the account with the invited email, once that address is verified; set `allowUnverifiedInvitationAccept: true` to skip the verification requirement.
+The module's own handler serves a larger set of paths for the signed-in user and answers 401 without one (a standalone module may opt into `trustedServerUse`). Reads need membership, and each change needs its permission: `org:manage`, `org:delete`, `members:invite` (also for adding members and listing or revoking invitations), `members:roles`, `members:remove` or `roles:manage`. With the default roles an `admin` can invite, add and remove members, but only an owner can rename the organization, change roles or create them. Anyone may leave. Asking about another member's permissions needs `members:invite`. Only an owner can grant or change the `owner` role. Nobody can create, hand out, change or revoke a role holding permissions they do not hold (the same rule applies to the `organization()` plugin). An invitation is accepted only by the account with the invited email, once that address is verified; set `allowUnverifiedInvitationAccept: true` to skip the verification requirement.
 
 | Method | Path | Description |
 |--------|------|-------------|

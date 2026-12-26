@@ -7,8 +7,9 @@ import type { Database } from "../db/database.js";
 import { ssoConnections } from "../db/schema.js";
 import { uint8ArrayToBase64Url } from "./sso-encoding.js";
 import type { RateLimiter } from "./sso-rate-limit.js";
-import type { OidcProvider, SsoAuditEvent, SsoModule } from "./sso-types.js";
-import { SSO_ERROR, SsoError } from "./sso-types.js";
+import { limitFailures } from "./sso-rate-limit.js";
+import type { OidcProvider, SsoAuditEvent, SsoIdentity, SsoModule } from "./sso-types.js";
+import { assertEmailDomain, SSO_ERROR, SsoError } from "./sso-types.js";
 
 interface OidcDiscoveryResponse {
 	authorization_endpoint: string;
@@ -41,14 +42,14 @@ export function createOidcFlow(ctx: {
 	oidcProviders: Map<string, OidcProvider>;
 	rateLimiter: RateLimiter;
 	emitAudit: (event: Omit<SsoAuditEvent, "timestamp">) => void;
-}): Pick<SsoModule, "getOidcAuthUrl" | "handleOidcCallback"> {
-	const { db, oidcProviders, rateLimiter, emitAudit } = ctx;
+	allowAnyEmailDomain?: boolean;
+}): Pick<SsoModule, "getOidcAuthUrl" | "handleOidcCallback"> & {
+	requireOidcProvider: (connectionId: string) => Promise<OidcProvider>;
+} {
+	const { db, oidcProviders, rateLimiter, emitAudit, allowAnyEmailDomain } = ctx;
 
-	async function getOidcAuthUrl(
-		connectionId: string,
-		state?: string,
-		nonce?: string,
-	): Promise<string> {
+	/** Throws unless the connection is an OIDC one with a configured provider. */
+	async function requireOidcProvider(connectionId: string): Promise<OidcProvider> {
 		const rows = await db.select().from(ssoConnections).where(eq(ssoConnections.id, connectionId));
 		const conn = rows[0];
 		if (!conn)
@@ -69,7 +70,15 @@ export function createOidcFlow(ctx: {
 				SSO_ERROR.PROVIDER_NOT_CONFIGURED,
 				`OIDC provider "${conn.providerId}" not configured`,
 			);
+		return provider;
+	}
 
+	async function getOidcAuthUrl(
+		connectionId: string,
+		state?: string,
+		nonce?: string,
+	): Promise<string> {
+		const provider = await requireOidcProvider(connectionId);
 		const discovery = await fetchOidcDiscovery(provider.issuer);
 		const scopes = (provider.scopes ?? ["openid", "profile", "email"]).join(" ");
 
@@ -88,17 +97,24 @@ export function createOidcFlow(ctx: {
 		connectionId: string,
 		code: string,
 		expectedNonce?: string,
-	): Promise<{ user: { id: string; email: string; name?: string }; orgId: string }> {
+		clientKey?: string,
+	): Promise<SsoIdentity> {
 		emitAudit({ type: "sso_login_attempt", connectionId, metadata: { protocol: "oidc" } });
 
-		if (!rateLimiter.check(`oidc:${connectionId}`)) {
-			emitAudit({ type: "sso_login_failure", connectionId, error: "Rate limited" });
-			throw new SsoError(
-				SSO_ERROR.RATE_LIMITED,
-				"Too many SSO login attempts. Please try again later.",
-			);
-		}
+		return limitFailures(
+			rateLimiter,
+			`oidc:${connectionId}`,
+			clientKey,
+			() => emitAudit({ type: "sso_login_failure", connectionId, error: "Rate limited" }),
+			() => verifyOidcLogin(connectionId, code, expectedNonce),
+		);
+	}
 
+	async function verifyOidcLogin(
+		connectionId: string,
+		code: string,
+		expectedNonce?: string,
+	): Promise<SsoIdentity> {
 		const rows = await db.select().from(ssoConnections).where(eq(ssoConnections.id, connectionId));
 		const conn = rows[0];
 		if (!conn)
@@ -172,10 +188,7 @@ export function createOidcFlow(ctx: {
 					providerId: conn.providerId,
 					error: "Nonce mismatch",
 				});
-				throw new SsoError(
-					SSO_ERROR.OIDC_NONCE_MISMATCH,
-					`OIDC nonce mismatch: expected "${expectedNonce}" but got "${tokenNonce ?? "(none)"}"`,
-				);
+				throw new SsoError(SSO_ERROR.OIDC_NONCE_MISMATCH, "OIDC nonce mismatch");
 			}
 		}
 
@@ -202,6 +215,17 @@ export function createOidcFlow(ctx: {
 				"OIDC id_token does not contain an email claim",
 			);
 		}
+		try {
+			assertEmailDomain(email, conn.domain, allowAnyEmailDomain);
+		} catch (err) {
+			emitAudit({
+				type: "sso_login_failure",
+				connectionId,
+				providerId: conn.providerId,
+				error: "Email domain mismatch",
+			});
+			throw err;
+		}
 		const name = (payload.name as string | undefined) ?? undefined;
 
 		const oidcUserIdHash = await sha256Raw(`${conn.providerId}:${payload.sub}`);
@@ -215,10 +239,10 @@ export function createOidcFlow(ctx: {
 		});
 
 		return {
-			user: { id: userId, email, name },
+			user: { id: userId, email, name, emailVerified: payload.email_verified === true },
 			orgId: conn.orgId,
 		};
 	}
 
-	return { getOidcAuthUrl, handleOidcCallback };
+	return { getOidcAuthUrl, handleOidcCallback, requireOidcProvider };
 }

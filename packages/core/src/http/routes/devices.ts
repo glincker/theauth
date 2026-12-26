@@ -18,6 +18,7 @@ import type {
 } from "../../device/types.js";
 import { HookBlockedError } from "../../hooks/safety.js";
 import type { Permission } from "../../types.js";
+import { noImpersonation } from "../lasting-secret.js";
 import {
 	created,
 	errorResponse,
@@ -158,7 +159,9 @@ async function registerDevice(ctx: RouteContext): Promise<Response> {
 	if (!ctx.scope) return scopeUnavailable();
 	const body = await readBody(ctx, RegisterDeviceSchema);
 	if (!body.ok) return body.response;
-	const denial = ctx.scope.checkAgentCreate(body.data.ownerId);
+	const denial =
+		ctx.scope.checkAgentCreate(body.data.ownerId) ??
+		(await ctx.scope.checkPermissionGrant(body.data.permissions as Permission[] | undefined));
 	if (denial) return scopeDenied(denial);
 	try {
 		const { credential, permissions, ...rest } = body.data;
@@ -192,6 +195,11 @@ async function updateDevice(ctx: RouteContext): Promise<Response> {
 	if (!body.ok) return body.response;
 	try {
 		const { permissions, ...rest } = body.data;
+		const denial = await ctx.scope?.checkPermissionGrant(
+			permissions as Permission[] | undefined,
+			loaded.device.permissions,
+		);
+		if (denial) return scopeDenied(denial);
 		return ok(
 			await loaded.devices.update(loaded.device.id, {
 				...rest,
@@ -279,7 +287,9 @@ async function createEnrollmentToken(ctx: RouteContext): Promise<Response> {
 	if (!ctx.scope) return scopeUnavailable();
 	const body = await readBody(ctx, EnrollmentTokenInputSchema);
 	if (!body.ok) return body.response;
-	const denial = ctx.scope.checkAgentCreate(body.data.ownerId);
+	const denial =
+		ctx.scope.checkAgentCreate(body.data.ownerId) ??
+		(await ctx.scope.checkPermissionGrant(body.data.permissions as Permission[] | undefined));
 	if (denial) return scopeDenied(denial);
 	try {
 		const { permissions, ...rest } = body.data;
@@ -351,7 +361,7 @@ export const deviceAdminRoutes: HttpRoute[] = [
 		path: "/devices",
 		body: RegisterDeviceSchema,
 		summary: "Register a device",
-		handle: registerDevice,
+		handle: noImpersonation(registerDevice),
 	},
 	{
 		...admin,
@@ -366,7 +376,7 @@ export const deviceAdminRoutes: HttpRoute[] = [
 		path: "/devices/enrollment-tokens",
 		body: EnrollmentTokenInputSchema,
 		summary: "Create a claim code or bulk enrollment token",
-		handle: createEnrollmentToken,
+		handle: noImpersonation(createEnrollmentToken),
 	},
 	{
 		...admin,
@@ -395,7 +405,7 @@ export const deviceAdminRoutes: HttpRoute[] = [
 		path: "/devices/:id",
 		body: UpdateDeviceSchema,
 		summary: "Update a device (name, groups, permissions, metadata)",
-		handle: updateDevice,
+		handle: noImpersonation(updateDevice),
 	},
 	{
 		...admin,
@@ -417,7 +427,7 @@ export const deviceAdminRoutes: HttpRoute[] = [
 		method: "POST",
 		path: "/devices/:id/resume",
 		summary: "Resume a suspended device",
-		handle: stateRoute("resume"),
+		handle: noImpersonation(stateRoute("resume")),
 	},
 	{
 		...admin,
@@ -425,7 +435,7 @@ export const deviceAdminRoutes: HttpRoute[] = [
 		path: "/devices/:id/credentials",
 		body: DeviceCredentialInputSchema,
 		summary: "Add a device credential",
-		handle: addCredential,
+		handle: noImpersonation(addCredential),
 	},
 	{
 		...admin,
@@ -440,6 +450,6 @@ export const deviceAdminRoutes: HttpRoute[] = [
 		path: "/devices/:id/bundle",
 		body: BundleRequestSchema,
 		summary: "Issue a signed offline policy bundle for a device",
-		handle: issueBundle,
+		handle: noImpersonation(issueBundle),
 	},
 ];

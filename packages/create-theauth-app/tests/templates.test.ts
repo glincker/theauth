@@ -114,12 +114,23 @@ describe("starter regressions", () => {
 		expect(instance).toContain("requireVerification: !isDev");
 	});
 
+	it("next-saas lets users grant the permission its create form posts", async () => {
+		const target = await scaffoldDemo("next-saas");
+		const read = (rel: string) => readFile(join(target, rel), "utf-8");
+		expect(await read("src/app/agents/create-agent-form.tsx")).toContain(
+			"permissions: [AGENT_PERMISSION]",
+		);
+		expect(await read("src/app/api/auth/[...theauth]/route.ts")).toContain(
+			"grantablePermissions: [AGENT_PERMISSION]",
+		);
+	});
+
 	it("cloudflare-workers pins matching types, stubs unused drivers and skips boot migrations", async () => {
 		const target = await scaffoldDemo("cloudflare-workers");
 		const { devDependencies } = await manifestOf(target);
-		// wrangler 4.171.0 peers on @cloudflare/workers-types ^5.
+		// wrangler 4.177.0 peers on @cloudflare/workers-types ^5.
 		expect(devDependencies["@cloudflare/workers-types"]).toMatch(/^\^5\./);
-		expect(devDependencies.wrangler).toBe("^4.171.0");
+		expect(devDependencies.wrangler).toBe("^4.177.0");
 		const wrangler = await readFile(join(target, "wrangler.toml"), "utf-8");
 		for (const name of ["pg", "mysql2", "better-sqlite3", "@libsql/client"]) {
 			expect(wrangler).toContain(`"${name}" = "./src/unused-db-driver.cjs"`);

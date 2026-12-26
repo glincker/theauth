@@ -106,8 +106,36 @@ describe("token exchange", () => {
 		if (!wide.success) expect(wide.error.code).toBe("INVALID_SCOPE");
 	});
 
+	it("keeps the subject audience unless allowAudienceChange says otherwise", async () => {
+		const allowedResources = [RESOURCE, RESOURCE_B];
+		const attempt = async (tokenExchange: McpConfig["tokenExchange"], target = RESOURCE_B) => {
+			const h = await setup({ allowedResources, tokenExchange });
+			const subject = await codeFlow(h, "app");
+			const res = await exchange(h, { subject_token: subject.access_token, resource: target });
+			return res.success ? decodePayload(res.data.access_token).aud : res.error.code;
+		};
+		expect(await attempt({ enabled: true })).toBe("INVALID_TARGET");
+		expect(await attempt({ enabled: true, authorize: async () => true })).toBe("INVALID_TARGET");
+		expect(await attempt({ enabled: true }, RESOURCE)).toBe(RESOURCE);
+		const seen: unknown[] = [];
+		const decide = (answer: boolean) =>
+			attempt({
+				enabled: true,
+				allowAudienceChange: async ({ client, from, to }) => {
+					seen.push([client.clientId, from, to]);
+					return answer;
+				},
+			});
+		expect(await decide(true)).toBe(RESOURCE_B);
+		expect(await decide(false)).toBe("INVALID_TARGET");
+		expect(seen[0]).toEqual(["xch", RESOURCE, RESOURCE_B]);
+	});
+
 	it("changes audience only to a configured resource", async () => {
-		const h = await setup({ allowedResources: [RESOURCE, RESOURCE_B] });
+		const h = await setup({
+			allowedResources: [RESOURCE, RESOURCE_B],
+			tokenExchange: { enabled: true, allowAudienceChange: true },
+		});
 		const subject = await codeFlow(h, "app");
 		const moved = await ok(
 			exchange(h, { subject_token: subject.access_token, resource: RESOURCE_B }),

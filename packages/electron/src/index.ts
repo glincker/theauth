@@ -6,6 +6,7 @@ export {
 	createIpcStorage,
 	setupTheAuthIpc,
 	THEAUTH_IPC_CHANNELS,
+	type TheAuthIpcOptions,
 } from "./ipc.js";
 export type { OAuthWindowConfig, OAuthWindowResult } from "./oauth-window.js";
 export { openOAuthWindow } from "./oauth-window.js";

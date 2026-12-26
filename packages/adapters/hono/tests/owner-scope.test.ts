@@ -89,7 +89,7 @@ async function dataOf<T>(res: Response): Promise<T> {
 describe("hono adapter owner scope with the default guard", () => {
 	it("POST /agents accepts the caller as owner and rejects another owner", async () => {
 		const w = await makeWorld();
-		const app = theAuthHono(w.auth);
+		const app = theAuthHono(w.auth, { grantablePermissions: READ_DOCS });
 		const body = { name: "n", type: "autonomous", permissions: READ_DOCS };
 		const own = await w.call(app, "u1", "POST", "/agents", { ...body, ownerId: "u1" });
 		expect(own.status).toBe(201);

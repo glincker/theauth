@@ -5,6 +5,17 @@ export interface StripeConfig {
 	webhookSecret: string;
 	/** Auto-create a Stripe customer when the user record is referenced (default: true) */
 	autoCreateCustomer?: boolean;
+	/** Price ids a signed-in user may check out over HTTP. With none set, the checkout endpoint refuses. */
+	allowedPriceIds?: readonly string[];
+	/** Let the checkout endpoint take any price id (default: false). */
+	allowAnyPrice?: boolean;
+	/** Honour a `trialDays` value sent by the caller of the checkout endpoint (default: false). */
+	allowClientTrialDays?: boolean;
+	/**
+	 * Link a checkout from an unknown customer to the user named in `client_reference_id`
+	 * (default: false). The buyer can choose that value on Payment Links and pricing tables.
+	 */
+	allowClientReferenceId?: boolean;
 	/** Stripe API version (default: "2024-12-18.acacia") */
 	apiVersion?: string;
 	/** Callback fired whenever subscription data changes for a user */

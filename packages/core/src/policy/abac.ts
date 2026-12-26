@@ -50,6 +50,27 @@ export function matchAction(allowedActions: string[], requestedAction: string): 
 	return allowedActions.includes(requestedAction) || allowedActions.includes("*");
 }
 
+/** False for `{}` and for keys that restrict nothing. */
+export function hasConstraints(constraints: PermissionConstraints | undefined): boolean {
+	return Object.values(constraints ?? {}).some(
+		(v) => v !== undefined && v !== false && !(Array.isArray(v) && v.length === 0),
+	);
+}
+
+/** True when every address `inner` selects is also selected by `outer`. */
+export function ipEntryCovers(outer: string, inner: string): boolean {
+	if (outer === inner) return true;
+	const [address = "", prefix = "32"] = inner.split("/");
+	const innerPrefix = parsePrefix(prefix);
+	const outerPrefix = parsePrefix(outer.split("/")[1] ?? "32");
+	return outerPrefix <= innerPrefix && matchesIPEntry(outer, address);
+}
+
+/** One strict reading for narrowing and matching; NaN never compares true. */
+function parsePrefix(text: string): number {
+	return /^\d{1,2}$/.test(text) && Number(text) <= 32 ? Number(text) : Number.NaN;
+}
+
 function parseIPv4(ip: string): number | null {
 	const parts = ip.split(".");
 	if (parts.length !== 4) return null;
@@ -77,8 +98,8 @@ function matchesIPEntry(entry: string, ip: string): boolean {
 	}
 
 	const cidrIp = entry.slice(0, slashIndex);
-	const prefixLen = parseInt(entry.slice(slashIndex + 1), 10);
-	if (Number.isNaN(prefixLen) || prefixLen < 0 || prefixLen > 32) return false;
+	const prefixLen = parsePrefix(entry.slice(slashIndex + 1));
+	if (Number.isNaN(prefixLen)) return false;
 
 	const entryNum = parseIPv4(cidrIp);
 	const ipNum = parseIPv4(ip);
@@ -123,7 +144,7 @@ function walkArgs(
 			if (!regex.test(value)) {
 				return {
 					valid: false,
-					reason: `Argument "${path}" value "${value}" does not match pattern "${pattern}"`,
+					reason: `Argument "${path}" does not match pattern "${pattern}"`,
 				};
 			}
 		}
@@ -182,18 +203,20 @@ export function rateLimitReason(totalCalls: number, max: number, resource: strin
 	return `Rate limit exceeded: ${totalCalls}/${max} calls per hour for resource "${resource}"`;
 }
 
-/** Find the first permission that grants `action` on `resource`. Shared by the real authorize path and the simulator so both pick the same rule. */
+/** Find the first permission that grants `action` on `resource`. Shared by the real authorize path and the simulator so both pick the same rule. A `relation` cannot be evaluated here, so such a rule never grants, and one with constraints blocks later rules from skipping them. */
 export function findMatchingPermission(
 	permissions: Permission[],
 	action: string,
 	resource: string,
 	mode: ResourceMatching = "colon",
 ): { permission: Permission; index: number } | null {
-	const index = permissions.findIndex(
-		(p) => matchResource(p.resource, resource, mode) && matchAction(p.actions, action),
-	);
-	const permission = index === -1 ? undefined : permissions[index];
-	return permission ? { permission, index } : null;
+	for (const [index, permission] of permissions.entries()) {
+		if (!matchResource(permission.resource, resource, mode)) continue;
+		if (!matchAction(permission.actions, action)) continue;
+		if (!permission.relation) return { permission, index };
+		if (hasConstraints(permission.constraints)) return null;
+	}
+	return null;
 }
 
 /** Read the calls recorded in the last hour for an agent and resource. Read-only: unlike checkRateLimit it never increments the counter. */
@@ -301,8 +324,14 @@ export function inspectConstraints(
 		});
 	}
 
-	if (constraints.allowedArgPatterns && input.arguments) {
-		const patternResult = validateArgPatterns(constraints.allowedArgPatterns, input.arguments);
+	if (constraints.allowedArgPatterns?.length) {
+		// A caller that sends no arguments cannot be checked, so it is denied. `{}` means none.
+		const patternResult = input.arguments
+			? validateArgPatterns(constraints.allowedArgPatterns, input.arguments)
+			: {
+					valid: false,
+					reason: "Arguments are required to check the allowed argument patterns",
+				};
 		if (!patternResult.valid) {
 			return stop(
 				{

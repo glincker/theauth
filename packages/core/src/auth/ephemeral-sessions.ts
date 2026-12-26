@@ -23,9 +23,10 @@
  * ```
  */
 
-import { and, eq, lt } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { generateId, randomBytesHex, sha256 } from "../crypto/web-crypto.js";
+import { claimCount } from "../db/claim.js";
 import type { Database } from "../db/database.js";
 import { agents, ephemeralSessions, permissions } from "../db/schema.js";
 import type { Result, TheAuthError } from "../mcp/types.js";
@@ -94,13 +95,14 @@ const CreateEphemeralSessionSchema = z.object({
 			z.object({
 				resource: z.string().min(1),
 				actions: z.array(z.string().min(1)).min(1),
-				constraints: z.record(z.unknown()).optional(),
+				constraints: z.record(z.string(), z.unknown()).optional(),
+				relation: z.string().min(1).optional(),
 			}),
 		)
 		.min(1, "At least one permission is required"),
 	ttlSeconds: z.number().int().positive().optional(),
 	maxActions: z.number().int().positive().optional(),
-	metadata: z.record(z.unknown()).optional(),
+	metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 async function generateSessionToken(): Promise<{ token: string; hash: string }> {
@@ -138,8 +140,8 @@ export function createEphemeralSessionModule(
 	): Promise<Result<EphemeralSession>> {
 		const parsed = CreateEphemeralSessionSchema.safeParse(input);
 		if (!parsed.success) {
-			return fail("VALIDATION_ERROR", parsed.error.errors[0]?.message ?? "Invalid input", {
-				issues: parsed.error.errors,
+			return fail("VALIDATION_ERROR", parsed.error.issues[0]?.message ?? "Invalid input", {
+				issues: parsed.error.issues,
 			});
 		}
 
@@ -203,6 +205,7 @@ export function createEphemeralSessionModule(
 					resource: p.resource,
 					actions: p.actions,
 					constraints: (p.constraints as Record<string, unknown>) ?? null,
+					relation: p.relation ?? null,
 					createdAt: now,
 				})),
 			);
@@ -236,6 +239,16 @@ export function createEphemeralSessionModule(
 		});
 	}
 
+	/** A ban or an agent revocation ends the session before its own TTL does. */
+	async function agentActive(agentId: string): Promise<boolean> {
+		const [agent] = await db
+			.select({ status: agents.status })
+			.from(agents)
+			.where(eq(agents.id, agentId))
+			.limit(1);
+		return agent?.status === "active";
+	}
+
 	async function validateSession(token: string): Promise<Result<EphemeralSessionValidateResult>> {
 		const hash = await sha256(token);
 		const rows = await db
@@ -266,6 +279,9 @@ export function createEphemeralSessionModule(
 		}
 		if (row.status === "exhausted") {
 			return fail("SESSION_EXHAUSTED", "Session action budget has been exhausted");
+		}
+		if (!(await agentActive(row.agentId))) {
+			return fail("SESSION_REVOKED", "Session has been revoked");
 		}
 
 		const expiresIn = Math.max(0, Math.floor((row.expiresAt.getTime() - now.getTime()) / 1000));
@@ -312,40 +328,59 @@ export function createEphemeralSessionModule(
 			);
 		}
 
-		const nextActionsUsed = row.actionsUsed + 1;
+		if (!(await agentActive(row.agentId))) {
+			return fail("SESSION_REVOKED", "Session has been revoked");
+		}
 
-		if (row.maxActions !== null && nextActionsUsed > row.maxActions) {
+		// One conditional UPDATE spends the action, so parallel calls and a revoke cannot be overwritten.
+		const spent = await claimCount(
+			db
+				.update(ephemeralSessions)
+				.set({ actionsUsed: sql`${ephemeralSessions.actionsUsed} + 1`, updatedAt: now })
+				.where(
+					and(
+						eq(ephemeralSessions.id, row.id),
+						eq(ephemeralSessions.status, "active"),
+						or(
+							isNull(ephemeralSessions.maxActions),
+							lt(ephemeralSessions.actionsUsed, ephemeralSessions.maxActions),
+						),
+					),
+				),
+		);
+
+		const [after] = await db
+			.select()
+			.from(ephemeralSessions)
+			.where(eq(ephemeralSessions.id, row.id))
+			.limit(1);
+		if (!after) return fail("SESSION_NOT_FOUND", "Session not found or token is invalid");
+
+		const used = after.maxActions !== null && after.actionsUsed >= after.maxActions;
+		if (used && after.status === "active") {
 			await db
 				.update(ephemeralSessions)
 				.set({ status: "exhausted", updatedAt: now })
-				.where(eq(ephemeralSessions.id, row.id));
+				.where(and(eq(ephemeralSessions.id, row.id), eq(ephemeralSessions.status, "active")));
 			if (autoRevokeOnExpiry) {
 				await db
 					.update(agents)
 					.set({ status: "revoked", updatedAt: now })
 					.where(eq(agents.id, row.agentId));
 			}
-			return fail("SESSION_EXHAUSTED", "Session action budget has been exhausted");
 		}
 
-		const isNowExhausted = row.maxActions !== null && nextActionsUsed >= row.maxActions;
-		const nextStatus = isNowExhausted ? "exhausted" : "active";
-
-		await db
-			.update(ephemeralSessions)
-			.set({ actionsUsed: nextActionsUsed, status: nextStatus, updatedAt: now })
-			.where(eq(ephemeralSessions.id, row.id));
-
-		if (isNowExhausted && autoRevokeOnExpiry) {
-			await db
-				.update(agents)
-				.set({ status: "revoked", updatedAt: now })
-				.where(eq(agents.id, row.agentId));
+		if (spent !== 1) {
+			const status = used && after.status === "active" ? "exhausted" : after.status;
+			return fail(
+				`SESSION_${status.toUpperCase()}`,
+				`Session is ${status} and cannot accept actions`,
+			);
 		}
 
-		const actionsRemaining = row.maxActions !== null ? row.maxActions - nextActionsUsed : null;
-
-		return ok({ actionsRemaining });
+		return ok({
+			actionsRemaining: after.maxActions !== null ? after.maxActions - after.actionsUsed : null,
+		});
 	}
 
 	async function revokeSession(sessionId: string): Promise<Result<void>> {
@@ -436,7 +471,7 @@ export function createEphemeralSessionModule(
 		await db
 			.update(ephemeralSessions)
 			.set({ status: "expired", updatedAt: now })
-			.where(eq(ephemeralSessions.id, sessionId));
+			.where(and(eq(ephemeralSessions.id, sessionId), eq(ephemeralSessions.status, "active")));
 
 		if (autoRevokeOnExpiry) {
 			await db

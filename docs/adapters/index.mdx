@@ -57,7 +57,19 @@ app.route('/api/theauth', theAuthHono(theauth, { authenticate }));
 
 `theauth.auth.resolveUser` only consults the `auth.adapter` you configured. If you rely on `auth.session` alone, skip `authenticate` (see next paragraph) or validate the token yourself with `theauth.auth.session.validate(token)`.
 
-If you leave `authenticate` out and `auth.session` is configured on `createTheAuth`, the adapter accepts any valid session (cookie or `Authorization: Bearer <session token>`). That admits every signed-in user, but each one only sees and acts on their own agents, delegations and audit rows. Write your own resolver when admins or service tokens need to reach everything; whatever a custom resolver accepts is unrestricted. If neither is configured, the adapter throws when you create it:
+If you leave `authenticate` out and `auth.session` is configured on `createTheAuth`, the adapter accepts any valid session (cookie or `Authorization: Bearer <session token>`). That admits every signed-in user, but each one only sees and acts on their own agents, delegations and audit rows. Write your own resolver when admins or service tokens need to reach everything; whatever a custom resolver accepts is unrestricted. If neither is configured, the adapter throws when you create it (see the error below).
+
+Signed-in users can keep or narrow the permissions of their own agents, but cannot add any: `POST /agents` with permissions answers 403. Set `grantablePermissions` to say what they may grant. It also covers devices and enrollment tokens, and does not affect a custom `authenticate`.
+
+```typescript
+theAuthHono(theauth, {
+  grantablePermissions: [{ resource: 'mcp:github:*', actions: ['read'] }],
+  // or per user: ({ id }) => permissionsFor(id)
+  // or "any", when permissions guard nothing beyond what the user can already reach
+});
+```
+
+The startup error when nothing can authenticate callers:
 
 ```
 [theauth] theAuthHono: the management routes (/agents, /delegations, /audit, /dashboard, /authorize) require authentication, but none is configured.

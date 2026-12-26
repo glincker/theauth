@@ -168,7 +168,7 @@ export function createJwtSessionModule(config: JwtSessionConfig, db: Database): 
 	const parsed = configSchema.safeParse(config);
 	if (!parsed.success) {
 		throw new Error(
-			`JwtSessionModule: invalid config: ${parsed.error.errors[0]?.message ?? "unknown"}`,
+			`JwtSessionModule: invalid config: ${parsed.error.issues[0]?.message ?? "unknown"}`,
 		);
 	}
 
@@ -376,6 +376,9 @@ export function createJwtSessionModule(config: JwtSessionConfig, db: Database): 
 			}
 
 			if (record.used) {
+				// A rotated token presented again means two holders: end every session of the user.
+				// The wipe expires all rows, rotated ones included, so no old token can do it twice.
+				if (record.expiresAt > now) await endUserSessions(record.userId);
 				return {
 					success: false,
 					error: makeError("REFRESH_TOKEN_USED", "Refresh token has already been used"),
@@ -389,8 +392,8 @@ export function createJwtSessionModule(config: JwtSessionConfig, db: Database): 
 				};
 			}
 
-			// The conditional UPDATE is the claim. Of two concurrent refreshes only one changes the row,
-			// the other must not mint a second session from the same token.
+			// The conditional UPDATE is the claim. Of two concurrent refreshes only one changes the row.
+			// The loser is refused without a wipe: two tabs sharing a token must not sign the user out.
 			if (!(await singleUseFor(db).jwtRefreshTokens.markUsed(record.id))) {
 				return {
 					success: false,
@@ -398,7 +401,14 @@ export function createJwtSessionModule(config: JwtSessionConfig, db: Database): 
 				};
 			}
 
-			return createSession({ id: record.userId });
+			const session = await createSession({ id: record.userId });
+			// Read after the insert: a replay during the rotation may have missed the new row.
+			const [rotated] = await db
+				.select({ expiresAt: jwtRefreshTokens.expiresAt })
+				.from(jwtRefreshTokens)
+				.where(eq(jwtRefreshTokens.id, record.id));
+			if (!rotated || rotated.expiresAt.getTime() <= 0) await endUserSessions(record.userId);
+			return session;
 		} catch (err) {
 			return {
 				success: false,
@@ -407,6 +417,16 @@ export function createJwtSessionModule(config: JwtSessionConfig, db: Database): 
 					err instanceof Error ? err.message : "Failed to refresh session",
 				),
 			};
+		}
+	}
+
+	// Twice, each autocommitted: under Postgres READ COMMITTED the first misses a row committed mid-way.
+	async function endUserSessions(userId: string): Promise<void> {
+		for (let pass = 0; pass < 2; pass++) {
+			await db
+				.update(jwtRefreshTokens)
+				.set({ used: true, expiresAt: new Date(0) })
+				.where(eq(jwtRefreshTokens.userId, userId));
 		}
 	}
 
@@ -435,8 +455,9 @@ export function createJwtSessionModule(config: JwtSessionConfig, db: Database): 
 			if (rows.length > 0 && rows[0]) {
 				await db
 					.update(jwtRefreshTokens)
-					.set({ used: true })
-					.where(eq(jwtRefreshTokens.id, rows[0].id));
+					.set({ used: true, expiresAt: new Date(0) })
+					// Unused only: a refresh that claimed it first must not then read this as a wipe.
+					.where(and(eq(jwtRefreshTokens.id, rows[0].id), eq(jwtRefreshTokens.used, false)));
 			}
 
 			return { success: true, data: undefined };

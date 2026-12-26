@@ -29,11 +29,11 @@ export const AdminAuditEventInputSchema = z.object({
 	source: z.string().optional().describe("Defaults to theauth-mcp"),
 	approvalId: z.string().optional(),
 	params: z
-		.record(z.unknown())
+		.record(z.string(), z.unknown())
 		.optional()
 		.describe("At most 8 KiB. Keys that look like secrets are redacted."),
 	inputs: z
-		.array(z.record(z.unknown()))
+		.array(z.record(z.string(), z.unknown()))
 		.optional()
 		.describe("What was in the model context for this call (input provenance)"),
 });

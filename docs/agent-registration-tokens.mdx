@@ -27,6 +27,7 @@ const theauth = await createTheAuth({
   plugins: [
     agentRegistration({
       isAdmin: (user) => user.metadata?.role === "admin",
+      grantablePermissions: [{ resource: "mcp:github:*", actions: ["read"] }],
       onEvent: (event) => auditSink.write(event),
     }),
   ],
@@ -42,7 +43,7 @@ const theauth = await createTheAuth({
 | `DELETE /auth/agent-registration/tokens/:id` | session | Revoke an unused token. |
 | `POST /auth/agent-registration/register` | the registration token as Bearer | Redeem it. |
 
-Regular users manage tokens for themselves. Users for whom `isAdmin` returns true can mint, list and revoke for any owner (`owner_id`). With no `isAdmin`, nobody is an admin.
+Regular users manage tokens for themselves. Users for whom `isAdmin` returns true can mint, list and revoke for any owner (`owner_id`). With no `isAdmin`, nobody is an admin. A user who is not an admin can only mint permissions covered by `grantablePermissions` (a list, a function of the user, or `"any"`). It is empty by default, so those users get 403.
 
 ```bash
 # 1. A signed-in user mints a token

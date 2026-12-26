@@ -50,6 +50,7 @@ async function setup(options: { failDelivery?: boolean } = {}) {
 
 	const provider = createOidcProviderModule(
 		{
+			requireConsent: false,
 			issuer: ISSUER,
 			signingKey: pair.privateKey as CryptoKey,
 			logout: {
@@ -105,7 +106,7 @@ describe("OIDC provider logout wiring", () => {
 	it("is off by default", async () => {
 		const pair = await jose.generateKeyPair("RS256", { extractable: true });
 		const plain = createOidcProviderModule(
-			{ issuer: ISSUER, signingKey: pair.privateKey as CryptoKey },
+			{ requireConsent: false, issuer: ISSUER, signingKey: pair.privateKey as CryptoKey },
 			ctx.db,
 			async (userId) => ({ sub: userId }),
 		);
@@ -125,7 +126,7 @@ describe("OIDC provider logout wiring", () => {
 	it("rejects logout fields without config.logout", async () => {
 		const pair = await jose.generateKeyPair("RS256", { extractable: true });
 		const plain = createOidcProviderModule(
-			{ issuer: ISSUER, signingKey: pair.privateKey as CryptoKey },
+			{ requireConsent: false, issuer: ISSUER, signingKey: pair.privateKey as CryptoKey },
 			ctx.db,
 			async (userId) => ({ sub: userId }),
 		);

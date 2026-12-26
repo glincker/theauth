@@ -24,6 +24,7 @@
  */
 
 import { SignJWT } from "jose";
+import { isUserAccessEnded } from "../auth/user-revocation.js";
 import { generateId } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
 import { getCookie, serializeCookie, serializeCookieDeletion } from "./cookie.js";
@@ -230,6 +231,9 @@ export function createSessionRefresher(config: SessionRefresherConfig): SessionR
 	}
 
 	async function issueInitial(userId: string): Promise<RefreshResult> {
+		if (await isUserAccessEnded(config.db, userId)) {
+			throw new RefreshTokenError("family_revoked", "Sign-in is not available for this account.");
+		}
 		const now = Date.now();
 		const absoluteExpiresAt = new Date(now + absoluteTtlMs);
 		const family = await families.createFamily(userId, absoluteExpiresAt);
@@ -266,6 +270,11 @@ export function createSessionRefresher(config: SessionRefresherConfig): SessionR
 				// Also enforced in consumeToken; checked again here as a guard.
 				if (!families.isFamilyActive(family)) {
 					throw new RefreshTokenError("absolute_timeout", "Session absolute timeout reached.");
+				}
+
+				if (await isUserAccessEnded(config.db, family.userId)) {
+					await families.revokeFamily(family.id);
+					throw new RefreshTokenError("family_revoked", "Session has been revoked.");
 				}
 
 				if (!rotate) {

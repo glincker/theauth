@@ -63,7 +63,6 @@ export function createExtensionAuth(options: ExtensionAuthOptions): ExtensionAut
 		keyStore,
 		encryptRefreshToken: options.encryptRefreshToken === true,
 	});
-	const lockOwner = randomToken(12);
 	const listeners = new Set<(session: ExtensionSession | null) => void>();
 
 	function emit(session: ExtensionSession | null): void {
@@ -215,14 +214,19 @@ export function createExtensionAuth(options: ExtensionAuthOptions): ExtensionAut
 		return a !== null && a.expiresAt - skewMs > clock();
 	}
 
-	async function refreshLocked(): Promise<StoredAccess> {
-		const release = await acquireRefreshLock({
+	/** A fresh owner per acquisition, so one instance cannot re-enter its own lock. */
+	function lockRefresh(): Promise<() => Promise<void>> {
+		return acquireRefreshLock({
 			store,
-			owner: lockOwner,
+			owner: randomToken(12),
 			ttlMs: options.lockTtlMs ?? DEFAULT_LOCK_TTL_MS,
 			pollMs: options.lockPollMs ?? DEFAULT_LOCK_POLL_MS,
 			clock,
 		});
+	}
+
+	async function refreshLocked(): Promise<StoredAccess> {
+		const release = await lockRefresh();
 		try {
 			// Another worker may have refreshed while we waited for the lock.
 			const current = await store.readAccess();
@@ -308,6 +312,8 @@ export function createExtensionAuth(options: ExtensionAuthOptions): ExtensionAut
 		async signOut(): Promise<SignOutResult> {
 			let revoked = false;
 			let idToken: string | undefined;
+			// Held until storage is cleared, so a refresh in flight cannot write tokens back.
+			const release = await lockRefresh();
 			try {
 				const access = await store.readAccess();
 				idToken = access?.idToken;
@@ -355,6 +361,7 @@ export function createExtensionAuth(options: ExtensionAuthOptions): ExtensionAut
 				}
 			} finally {
 				await clearAndEmit();
+				await release();
 			}
 			return { revoked };
 		},

@@ -80,7 +80,10 @@ export function loadNodeHttps(): Promise<NodeHttpsModule | null> {
 		if (!runtimeAllowsNodeHttps()) return null;
 		try {
 			const spec = ["node", "https"].join(":");
-			const mod = (await import(/* @vite-ignore */ spec)) as Partial<NodeHttpsModule>;
+			const mod = (globalThis.process?.getBuiltinModule?.(spec) ??
+				(await import(
+					/* webpackIgnore: true */ /* @vite-ignore */ spec
+				))) as Partial<NodeHttpsModule>;
 			return typeof mod.request === "function" && typeof mod.Agent === "function"
 				? (mod as NodeHttpsModule)
 				: null;

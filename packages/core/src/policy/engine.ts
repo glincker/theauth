@@ -4,8 +4,8 @@
 import { eq } from "drizzle-orm";
 import type { ApprovalModule } from "../approval/approval.js";
 import { APPROVAL_CODES, consumeApproval, decisionCodeOfApproval } from "../approval/consume.js";
+import { auditArguments } from "../audit/arguments.js";
 import { recordAuditEvent } from "../audit/record.js";
-import { stripReservedAuditKeys } from "../audit/reserved.js";
 import { withHookDetail } from "../authorize/hook-outcome.js";
 import { generateId } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
@@ -16,7 +16,13 @@ import { depthOfPath, hookFieldsOf } from "../observability/events.js";
 import type { Observability } from "../observability/index.js";
 import type { DenialCode } from "../permission/codes.js";
 import type { Permission } from "../types.js";
-import { evaluateConstraints, isCacheUnsafe, matchAction, matchResource } from "./abac.js";
+import {
+	evaluateConstraints,
+	inspectConstraints,
+	isCacheUnsafe,
+	matchAction,
+	matchResource,
+} from "./abac.js";
 import type { PolicyCache } from "./cache.js";
 import { createPolicyCache } from "./cache.js";
 import type { PartialDecision } from "./combiner.js";
@@ -24,6 +30,7 @@ import { combine } from "./combiner.js";
 import { makeDecision, withEffect } from "./decision.js";
 import {
 	buildCacheKey,
+	cacheKeyMatches,
 	clampSampleRate,
 	finalize,
 	noop,
@@ -333,16 +340,24 @@ export function createPolicyEngine(deps: PolicyEngineDeps): PolicyEngine {
 
 			if (perm.constraints) {
 				if (isCacheUnsafe(perm.constraints)) cacheUnsafeSeen = true;
-				const constraintResult = await evaluateConstraints(
-					db,
-					{
-						subjectId: input.subject.agentId ?? "",
-						resource: input.resource,
-						arguments: input.context?.arguments,
-						ip: input.context?.ip,
-					},
-					perm.constraints,
-				);
+				const constraintInput = {
+					subjectId: input.subject.agentId ?? "",
+					resource: input.resource,
+					arguments: input.context?.arguments,
+					ip: input.context?.ip,
+				};
+				let constraintResult = await evaluateConstraints(db, constraintInput, perm.constraints);
+				if (constraintResult.needsApproval) {
+					// An approval satisfies requireApproval only, so the rest must pass before one is asked for.
+					const rest = inspectConstraints(
+						constraintInput,
+						{ ...perm.constraints, requireApproval: false, maxCallsPerHour: undefined },
+						{ now: new Date() },
+					);
+					if (!rest.allowed) {
+						constraintResult = { allowed: false, reason: rest.reason, code: rest.code };
+					}
+				}
 				if (!constraintResult.allowed) {
 					partials.push({
 						effect: constraintResult.needsApproval ? "escalate" : "deny",
@@ -441,8 +456,7 @@ export function createPolicyEngine(deps: PolicyEngineDeps): PolicyEngine {
 	}
 
 	function invalidate(scope: InvalidateScope): void {
-		if (scope.agentId) cache.invalidatePrefix(`${scope.agentId}|`);
-		if (scope.userId) cache.invalidatePrefix(`${scope.userId}|`);
+		cache.invalidateWhere((key) => cacheKeyMatches(key, scope));
 		if (scope.resource) cache.clear(); // resource-scoped invalidation walks all keys; cheaper to flush
 	}
 
@@ -476,10 +490,10 @@ export function createPolicyEngine(deps: PolicyEngineDeps): PolicyEngine {
 			parameters: withHookDetail(
 				consumed
 					? {
-							...(stripReservedAuditKeys(input.context?.arguments) ?? {}),
+							...(auditArguments(input.context?.arguments) ?? {}),
 							approvalId: consumed.approvalId,
 						}
-					: stripReservedAuditKeys(input.context?.arguments),
+					: auditArguments(input.context?.arguments),
 				hookDetail,
 			),
 			approverId: consumed?.approverId,

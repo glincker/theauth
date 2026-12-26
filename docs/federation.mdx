@@ -105,10 +105,10 @@ When you add a trusted instance, you choose how much to trust its claims.
 | Level | Permissions | Trust score | Use case |
 |-------|------------|-------------|----------|
 | `full` | Accepted as-is | Accepted as-is | Internal services you control |
-| `limited` | Write and admin stripped | Capped at 0.5 | Partners, third-party services |
+| `limited` | Read-only, or your `allowedPermissions` | Capped at 0.5 | Partners, third-party services |
 | `verify-only` | All stripped | Set to 0 | Identity verification only |
 
-With `limited` trust, any permission containing "write" or "admin" is removed from the federated agent's permissions. The trust score is capped at 0.5 regardless of what the source instance claims.
+With `limited` trust, permissions and delegation scope are filtered. Wildcards are always dropped. If the trusted instance entry has `allowedPermissions`, only those exact strings pass. Without it, a permission passes when its last `:` segment is `read`, `list`, `get`, `view` or `search` (`files:read`), or when it has two segments and the first is `read` (`read:files`). Anything containing `write`, `admin` or `delete` is dropped. The trust score is capped at 0.5 regardless of what the source instance claims.
 
 With `verify-only` trust, you only confirm the agent exists at the source instance. No permissions or trust are transferred. Useful when you want to check identity before assigning local permissions.
 
@@ -122,7 +122,7 @@ const result = await federation.issueFederationToken({
   permissions: ["read:data", "write:reports"],
   trustScore: 0.85,
   delegationScope: ["tool:github"],
-  targetInstance: "service-b", // optional audience restriction
+  targetInstance: "service-b", // instance ID of the receiver
 });
 
 if (result.success) {
@@ -165,7 +165,7 @@ Verification checks:
 1. Token signature matches the source instance's public key
 2. Token has not expired
 3. Source instance is in the trusted list and has a public key configured
-4. Audience matches this instance (if audience is set in the token)
+4. The token is a federation token and its audience is this instance. A token issued without `targetInstance` is refused unless you set `allowMissingAudience: true`
 5. Trust level rules are applied to downgrade permissions if needed
 
 ## Embedding verifiable credentials
@@ -224,6 +224,7 @@ Response:
 Use `discoverInstance` to fetch and parse this:
 
 ```typescript
+// Public https hosts only, no redirects, `application/json` responses.
 const result = await federation.discoverInstance("https://a.example.com");
 ```
 
@@ -240,7 +241,7 @@ Federation tokens carry permissions across trust boundaries. Think carefully abo
 - **Key rotation**: Rotate signing keys periodically. When you rotate, update the well-known endpoint and notify trusted instances.
 - **Discovery vs. pre-configuration**: Discovery is convenient for dev, but pre-configure public keys in production for stronger security guarantees.
 - **Auto-trust**: `autoTrust` only skips the trusted-list check. Verification still needs a public key for the issuing instance, so in practice you still add each instance (with its key) via `addTrustedInstance` or `trustedInstances`. Do not rely on it in production.
-- **Trust levels are enforced by the verifier**: The source instance cannot override the target's trust level setting. When the target marks the source `limited`, permissions containing `write` or `admin` are always stripped regardless of what the source claims.
+- **Trust levels are enforced by the verifier**: The source instance cannot override the target's trust level setting. When the target marks the source `limited`, this filter applies regardless of what the source claims.
 
 ## Full example
 

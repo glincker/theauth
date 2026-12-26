@@ -18,7 +18,7 @@ async function setup() {
 		auth: { session: { secret: SESSION_SECRET } },
 		devices: { bundleSigning: await bundleKey() },
 	});
-	const handler = createTheAuthHandler(auth, { rateLimit: false });
+	const handler = createTheAuthHandler(auth, { rateLimit: false, grantablePermissions: "any" });
 	const t1 = await sessionToken(auth, "u1");
 	const t2 = await sessionToken(auth, "u2");
 	const call = (method: string, path: string, opts: { token?: string; body?: unknown } = {}) =>

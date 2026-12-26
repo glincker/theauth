@@ -17,6 +17,7 @@ let pki: TestPki;
 let es: JwtKey;
 let auth: TheAuth;
 let handler: (r: Request) => Promise<Response>;
+let operator: (r: Request) => Promise<Response>;
 let admin: string;
 let agentRowId: string;
 let revokedRowId = "";
@@ -38,6 +39,17 @@ function post(path: string, body: unknown, headers: Record<string, string> = {})
 		headers: { "content-type": "application/json", ...headers },
 		body: JSON.stringify(body),
 	});
+}
+
+/** Links by bare id through a handler whose caller is not limited to its own resources. */
+function linkById(deviceId: string, body: unknown) {
+	return operator(
+		new Request(`${BASE}/devices/${deviceId}/spiffe`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(body),
+		}),
+	);
 }
 
 const asAdmin = () => ({ authorization: `Bearer ${admin}` });
@@ -77,7 +89,14 @@ beforeAll(async () => {
 		},
 		auth: { session: { secret: SECRET } },
 	});
-	handler = createTheAuthHandler(auth, { basePath: "/api/theauth" });
+	handler = createTheAuthHandler(auth, {
+		basePath: "/api/theauth",
+		grantablePermissions: [{ resource: "docs", actions: ["read"] }],
+	});
+	operator = createTheAuthHandler(auth, {
+		basePath: "/api/theauth",
+		authenticate: async () => ({ id: "operator" }),
+	});
 	await seedUser(auth, "alice");
 	admin = await sessionToken(auth, "alice");
 	const agent = await auth.agent.create({
@@ -107,18 +126,14 @@ describe("admin routes", () => {
 			);
 			return (await res.json()).data as { device: { id: string; agentId: string } };
 		})();
-		const bad = await post(
-			`/devices/${device.id}/spiffe`,
-			{ spiffeId: "spiffe://evil.example/ns/x/sa/y" },
-			asAdmin(),
-		);
+		const bad = await linkById(device.id, { spiffeId: "spiffe://evil.example/ns/x/sa/y" });
 		expect(bad.status).toBe(400);
-		const none = await post(`/devices/${device.id}/spiffe`, {}, asAdmin());
+		const none = await linkById(device.id, {});
 		expect(none.status).toBe(400);
-		const good = await post(`/devices/${device.id}/spiffe`, { spiffeId: ROBOT }, asAdmin());
+		const good = await linkById(device.id, { spiffeId: ROBOT });
 		expect(good.status).toBe(201);
 		expect((await good.json()).data).toMatchObject({ kind: "spiffe", lookup: ROBOT });
-		const dup = await post(`/devices/${device.id}/spiffe`, { spiffeId: ROBOT }, asAdmin());
+		const dup = await linkById(device.id, { spiffeId: ROBOT });
 		expect(dup.status).toBe(409);
 	});
 
@@ -128,7 +143,7 @@ describe("admin routes", () => {
 		const id = "spiffe://example.org/ns/prod/sa/by-svid";
 		const linked = await post(
 			`/devices/${device.id}/spiffe`,
-			{ presentation: { kind: "x509", chain: leafFor(id).pem } },
+			{ presentation: { kind: "jwt", token: await jwtSvid(es, { sub: id, aud: AUD }) } },
 			asAdmin(),
 		);
 		expect(linked.status).toBe(201);
@@ -208,11 +223,7 @@ describe("admin route ownership", () => {
 		eve = await sessionToken(auth, "eve");
 		const res = await post("/devices", { ownerId: "alice", name: "owned-by-alice" }, asAdmin());
 		deviceId = ((await res.json()).data as { device: { id: string } }).device.id;
-		await post(
-			`/devices/${deviceId}/spiffe`,
-			{ spiffeId: "spiffe://example.org/ns/prod/sa/alice-dev" },
-			asAdmin(),
-		);
+		await linkById(deviceId, { spiffeId: "spiffe://example.org/ns/prod/sa/alice-dev" });
 		const gone = await auth.agent.create({
 			ownerId: "alice",
 			name: "revoked",
@@ -247,6 +258,43 @@ describe("admin route ownership", () => {
 		const got = await call(`/devices/${deviceId}`, { headers: asAdmin() });
 		const creds = (await got.json()).data.credentials as Array<{ lookup: string }>;
 		expect(creds.some((c) => c.lookup.endsWith("/hijack") || c.lookup.endsWith("/h2"))).toBe(false);
+	});
+
+	it("needs an SVID from a caller limited to its own devices", async () => {
+		const agent = await auth.agent.create({
+			ownerId: "eve",
+			name: "eve-workload",
+			type: "autonomous",
+			permissions: [],
+		});
+		const made = await post("/devices", { ownerId: "eve", agentId: agent.id, name: "e" }, asEve());
+		const id = ((await made.json()).data as { device: { id: string } }).device.id;
+		const bare = await post(
+			`/devices/${id}/spiffe`,
+			{ spiffeId: "spiffe://example.org/ns/prod/sa/claimed" },
+			asEve(),
+		);
+		expect(bare.status).toBe(403);
+	});
+
+	it("lets a limited caller link a certificate only when it is its own", async () => {
+		const made = await post("/devices", { ownerId: "eve", name: "e-cert" }, asEve());
+		const id = ((await made.json()).data as { device: { id: string } }).device.id;
+		const leaf = leafFor("spiffe://example.org/ns/prod/sa/e-cert").pem;
+		const body = { presentation: { kind: "x509", chain: leaf } };
+		const copied = await post(`/devices/${id}/spiffe`, body, asEve());
+		expect(copied.status).toBe(403);
+		const other = leafFor("spiffe://example.org/ns/prod/sa/e-other").pem;
+		const mismatch = await post(`/devices/${id}/spiffe`, body, {
+			...asEve(),
+			"x-forwarded-client-cert": encodeURIComponent(other),
+		});
+		expect(mismatch.status).toBe(403);
+		const own = await post(`/devices/${id}/spiffe`, body, {
+			...asEve(),
+			"x-forwarded-client-cert": encodeURIComponent(leaf),
+		});
+		expect(own.status).toBe(201);
 	});
 
 	it("hides another owner's mappings in admin verify", async () => {
@@ -447,7 +495,7 @@ describe("audit", () => {
 		const id = "spiffe://example.org/ns/prod/sa/audited";
 		const reg = await post("/devices", { ownerId: "alice", name: "audited" }, asAdmin());
 		const { device } = (await reg.json()).data as { device: { id: string; agentId: string } };
-		await post(`/devices/${device.id}/spiffe`, { spiffeId: id }, asAdmin());
+		await linkById(device.id, { spiffeId: id });
 		const leaf = leafFor(id);
 		await post(
 			"/device/spiffe/verify",

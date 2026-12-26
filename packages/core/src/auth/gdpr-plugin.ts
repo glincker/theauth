@@ -18,7 +18,14 @@ import { json, parseBody } from "../plugin/helpers.js";
 import type { TheAuthPlugin } from "../plugin/types.js";
 import { createGdprModule } from "./gdpr.js";
 
-export function gdpr(): TheAuthPlugin {
+export interface GdprPluginOptions {
+	/** Keep audit rows, with ids replaced, when a user deletes the account. Default true. */
+	keepAuditLogs?: boolean;
+}
+
+export function gdpr(options: GdprPluginOptions = {}): TheAuthPlugin {
+	// Server side only: the person being audited must not choose whether the trail survives.
+	const keepAuditLogs = options.keepAuditLogs ?? true;
 	return {
 		id: "theauth-gdpr",
 
@@ -79,10 +86,6 @@ export function gdpr(): TheAuthPlugin {
 						);
 					}
 
-					const keepAuditLogs =
-						typeof bodyResult.data.keepAuditLogs === "boolean"
-							? bodyResult.data.keepAuditLogs
-							: true;
 					const deleteOrganizations =
 						typeof bodyResult.data.deleteOrganizations === "boolean"
 							? bodyResult.data.deleteOrganizations

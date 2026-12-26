@@ -30,6 +30,7 @@ import {
 	requestUserId,
 } from "./request-user.js";
 import { escapeLike } from "./scim-helpers.js";
+import { SAVED_EXPIRY } from "./scim-offboarding.js";
 import { revokeUserMcpAccess } from "./user-revocation.js";
 
 export interface AdminConfig {
@@ -195,7 +196,14 @@ export function createAdminModule(
 	}
 
 	async function banUser(userId: string, reason?: string, expiresAt?: Date): Promise<void> {
-		await withUserUpdate(databaseHooks, db, userId, {}, async (hooked) => {
+		const [row] = await db
+			.select({ metadata: users.metadata })
+			.from(users)
+			.where(eq(users.id, userId));
+		// A new ban replaces any expiry SCIM was holding for the old one.
+		const { [SAVED_EXPIRY]: held, ...metadata } = row?.metadata ?? {};
+		const reset = held === undefined ? {} : { metadata };
+		await withUserUpdate(databaseHooks, db, userId, reset, async (hooked) => {
 			await db
 				.update(users)
 				.set({
@@ -226,7 +234,14 @@ export function createAdminModule(
 	async function unbanUser(userId: string): Promise<void> {
 		// Throws on purpose: a device the ban failed to end must not come back with the unban.
 		await endRememberedDevices(db, userId, "account_disabled", { keepSessions: true });
-		await withUserUpdate(databaseHooks, db, userId, {}, async (hooked) => {
+		const [row] = await db
+			.select({ metadata: users.metadata })
+			.from(users)
+			.where(eq(users.id, userId));
+		// A SCIM deactivation flag left behind would keep keys and OIDC off after the unban.
+		const { "scim:active": scimActive, [SAVED_EXPIRY]: held, ...metadata } = row?.metadata ?? {};
+		const reset = scimActive === undefined && held === undefined ? {} : { metadata };
+		await withUserUpdate(databaseHooks, db, userId, reset, async (hooked) => {
 			await db
 				.update(users)
 				.set({

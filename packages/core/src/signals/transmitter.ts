@@ -61,8 +61,8 @@ export interface TransmitterConfig {
 	keyId?: string;
 	/** Where receivers fetch the public key. Default `${issuer}/.well-known/jwks.json`. */
 	jwksUri?: string;
-	/** Authenticate a management or poll request. Return a stable id for the receiver (used as stream owner and default audience) or null to refuse. */
-	authenticate: (request: Request) => Promise<{ id: string } | null>;
+	/** Authenticate a management or poll request, or return null to refuse. `id` is the stream owner. `audiences` lists what this receiver may ask for as `aud`, default `[id]`. */
+	authenticate: (request: Request) => Promise<{ id: string; audiences?: string[] } | null>;
 	/** Event types this transmitter will deliver. Default: all CAEP and RISC types. */
 	eventsSupported?: string[];
 	/** Default subject mode for new streams. Default `ALL`. */

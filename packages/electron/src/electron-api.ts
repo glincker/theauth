@@ -51,10 +51,12 @@ export interface BrowserWindowConstructor {
 	new (options: BrowserWindowOptions): BrowserWindowInstance;
 }
 
-export type IpcMainListener = (
-	event: { reply(channel: string, ...args: unknown[]): void },
-	...args: unknown[]
-) => Promise<unknown>;
+export interface IpcMainEvent {
+	reply(channel: string, ...args: unknown[]): void;
+	senderFrame?: { url: string; parent: unknown } | null;
+}
+
+export type IpcMainListener = (event: IpcMainEvent, ...args: unknown[]) => Promise<unknown>;
 
 export interface ElectronIpcMain {
 	handle(channel: string, listener: IpcMainListener): void;

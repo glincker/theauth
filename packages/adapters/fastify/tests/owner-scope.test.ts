@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { users } from "../../../core/src/db/schema.js";
 import type { TheAuth } from "../../../core/src/theauth.js";
 import { createTheAuth } from "../../../core/src/theauth.js";
+import type { TheAuthFastifyOptions } from "../src/adapter.js";
 import { theAuthFastify } from "../src/adapter.js";
 
 const SECRET = "test-session-secret-that-is-at-least-32-chars!!";
@@ -42,7 +43,7 @@ interface World {
 	a1: string;
 	a2: string;
 	chain: string;
-	build: () => Promise<FastifyInstance>;
+	build: (options?: TheAuthFastifyOptions) => Promise<FastifyInstance>;
 	call: (
 		app: FastifyInstance,
 		user: Who,
@@ -76,9 +77,9 @@ async function makeWorld(): Promise<World> {
 	});
 	await auth.authorize(a1.id, { action: "read", resource: "docs" });
 	await auth.authorize(a2.id, { action: "read", resource: "docs" });
-	const build = async () => {
+	const build = async (options?: TheAuthFastifyOptions) => {
 		const app = Fastify();
-		await app.register(theAuthFastify(auth));
+		await app.register(theAuthFastify(auth, options));
 		return app;
 	};
 	const call: World["call"] = async (app, user, method, url, payload) => {
@@ -100,7 +101,7 @@ function dataOf<T>(res: { text: string }): T {
 describe("fastify adapter owner scope with the default guard", () => {
 	it("POST /agents accepts the caller as owner and rejects another owner", async () => {
 		const w = await makeWorld();
-		const app = await w.build();
+		const app = await w.build({ grantablePermissions: READ_DOCS });
 		const body = { name: "n", type: "autonomous", permissions: READ_DOCS };
 		expect((await w.call(app, "u1", "POST", "/agents", { ...body, ownerId: "u1" })).status).toBe(
 			201,

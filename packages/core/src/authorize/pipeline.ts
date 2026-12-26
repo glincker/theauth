@@ -1,6 +1,6 @@
 import type { createAgentModule } from "../agent/agent.js";
 import { confirmationVerdict } from "../agent/confirmation.js";
-import { stripReservedAuditKeys } from "../audit/reserved.js";
+import { auditArguments } from "../audit/arguments.js";
 import type { Database } from "../db/database.js";
 import type { createDelegationModule } from "../delegation/delegation.js";
 import { resolveHookChain } from "../delegation/lineage.js";
@@ -144,7 +144,7 @@ export function createAuthorizePipeline(deps: AuthorizePipelineDeps): AuthorizeP
 				context ? { ...request, context } : request,
 				code,
 				extra
-					? { parameters: { ...(stripReservedAuditKeys(request.arguments) ?? {}), ...extra } }
+					? { parameters: { ...(auditArguments(request.arguments) ?? {}), ...extra } }
 					: undefined,
 			);
 			return notify({
@@ -327,7 +327,7 @@ export function createAuthorizePipeline(deps: AuthorizePipelineDeps): AuthorizeP
 			outcome.code,
 			{
 				parameters: {
-					...withHookDetail(stripReservedAuditKeys(request.arguments), hookAuditDetail(outcome)),
+					...withHookDetail(auditArguments(request.arguments), hookAuditDetail(outcome)),
 					...extra,
 				},
 				durationMs: outcome.elapsedMs,

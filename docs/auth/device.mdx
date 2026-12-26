@@ -39,44 +39,57 @@ Pending grants live in the `deviceCodes` secondary storage, which is process mem
 
 ### Build the user-facing approval page
 
-Create a page at your `verificationUri`. It should let a signed-in user enter the code the device is showing and approve or deny the request.
+Create a page at your `verificationUri`. It should let a signed-in user enter the code the device is showing, see which client is asking and for what, then approve or deny. Look the code up first with `/auth/device/lookup` and show the result next to the buttons, above all when the code came pre-filled from a link.
 
 ```typescript title="app/device/page.tsx (Next.js)"
-export default function DevicePage({
-  searchParams,
-}: {
-  searchParams: { user_code?: string };
-}) {
+'use client';
+import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+
+type Request = { client_id: string | null; scope: string | null };
+
+function send(path: 'lookup' | 'authorize', body: object) {
+  return fetch(`/api/theauth/auth/device/${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+export default function DevicePage() {
   // user_code is pre-filled when the device uses verification_uri_complete
-  const [code, setCode] = useState(searchParams.user_code ?? '');
+  const [code, setCode] = useState(useSearchParams().get('user_code') ?? '');
+  const [request, setRequest] = useState<Request | null>(null);
 
-  async function approve() {
-    await fetch('/api/theauth/auth/device/authorize', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_code: code, action: 'approve' }), // [!code highlight]
-    });
-  }
-
-  async function deny() {
-    await fetch('/api/theauth/auth/device/authorize', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_code: code, action: 'deny' }), // [!code highlight]
-    });
+  async function look() {
+    const res = await send('lookup', { user_code: code }); // [!code highlight]
+    setRequest(res.ok ? await res.json() : null);
   }
 
   return (
-    <form>
-      <input value={code} onChange={e => setCode(e.target.value)} placeholder="XXXX-XXXX" />
-      <button type="button" onClick={approve}>Approve</button>
-      <button type="button" onClick={deny}>Deny</button>
+    <form onSubmit={e => e.preventDefault()}>
+      <input value={code} onChange={e => { setCode(e.target.value); setRequest(null); }} placeholder="XXXX-XXXX" />
+      <button type="button" onClick={look}>Continue</button>
+      {request && (
+        <>
+          <p>{request.client_id ?? 'An unnamed client'} wants to sign in as you.</p> {/* [!code highlight] */}
+          <p>Requested scope: {request.scope ?? 'none'}</p>
+          <p>Approve only if you started this on a device in front of you.</p>
+          <button type="button" onClick={() => send('authorize', { user_code: code, action: 'approve' })}>Approve</button>
+          <button type="button" onClick={() => send('authorize', { user_code: code, action: 'deny' })}>Deny</button>
+        </>
+      )}
     </form>
   );
 }
 ```
+
+<Warning>
+  `client_id` and `scope` are what the device sent. Set `validateClient` to refuse unknown clients. The default session token gives the user's full access whatever the scope says, so the token response carries no `scope` unless your `issueToken` issues the token.
+</Warning>
+
+`POST /auth/device/lookup` takes `{ user_code }` and returns `{ client_id, scope }`. It has the same sign-in, `Origin` and content type rules as `/auth/device/authorize`, and wrong codes count against the same attempt limit.
 
 The `/auth/device/authorize` endpoint requires an authenticated user (from `auth.adapter` or an `auth.session` token), and always takes the user from that session. A `user_id` in the body is ignored. The request must use `Content-Type: application/json`, and a browser `Origin` that is neither the origin of `verificationUri` nor listed in `trustedOrigins` is refused with `403`. This stops another site from approving a code on a signed-in user's behalf. `action` is `'approve'` (the default) or `'deny'`.
 
@@ -205,8 +218,8 @@ If a device polls again before the interval has passed, `/auth/device/token` ans
 
 Three more limits apply:
 
-- Guessing user codes: each approving user gets 5 wrong codes per 15 minutes (`userCodeAttemptLimit`, `userCodeAttemptWindowSeconds`). Further attempts get `429`.
-- Built in: the plugin throttles `/auth/device/code` and `/auth/device/authorize` to 30 requests per minute per IP and answers `429` with `{ "error": "Rate limit exceeded" }`. These counters are in process memory.
+- Guessing user codes: each approving user gets 5 wrong codes per 15 minutes across lookup and approval (`userCodeAttemptLimit`, `userCodeAttemptWindowSeconds`). Further attempts get `429`.
+- Built in: the plugin throttles `/auth/device/code`, `/auth/device/lookup` and `/auth/device/authorize` to 30 requests per minute per IP and answers `429` with `{ "error": "Rate limit exceeded" }`. These counters are in process memory.
 - Optional: add the [`rateLimit()` plugin](/rate-limiting) for shared, configurable limits on all three endpoints (defaults: 10 per minute for `code`, 60 for `token`, 20 for `authorize`).
 
 ## Endpoints
@@ -215,6 +228,7 @@ Three more limits apply:
 |----------|--------|--------------|-------------|
 | `/auth/device/code` | `POST` | No | Start a new device flow, returns device code and user code. Optional body `{ client_id, scope }` |
 | `/auth/device/token` | `POST` | No | Poll for authorization status, body `{ device_code }` |
+| `/auth/device/lookup` | `POST` | Yes | Read what a code asks for, body `{ user_code }`. Returns `{ client_id, scope }` |
 | `/auth/device/authorize` | `POST` | Yes | User approves or denies a device code, body `{ user_code, action }`. Returns `{ authorized: true }` or `{ denied: true }` |
 
 Errors from `/auth/device/authorize`: `401 login_required` (no signed-in user), `403 access_denied` (cross-origin request), `400 invalid_request` (missing or unknown code, code already handled, bad `action`, wrong content type), and `429` after too many wrong codes.
@@ -232,7 +246,7 @@ Errors from `/auth/device/authorize`: `401 login_required` (no signed-in user), 
 
 ### `/auth/device/token` responses
 
-An approved grant returns `200` with `{ "authorized": true, "user_id": "..." }`. When a token is issued, the body also has `access_token`, `token_type` (`Bearer`), and, if known, `expires_in`, `refresh_token` and `scope`. Every other state returns `400` with an `error` code and an `error_description`:
+An approved grant returns `200` with `{ "authorized": true, "user_id": "..." }`. When a token is issued, the body also has `access_token`, `token_type` (`Bearer`), and, if known, `expires_in` and `refresh_token`. `scope` is present only when your own `issueToken` issues the token (it can return its own `scope`, or `null` for none): the default session token does not enforce one. Every other state returns `400` with an `error` code and an `error_description`:
 
 | `error` | Meaning |
 |---------|---------|
@@ -253,6 +267,7 @@ An approved grant returns `200` with `{ "authorized": true, "user_id": "..." }`.
 | `pollIntervalSeconds` | `number` | `5` | Minimum interval between polling attempts, returned to the device |
 | `storage` | `SecondaryStorage` | `secondaryStorage.deviceCodes` | Where grants are kept. Normally set `secondaryStorage` on `createTheAuth` instead |
 | `issueToken` | `(userId, { clientId, scope }) => Promise<{ accessToken, tokenType?, expiresIn?, refreshToken? }>` | session token if `auth.session` is set | Mint the credential returned to the device |
+| `validateClient` | `(clientId, { scope }) => boolean \| Promise<boolean>` | accept all | Refused clients get `invalid_client` from `/auth/device/code` |
 | `userCodeAttemptLimit` | `number` | `5` | Wrong user codes one approving user may try per window |
 | `userCodeAttemptWindowSeconds` | `number` | `900` | Length of that window |
 | `trustedOrigins` | `string[]` | `[]` | Extra browser origins allowed to call `/auth/device/authorize`, besides the origin of `verificationUri` |

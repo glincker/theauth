@@ -15,7 +15,9 @@ export async function mayGrantRole(
 	if ((await org.getMember(orgId, actorId))?.role === "owner") return true;
 	if (roleName === "owner") return false;
 	const granted =
-		permissions ?? (await org.getRoles(orgId)).find((r) => r.name === roleName)?.permissions ?? [];
+		permissions ?? (await org.getRoles(orgId)).find((r) => r.name === roleName)?.permissions;
+	// An unknown role is not a role that grants nothing.
+	if (!granted) return false;
 	for (const permission of granted) {
 		if (!(await org.hasPermission(orgId, actorId, permission))) return false;
 	}

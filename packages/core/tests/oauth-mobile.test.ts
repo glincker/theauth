@@ -84,7 +84,10 @@ async function start(send: (p: string, i?: RequestInit) => Promise<Response>, ch
 		code_challenge_method: "S256",
 	});
 	const res = await send(`/auth/oauth/authorize/mock?${q}`);
-	const cookie = (res.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+	const cookie = res.headers
+		.getSetCookie()
+		.map((c) => c.split(";")[0])
+		.join("; ");
 	const state = new URL(res.headers.get("location") ?? BASE).searchParams.get("state");
 	return { res, cookie, state };
 }
@@ -192,7 +195,10 @@ describe("native app OAuth sign-in", () => {
 		const { send } = await setup();
 		const web = await send("/auth/oauth/authorize/mock");
 		const state = new URL(web.headers.get("location") ?? BASE).searchParams.get("state");
-		const cb = await send(`/auth/oauth/callback/mock?code=c&state=${state}`);
+		const cookie = web.headers.get("set-cookie")?.split(";")[0] ?? "";
+		const cb = await send(`/auth/oauth/callback/mock?code=c&state=${state}`, {
+			headers: { cookie },
+		});
 		expect(cb.headers.get("set-cookie") ?? "").toContain("theauth_session=");
 	});
 

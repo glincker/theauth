@@ -44,7 +44,7 @@ import { contestUnverifiedAccount, hasOtherSignIn } from "./email-claim.js";
 import type { EmailVerificationModule } from "./email-verification.js";
 import type { LockoutLogger, LoginLockout, LoginLockoutConfig } from "./login-lockout.js";
 import { createLoginLockout, LoginLockedError, lockoutDisabledByEnv } from "./login-lockout.js";
-import { normalizeEmail } from "./normalize-email.js";
+import { isInternalEmail, normalizeEmail } from "./normalize-email.js";
 import type {
 	PasswordChangeResult,
 	PasswordChangeSessionOptions,
@@ -136,7 +136,10 @@ export interface EmailPasswordModule {
 	 * Consumes a verification token and marks the address verified. `passwordResetRequired` means
 	 * a repeated sign-up used another password, so the earlier one was removed.
 	 */
-	verifyEmail(token: string): Promise<EmailPasswordUser & { passwordResetRequired?: boolean }>;
+	verifyEmail(
+		token: string,
+		options?: { sessionUserId?: string },
+	): Promise<EmailPasswordUser & { passwordResetRequired?: boolean }>;
 	/** Sends a new verification message when the address has an unverified account. Never reveals which. */
 	resendVerification(email: string): Promise<void>;
 	changePassword(
@@ -195,7 +198,7 @@ export function createEmailPasswordModule(
 	};
 
 	function validateEmail(email: string): void {
-		if (email.length > MAX_EMAIL || !EMAIL_SHAPE.test(email)) {
+		if (email.length > MAX_EMAIL || !EMAIL_SHAPE.test(email) || isInternalEmail(email)) {
 			throw new EmailPasswordError("INVALID_EMAIL", "Enter a valid email address");
 		}
 	}
@@ -423,8 +426,11 @@ export function createEmailPasswordModule(
 		};
 	}
 
-	async function verifyEmail(token: string): Promise<EmailPasswordUser> {
-		const result = await deps.emailVerification?.verify(token);
+	async function verifyEmail(
+		token: string,
+		options?: { sessionUserId?: string },
+	): Promise<EmailPasswordUser> {
+		const result = await deps.emailVerification?.verify(token, options);
 		if (!result?.success) {
 			throw new EmailPasswordError("INVALID_TOKEN", "Invalid or expired verification token");
 		}

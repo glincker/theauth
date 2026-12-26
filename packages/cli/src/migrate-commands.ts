@@ -164,6 +164,11 @@ function formatReport(r: ImportReport, gaps: string[]): string {
 	const codes = new Map<string, number>();
 	for (const i of r.issues) codes.set(i.code, (codes.get(i.code) ?? 0) + 1);
 	for (const [code, n] of codes) lines.push(`  issue ${code}: ${n}`);
+	const reasons = new Map<string, number>();
+	for (const d of r.diff) {
+		if (d.reason) reasons.set(d.reason, (reasons.get(d.reason) ?? 0) + 1);
+	}
+	for (const [reason, n] of reasons) lines.push(`  reason ${reason}: ${n}`);
 	if (gaps.length > 0) {
 		lines.push("Gaps:");
 		for (const g of gaps) lines.push(`  ${g}`);

@@ -21,6 +21,7 @@
 
 import * as jose from "jose";
 import { generateId } from "../crypto/web-crypto.js";
+import { safeFetchJson } from "../mcp/safe-fetch.js";
 import type { Result, TheAuthError } from "../mcp/types.js";
 import { trimTrailingSlashes } from "../trim-slashes.js";
 import type {
@@ -40,6 +41,22 @@ export * from "./federation-types.js";
 const DEFAULT_TOKEN_TTL_SECONDS = 300;
 const WELL_KNOWN_PATH = "/.well-known/theauth-federation.json";
 const FEDERATION_TOKEN_TYPE = "theauth-federation+jwt";
+const READ_VERBS = new Set(["read", "list", "get", "view", "search"]);
+
+/** What a `limited` instance may pass on: no wildcards, and only the listed or read-only strings. */
+function limitedPermissions(values: string[], allowed: string[] | undefined): string[] {
+	return values.filter((value) => {
+		if (value.includes("*")) return false;
+		if (allowed) return allowed.includes(value);
+		const lower = value.toLowerCase();
+		if (["write", "admin", "delete"].some((word) => lower.includes(word))) return false;
+		const parts = lower.split(":");
+		// A leading verb counts only as `read:<resource>`: in longer strings the action comes last.
+		return (
+			READ_VERBS.has(parts[parts.length - 1] ?? "") || (parts.length === 2 && parts[0] === "read")
+		);
+	});
+}
 
 interface FederationJwtPayload {
 	theauth_instance: string;
@@ -59,7 +76,7 @@ export function createFederationModule(config: FederationConfig): FederationModu
 	const parsed = FederationConfigSchema.safeParse(config);
 	if (!parsed.success) {
 		throw new Error(
-			`Invalid FederationConfig: ${parsed.error.errors.map((e) => e.message).join(", ")}`,
+			`Invalid FederationConfig: ${parsed.error.issues.map((e) => e.message).join(", ")}`,
 		);
 	}
 
@@ -68,6 +85,7 @@ export function createFederationModule(config: FederationConfig): FederationModu
 		instanceUrl,
 		signingKey,
 		autoTrust = false,
+		allowMissingAudience = false,
 		tokenTtlSeconds = DEFAULT_TOKEN_TTL_SECONDS,
 	} = config;
 
@@ -224,19 +242,21 @@ export function createFederationModule(config: FederationConfig): FederationModu
 			const key = await jose.importJWK(publicKeyJwk, "EdDSA");
 			const verifyOptions: jose.JWTVerifyOptions = {
 				issuer: sourceInstanceId,
+				// Another JWT signed with the same key is not a federation token.
+				typ: FEDERATION_TOKEN_TYPE,
 			};
 
 			const { payload } = await jose.jwtVerify(token, key, verifyOptions);
 
-			if (payload.aud) {
-				const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+			const audiences = [payload.aud ?? []].flat();
+			if (audiences.length > 0 || !allowMissingAudience) {
 				if (!audiences.includes(instanceId)) {
 					return {
 						success: false,
 						error: makeError(
 							"FEDERATION_AUDIENCE_MISMATCH",
 							"Token was not issued for this instance",
-							{ expected: instanceId, got: payload.aud },
+							{ expected: instanceId, got: payload.aud ?? null },
 						),
 					};
 				}
@@ -253,16 +273,18 @@ export function createFederationModule(config: FederationConfig): FederationModu
 			const claims = payload as unknown as FederationJwtPayload;
 			let permissions = claims.permissions ?? [];
 			const trustScore = claims.trust_score ?? 0;
-			const delegationScope = claims.delegation_scope ?? [];
+			let delegationScope = claims.delegation_scope ?? [];
 			const credential = claims.credential;
 
 			const trustLevel = trusted?.trustLevel ?? "full";
 			if (trustLevel === "limited") {
-				permissions = permissions.filter((p) => !p.includes("write") && !p.includes("admin"));
+				permissions = limitedPermissions(permissions, trusted?.allowedPermissions);
+				delegationScope = limitedPermissions(delegationScope, trusted?.allowedPermissions);
 			}
 
 			if (trustLevel === "verify-only") {
 				permissions = [];
+				delegationScope = [];
 			}
 
 			const effectiveTrustScore =
@@ -320,7 +342,7 @@ export function createFederationModule(config: FederationConfig): FederationModu
 				success: false,
 				error: makeError(
 					"FEDERATION_INVALID_INSTANCE",
-					validated.error.errors.map((e) => e.message).join(", "),
+					validated.error.issues.map((e) => e.message).join(", "),
 				),
 			};
 		}
@@ -349,24 +371,27 @@ export function createFederationModule(config: FederationConfig): FederationModu
 
 	async function discoverInstance(
 		url: string,
-		fetchFn: typeof globalThis.fetch = globalThis.fetch,
+		fetchFn?: typeof globalThis.fetch,
 	): Promise<Result<TrustedInstance>> {
 		const wellKnownUrl = trimTrailingSlashes(url) + WELL_KNOWN_PATH;
 
 		try {
-			const response = await fetchFn(wellKnownUrl);
-			if (!response.ok) {
+			// A supplied fetch owns the connection, so the address check is its job.
+			const fetched = await safeFetchJson(
+				wellKnownUrl,
+				fetchFn ? { fetchImpl: fetchFn, resolver: "none" } : {},
+			);
+			if (!fetched.ok) {
 				return {
 					success: false,
-					error: makeError(
-						"FEDERATION_DISCOVERY_FAILED",
-						`Failed to fetch well-known document: HTTP ${String(response.status)}`,
-						{ url: wellKnownUrl, status: response.status },
-					),
+					error: makeError("FEDERATION_DISCOVERY_FAILED", fetched.message, {
+						url: wellKnownUrl,
+						reason: fetched.reason,
+					}),
 				};
 			}
 
-			const body = (await response.json()) as FederationWellKnown;
+			const body = fetched.json as Partial<FederationWellKnown>;
 
 			if (!body.instanceId || !body.publicKeyJwk) {
 				return {

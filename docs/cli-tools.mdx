@@ -110,7 +110,7 @@ When `theauth.config.mjs` or `theauth.config.js` is present, the doctor reads it
 | `saml.tracker_in_memory` | warn | SAML providers are set with neither `sso.storage` nor `secondaryStorage` |
 | `mcp.offline_no_jti_denylist` | warn | MCP revocation mode is `offline` (config or `THEAUTH_MCP_REVOCATION_MODE`) and no `mcp.jtiDenylist` is set |
 | `cimd.no_host_allowlist` | warn | `mcp.clientIdMetadataDocuments` is enabled with no `allowedHosts` and no `resolver` |
-| `mcp.consent_page_missing` | warn | MCP is enabled with no `mcp.consentPage`, so codes are issued without a consent screen |
+| `mcp.consent_page_missing` | warn | MCP is enabled with no `mcp.consentPage`, so only pre-registered clients and clients allowed by `mcp.skipConsent` get a code, without a consent screen |
 | `mcp.registration_open` | warn | dynamic client registration is on and `mcp.registration.agentForClient` is not set |
 | `hooks.timeout_disabled` | warn | a `beforeAuthorize` or `beforeAgentCreate` hook runs with `timeoutMs` 0 |
 | `audit.hmac_key_missing` | warn | `audit.tamperEvident` is on without `audit.hmacKey` |

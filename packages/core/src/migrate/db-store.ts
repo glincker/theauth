@@ -1,10 +1,12 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { heldPhone } from "../auth/phone-format.js";
 import { generateId } from "../crypto/web-crypto.js";
 import type { Database } from "../db/database.js";
 import { createExecutor, toDialect } from "../db/migrate/executor.js";
 import type { Dialect, SchemaProvider } from "../db/migrate/types.js";
 import { usernameAccounts, users } from "../db/schema.js";
+import { keptPhoneKeys, nativePhoneOf, withPhoneKeys } from "./phone-keys.js";
 import type { ImportedUser, MigrationRecord, MigrationStore, StoredUser } from "./types.js";
 
 /** Ledger DDL per dialect. `at` is epoch milliseconds, which needs 64 bits on Postgres and MySQL. */
@@ -44,7 +46,13 @@ function detectProvider(db: Database): SchemaProvider {
 }
 
 function toStored(r: typeof users.$inferSelect): StoredUser {
-	return { id: r.id, email: r.email, externalId: r.externalId, source: r.externalProvider };
+	return {
+		id: r.id,
+		email: r.email,
+		externalId: r.externalId,
+		source: r.externalProvider,
+		...nativePhoneOf(r.externalProvider, r.metadata),
+	};
 }
 
 /**
@@ -60,7 +68,25 @@ export async function createDbMigrationStore(
 		return (await db.select().from(users).where(eq(users.id, id)))[0];
 	}
 
+	// Built on first use: one scan per import, not one per row.
+	let holders: Map<string, Set<string>> | undefined;
+	function hold(id: string, source: string | null, metadata: Record<string, unknown> | null) {
+		const phone = heldPhone(source, metadata);
+		if (phone) holders?.set(phone, (holders.get(phone) ?? new Set()).add(id));
+	}
+
+	async function isPhoneTaken(phone: string, exceptId?: string): Promise<boolean> {
+		if (!holders) {
+			holders = new Map();
+			for (const u of await db.select().from(users)) {
+				hold(u.id, u.externalProvider, u.metadata);
+			}
+		}
+		return [...(holders.get(phone) ?? [])].some((id) => id !== exceptId);
+	}
+
 	return {
+		isPhoneTaken,
 		async findBySourceId(source, externalId) {
 			const rows = await db
 				.select()
@@ -86,19 +112,37 @@ export async function createDbMigrationStore(
 				createdAt: now,
 				updatedAt: now,
 			});
+			hold(id, source, user.metadata);
 			return { id, email: user.email, externalId: user.externalId, source };
 		},
 		async updateUser(id, user) {
+			const row = await userById(id);
+			const source = row?.externalProvider ?? null;
+			const { nativePhone } = nativePhoneOf(source, row?.metadata ?? null);
+			// Never verify a number someone else already signs in with.
+			const taken = nativePhone !== undefined && (await isPhoneTaken(nativePhone, id));
+			const kept = taken ? {} : keptPhoneKeys(source, row?.metadata);
 			await db
 				.update(users)
 				.set({
 					name: user.name,
 					externalId: user.externalId,
 					emailVerified: user.emailVerified ? 1 : 0,
-					metadata: { ...user.metadata, linkedAccounts: user.linkedAccounts },
+					metadata: { ...user.metadata, linkedAccounts: user.linkedAccounts, ...kept },
 					updatedAt: new Date(),
 				})
 				.where(eq(users.id, id));
+		},
+		async updatePhoneKeys(id, keys, dryRun) {
+			const next = withPhoneKeys((await userById(id))?.metadata ?? {}, keys);
+			if (next && !dryRun) {
+				await db
+					.update(users)
+					.set({ metadata: next, updatedAt: new Date() })
+					.where(eq(users.id, id));
+				if (keys.verifiedPhone) hold(id, null, next);
+			}
+			return next !== null;
 		},
 		async getPasswordHash(userId) {
 			const rows = await db

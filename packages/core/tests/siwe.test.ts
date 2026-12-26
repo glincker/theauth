@@ -7,6 +7,7 @@ const BASE_CONFIG: SiweConfig = {
 	domain: "example.com",
 	uri: "https://example.com",
 	statement: "Sign in to Example",
+	unsafeSkipSignatureVerification: true,
 	nonceTtlSeconds: 300,
 };
 
@@ -66,7 +67,7 @@ describe("buildMessage", () => {
 	});
 
 	it("omits the statement line when not configured", () => {
-		const mod = createSiweModule({ domain: "example.com", uri: "https://example.com" });
+		const mod = createSiweModule({ ...BASE_CONFIG, statement: undefined });
 		const msg = mod.buildMessage(VALID_ADDRESS, "abc123", 1);
 		expect(msg).not.toContain("Sign in to");
 	});

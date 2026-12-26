@@ -8,12 +8,13 @@ type DnsModule = {
 
 let dnsModule: Promise<DnsModule | null> | undefined;
 
-/** Guarded dynamic import: the specifier is built at runtime so bundlers for edge targets do not resolve it, and a failed import (Workers) yields null instead of throwing. */
+/** Guarded load: bundlers cannot resolve the built specifier, so the runtime is asked first and the fallback import is left native. A runtime without the module yields null. */
 export function loadNodeDns(): Promise<DnsModule | null> {
 	dnsModule ??= (async () => {
 		try {
 			const spec = ["node", "dns/promises"].join(":");
-			const mod = (await import(/* @vite-ignore */ spec)) as DnsModule;
+			const mod = (globalThis.process?.getBuiltinModule?.(spec) ??
+				(await import(/* webpackIgnore: true */ /* @vite-ignore */ spec))) as DnsModule;
 			return typeof mod.lookup === "function" ? mod : null;
 		} catch {
 			return null;

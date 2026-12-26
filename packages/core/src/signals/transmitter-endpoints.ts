@@ -83,11 +83,15 @@ export function createTransmitterEndpoints(tx: Transmitter): PluginEndpoint[] {
 		async handler({ body }, ctx) {
 			const caller = await tx.config.authenticate(ctx.request);
 			if (!caller) return problem(401, "authentication_failed", "unauthenticated");
+			const pinned = caller.audiences?.length ? caller.audiences : [caller.id];
+			if (body.aud?.some((aud) => !pinned.includes(aud))) {
+				return problem(400, "invalid_request", "aud is not allowed for this receiver");
+			}
 			const result = await tx.createStream({
 				owner: caller.id,
 				eventsRequested: body.events_requested,
 				delivery: body.delivery,
-				aud: body.aud,
+				aud: body.aud?.length ? body.aud : pinned,
 				description: body.description,
 				minVerificationInterval: body.min_verification_interval,
 			});
@@ -214,7 +218,7 @@ export function createTransmitterEndpoints(tx: Transmitter): PluginEndpoint[] {
 
 	const subjectBody = z.object({
 		stream_id: z.string().min(1).max(256),
-		subject: z.unknown(),
+		subject: z.unknown().optional(),
 		verified: z.boolean().optional(),
 	});
 
@@ -278,7 +282,7 @@ export function createTransmitterEndpoints(tx: Transmitter): PluginEndpoint[] {
 					)
 					.optional(),
 			})
-			.default({}),
+			.prefault({}),
 		metadata: { ...limit(120), description: "RFC 8936 poll for security event tokens" },
 		async handler({ params, body }, ctx) {
 			const found = await owned(ctx.request, params.stream_id);

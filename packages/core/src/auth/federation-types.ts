@@ -8,6 +8,7 @@ export const TrustedInstanceSchema = z.object({
 	instanceUrl: z.string().url(),
 	publicKey: z.custom<JsonWebKey>().optional(),
 	trustLevel: TrustLevelSchema.optional(),
+	allowedPermissions: z.array(z.string()).optional(),
 });
 
 export const FederationConfigSchema = z.object({
@@ -19,6 +20,7 @@ export const FederationConfigSchema = z.object({
 	),
 	trustedInstances: z.array(TrustedInstanceSchema).optional(),
 	autoTrust: z.boolean().optional(),
+	allowMissingAudience: z.boolean().optional(),
 	tokenTtlSeconds: z.number().int().positive().optional(),
 });
 
@@ -29,6 +31,8 @@ export interface TrustedInstance {
 	instanceUrl: string;
 	publicKey?: JsonWebKey;
 	trustLevel?: TrustLevel;
+	/** For `limited` trust: the exact permissions this instance may pass on. Default: read-only ones. */
+	allowedPermissions?: string[];
 }
 
 export interface FederationConfig {
@@ -39,6 +43,8 @@ export interface FederationConfig {
 	trustedInstances?: TrustedInstance[];
 	/** Trust any TheAuth instance (dev mode only) */
 	autoTrust?: boolean;
+	/** Accept tokens that name no audience (issued without `targetInstance`). Default false: such a token would work at every instance that trusts the issuer. A token for another instance is always refused. */
+	allowMissingAudience?: boolean;
 	/** Federation token lifetime in seconds. Default: 300 (5 minutes). */
 	tokenTtlSeconds?: number;
 }
@@ -73,7 +79,7 @@ export interface InstanceIdentity {
 
 export interface IssueFederationTokenInput {
 	agentId: string;
-	/** Optional target instance ID (audience restriction) */
+	/** Instance ID of the receiver. Instances refuse a token without it unless they set `allowMissingAudience`. */
 	targetInstance?: string;
 	permissions?: string[];
 	/** Agent trust score (0-1) */

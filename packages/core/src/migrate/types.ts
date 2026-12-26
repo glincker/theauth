@@ -98,6 +98,8 @@ export interface StoredUser {
 	email: string;
 	externalId: string | null;
 	source: string | null;
+	/** A number the account signs in with that was never stored as verified. */
+	nativePhone?: string;
 }
 
 export type MigrationStatus = "migrated" | "pending" | "failed";
@@ -113,11 +115,21 @@ export interface MigrationRecord {
 }
 
 /** The narrow persistence surface the toolkit needs. Bring your own or use the bundled ones. */
+/** The phone metadata an import owns. */
+export interface PhoneKeys {
+	verifiedPhone?: string;
+	unconfirmedPhone?: string;
+}
+
 export interface MigrationStore {
 	findBySourceId(source: string, externalId: string): Promise<StoredUser | null>;
 	findByEmail(email: string): Promise<StoredUser | null>;
 	createUser(user: ImportedUser, source: string): Promise<StoredUser>;
 	updateUser(id: string, user: ImportedUser): Promise<void>;
+	/** Rewrites only the phone metadata of an already imported user. True when it changes (or would, with `dryRun`). */
+	updatePhoneKeys?(id: string, keys: PhoneKeys, dryRun: boolean): Promise<boolean>;
+	/** Whether a user other than `exceptId` signs in with this number. */
+	isPhoneTaken?(phone: string, exceptId?: string): Promise<boolean>;
 	getPasswordHash(userId: string): Promise<string | null>;
 	setPasswordHash(userId: string, encoded: string): Promise<void>;
 	recordMigration(record: MigrationRecord): Promise<void>;

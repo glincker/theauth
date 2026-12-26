@@ -77,6 +77,20 @@ export function oauthProxy(config: OAuthProxyPluginConfig): TheAuthPlugin {
 				},
 			});
 
+			ctx.addEndpoint({
+				method: "POST",
+				path: "/auth/oauth-proxy/token",
+				metadata: {
+					description: "Trade the one-time code from the redirect for the provider tokens.",
+				},
+				async handler(request) {
+					const response = await mod.handleRequest(request);
+					return (
+						response ?? new Response(JSON.stringify({ error: "Not handled" }), { status: 500 })
+					);
+				},
+			});
+
 			return undefined;
 		},
 	};

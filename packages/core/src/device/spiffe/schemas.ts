@@ -45,5 +45,5 @@ export const SpiffeVerifyResultSchema = z.object({
 export const SpiffeIssuedTokenSchema = z.object({
 	agentId: z.string(),
 	token: z.string().describe("Agent token bound to the certificate (RFC 8705), returned once"),
-	cnf: z.record(z.string()),
+	cnf: z.record(z.string(), z.string()),
 });

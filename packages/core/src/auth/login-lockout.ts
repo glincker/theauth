@@ -14,6 +14,7 @@
 
 import { memoryStorage } from "../storage/memory.js";
 import type { SecondaryStorage } from "../storage/types.js";
+import { rateLimitIpKey } from "./client-ip.js";
 
 export type LockoutScope = "account" | "ip";
 
@@ -156,8 +157,8 @@ export function createLoginLockout(
 		attempt: (i: string) => `lockout:attempt:${enc(i)}`,
 		strike: (i: string) => `lockout:strike:${enc(i)}`,
 		lock: (i: string) => `lockout:lock:${enc(i)}`,
-		ipFail: (i: string, ip: string) => `lockout:ipfail:${enc(i)}:${ip}`,
-		ipLock: (i: string, ip: string) => `lockout:iplock:${enc(i)}:${ip}`,
+		ipFail: (i: string, ip: string) => `lockout:ipfail:${enc(i)}:${rateLimitIpKey(ip)}`,
+		ipLock: (i: string, ip: string) => `lockout:iplock:${enc(i)}:${rateLimitIpKey(ip)}`,
 	};
 
 	async function lockedUntil(key: string): Promise<number> {

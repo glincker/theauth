@@ -4,6 +4,7 @@ import { secureCookieFor } from "../session/cookie.js";
 import type { PasskeyConfig } from "./passkey.js";
 import { createPasskeyModule } from "./passkey.js";
 import { recordStepUp } from "./record-step-up.js";
+import { impersonationRefused, isImpersonationRequest } from "./request-user.js";
 import { SignInGateError, signInGateResponse } from "./sign-in-gate.js";
 
 export type { PasskeyConfig };
@@ -45,6 +46,9 @@ export function passkey(config: PasskeyConfig): TheAuthPlugin {
 					if (!user) {
 						return jsonResponse({ error: "Authentication required" }, 401);
 					}
+					if (await isImpersonationRequest(request, ctx.sessionManager)) {
+						return impersonationRefused();
+					}
 
 					const body = await parseBody(request);
 					// Always the signed-in user: a body `userId` would bind a passkey to someone else.
@@ -78,6 +82,9 @@ export function passkey(config: PasskeyConfig): TheAuthPlugin {
 					const user = await endpointCtx.getUser(request);
 					if (!user) {
 						return jsonResponse({ error: "Authentication required" }, 401);
+					}
+					if (await isImpersonationRequest(request, ctx.sessionManager)) {
+						return impersonationRefused();
 					}
 
 					const body = await parseBody(request);

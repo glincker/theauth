@@ -4,6 +4,7 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { createOrgModule } from "../src/auth/organization.js";
+import { mayGrantRole } from "../src/auth/organization-grant.js";
 import type { Database } from "../src/db/database.js";
 import { createDatabase } from "../src/db/database.js";
 import { createTables } from "../src/db/migrations.js";
@@ -185,5 +186,167 @@ describe("an admin cannot reach owner level", () => {
 		expect(
 			(await owner.handleRequest(req(`/auth/org/${org.id}`, { method: "DELETE" })))?.status,
 		).toBe(200);
+	});
+});
+
+describe("organization routes take the organization from the path", () => {
+	const post = (path: string, body: unknown) => send("POST", path, body);
+
+	it("ignores an orgId in the invite body", async () => {
+		const { core, org, as: user } = await seedOrg();
+		const own = await core.create({ name: "Own", slug: "own", ownerId: "mallory" });
+		const res = await user("mallory").handleRequest(
+			post(`/auth/org/${own.id}/invite`, {
+				email: "mallory@example.com",
+				role: "owner",
+				orgId: org.id,
+				invitedBy: "owner",
+			}),
+		);
+		expect(res?.status).toBe(201);
+		expect(await res?.json()).toMatchObject({ orgId: own.id, invitedBy: "mallory" });
+		expect(await core.listInvitations(org.id)).toHaveLength(0);
+	});
+
+	it("refuses a role that is not a string", async () => {
+		const { core, org, as: user } = await seedOrg();
+		const res = await user("admin").handleRequest(
+			post(`/auth/org/${org.id}/invite`, { email: "x@example.com", role: ["owner"] }),
+		);
+		expect(res?.status).toBe(400);
+		expect(await core.listInvitations(org.id)).toHaveLength(0);
+	});
+
+	it("refuses a role definition whose name is not a string", async () => {
+		const { core, org, as: user } = await seedOrg();
+		const res = await user("owner").handleRequest(
+			post(`/auth/org/${org.id}/roles`, { name: 7, permissions: ["billing:manage"] }),
+		);
+		expect(res?.status).toBe(400);
+		expect((await core.getRoles(org.id)).map((r) => r.name)).not.toContain("7");
+	});
+});
+
+describe("organization routes check permissions", () => {
+	it("refuses admins what the admin role does not grant", async () => {
+		const { org, as: user } = await seedOrg();
+		const admin = user("admin");
+		const base = `/auth/org/${org.id}`;
+		for (const [method, path, body] of [
+			["PATCH", base, { name: "New" }],
+			["PATCH", `${base}/members/member`, { role: "viewer" }],
+			["POST", `${base}/roles`, { name: "r", permissions: [] }],
+		] as const) {
+			expect((await admin.handleRequest(send(method, path, body)))?.status, path).toBe(403);
+		}
+	});
+
+	it("answers permission questions about others to inviters only", async () => {
+		const { org, as: user } = await seedOrg();
+		const ask = async (actor: string, about: string) =>
+			(await user(actor).handleRequest(req(`/auth/org/${org.id}/permissions/${about}/org:delete`)))
+				?.status;
+		expect(await ask("member", "owner")).toBe(403);
+		expect(await ask("member", "member")).toBe(200);
+		expect(await ask("admin", "owner")).toBe(200);
+	});
+
+	it("does not treat an unknown role as one with no permissions", async () => {
+		const { core } = await seedOrg();
+		const org = await core.create({ name: "B", slug: "b", ownerId: "member" });
+		await core.addMember(org.id, "admin", "admin");
+		const ranks = {
+			getMember: core.getMember,
+			getRoles: core.getRoles,
+			hasPermission: core.hasPermission,
+		};
+		expect(await mayGrantRole(ranks, org.id, "admin", "no-such-role")).toBe(false);
+	});
+});
+
+describe("organization routes, session user only", () => {
+	it("keeps outsiders out", async () => {
+		const { org, as: user } = await seedOrg();
+		const outsider = user("mallory");
+		const base = `/auth/org/${org.id}`;
+		for (const [method, path] of [
+			["GET", base],
+			["GET", `${base}/members`],
+			["GET", `${base}/roles`],
+			["GET", "/auth/org/user/owner"],
+			["DELETE", base],
+		] as const) {
+			expect((await outsider.handleRequest(req(path, { method })))?.status, path).toBe(403);
+		}
+		const join = send("POST", `${base}/members`, { userId: "mallory", role: "member" });
+		expect((await outsider.handleRequest(join))?.status).toBe(403);
+	});
+
+	it("uses the session user as owner", async () => {
+		const { as: user } = await seedOrg();
+		const made = await user("mallory").handleRequest(
+			send("POST", "/auth/org", { name: "B", slug: "b" }),
+		);
+		expect(await made?.json()).toMatchObject({ ownerId: "mallory" });
+	});
+
+	it("refuses every route without a signed-in user", async () => {
+		const { org } = await seedOrg();
+		const anonymous = createOrgModule({}, db, { resolveUser: as(null) });
+		const base = `/auth/org/${org.id}`;
+		for (const [method, path] of [
+			["POST", "/auth/org"],
+			["GET", base],
+			["PATCH", base],
+			["DELETE", base],
+			["POST", `${base}/members`],
+			["POST", `${base}/invite`],
+			["GET", `${base}/permissions/owner/org:delete`],
+			["POST", `${base}/roles`],
+		] as const) {
+			const res = await anonymous.handleRequest(req(path, { method }));
+			expect(res?.status, `${method} ${path}`).toBe(401);
+		}
+	});
+});
+
+describe("organization routes, session user only", () => {
+	it("keeps outsiders out", async () => {
+		const { org, as: user } = await seedOrg();
+		const outsider = user("mallory");
+		const base = `/auth/org/${org.id}`;
+		for (const path of [base, `${base}/members`, `${base}/roles`, "/auth/org/user/owner"]) {
+			expect((await outsider.handleRequest(req(path)))?.status, path).toBe(403);
+		}
+		expect((await outsider.handleRequest(req(base, { method: "DELETE" })))?.status).toBe(403);
+		const join = send("POST", `${base}/members`, { userId: "mallory", role: "member" });
+		expect((await outsider.handleRequest(join))?.status).toBe(403);
+	});
+
+	it("uses the session user as owner", async () => {
+		const { as: user } = await seedOrg();
+		const made = await user("mallory").handleRequest(
+			send("POST", "/auth/org", { name: "B", slug: "b" }),
+		);
+		expect(await made?.json()).toMatchObject({ ownerId: "mallory" });
+	});
+
+	it("refuses every route without a signed-in user", async () => {
+		const { org } = await seedOrg();
+		const anonymous = createOrgModule({}, db, { resolveUser: as(null) });
+		const base = `/auth/org/${org.id}`;
+		for (const [method, path] of [
+			["POST", "/auth/org"],
+			["GET", base],
+			["PATCH", base],
+			["DELETE", base],
+			["POST", `${base}/members`],
+			["POST", `${base}/invite`],
+			["GET", `${base}/permissions/owner/org:delete`],
+			["POST", `${base}/roles`],
+		] as const) {
+			const res = await anonymous.handleRequest(req(path, { method }));
+			expect(res?.status, `${method} ${path}`).toBe(401);
+		}
 	});
 });

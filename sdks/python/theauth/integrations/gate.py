@@ -207,9 +207,12 @@ class Gate:
         agent_id = self._agent_id(ctx) if callable(self._agent_id) else self._agent_id
         if not agent_id:
             return ToolDenial(tool_name, GUARD_ERROR, "No agent id for this call")
-        record: Optional[Dict[str, Any]] = None
+        # Same mapping as toCallArguments in TypeScript: every call has an argument record.
+        record: Dict[str, Any] = {}
         if isinstance(args, Mapping):
             record = {str(k): _jsonable(v) for k, v in args.items()}
+        elif args is not None:
+            record = {"input": _jsonable(args)}
         resource = self._resource(tool_name, record) if self._resource else f"tool:{tool_name}"
         request = AuthorizeRequest(action=self._action, resource=resource, arguments=record)
         info = ApprovalContext(tool_name, agent_id, self._action, resource, record)

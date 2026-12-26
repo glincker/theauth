@@ -160,6 +160,49 @@ export async function importUsers(options: ImportUsersOptions): Promise<Result<I
 	}
 	return ok(report);
 
+	/** An imported user is left alone, except for the phone keys a Supabase export decides. */
+	async function refresh(
+		id: string,
+		user: ImportedUser,
+		base: Pick<DiffEntry, "externalId" | "hasPassword">,
+	): Promise<DiffEntry> {
+		const { verifiedPhone, unconfirmedPhone } = user.metadata;
+		const keys =
+			typeof verifiedPhone === "string"
+				? { verifiedPhone }
+				: typeof unconfirmedPhone === "string"
+					? { unconfirmedPhone }
+					: null;
+		// Asked dry first: an account that keeps its own number has nothing to check.
+		if (source !== "supabase" || !keys || !(await store.updatePhoneKeys?.(id, keys, true))) {
+			return { ...base, action: "skip", reason: "ALREADY_IMPORTED" };
+		}
+		if (keys.verifiedPhone && (await store.isPhoneTaken?.(keys.verifiedPhone, id))) {
+			return { ...base, action: "conflict", reason: "PHONE_IN_USE" };
+		}
+		if (!dryRun) await store.updatePhoneKeys?.(id, keys, false);
+		return { ...base, action: "update", reason: "PHONE_KEYS" };
+	}
+
+	/** `user` without a sign-in number that someone else already holds. */
+	async function unclaimed(
+		user: ImportedUser,
+		exceptId?: string,
+	): Promise<{ user: ImportedUser; reason?: "PHONE_IN_USE" }> {
+		const { phone, verifiedPhone, ...metadata } = user.metadata;
+		if (
+			source !== "supabase" ||
+			typeof verifiedPhone !== "string" ||
+			!(await store.isPhoneTaken?.(verifiedPhone, exceptId))
+		) {
+			return { user };
+		}
+		return {
+			user: { ...user, metadata: { ...metadata, unconfirmedPhone: verifiedPhone } },
+			reason: "PHONE_IN_USE",
+		};
+	}
+
 	async function processUser(
 		user: ImportedUser,
 		ids: Set<string>,
@@ -171,20 +214,31 @@ export async function importUsers(options: ImportUsersOptions): Promise<Result<I
 				return { ...base, action: "skip", reason: "DUPLICATE_IN_EXPORT" };
 			ids.add(user.externalId);
 			const existing = await store.findBySourceId(source, user.externalId);
-			if (existing) return { ...base, action: "skip", reason: "ALREADY_IMPORTED" };
+			if (existing) return refresh(existing.id, user, base);
 			const byEmail = emails.has(user.email)
 				? { id: "in-export" }
 				: await store.findByEmail(user.email);
 			emails.add(user.email);
+			// An earlier run that adopted this account by email set the external id and kept its source.
+			if (source === "supabase" && byEmail && "externalId" in byEmail) {
+				if (byEmail.externalId === user.externalId) return refresh(byEmail.id, user, base);
+			}
 			if (byEmail) {
 				if (policy === "update" && byEmail.id !== "in-export") {
-					if (!dryRun) await store.updateUser(byEmail.id, user);
-					return { ...base, action: "update", reason: "EMAIL_ADOPTED" };
+					// Adopting would verify the account's own number, which another account holds.
+					const native = "nativePhone" in byEmail ? byEmail.nativePhone : undefined;
+					if (native && (await store.isPhoneTaken?.(native, byEmail.id))) {
+						return { ...base, action: "conflict", reason: "PHONE_IN_USE" };
+					}
+					const adopted = await unclaimed(user, byEmail.id);
+					if (!dryRun) await store.updateUser(byEmail.id, adopted.user);
+					return { ...base, action: "update", reason: adopted.reason ?? "EMAIL_ADOPTED" };
 				}
 				return { ...base, action: "conflict", reason: "EMAIL_EXISTS" };
 			}
+			const fresh = await unclaimed(user);
 			if (!dryRun) {
-				const created = await store.createUser(user, source);
+				const created = await store.createUser(fresh.user, source);
 				if (user.passwordHash)
 					await store.setPasswordHash(created.id, encodeLegacyHash(user.passwordHash));
 				await store.recordMigration({
@@ -196,7 +250,7 @@ export async function importUsers(options: ImportUsersOptions): Promise<Result<I
 					at: new Date(),
 				});
 			}
-			return { ...base, action: "create" };
+			return { ...base, action: "create", ...(fresh.reason && { reason: fresh.reason }) };
 		} catch {
 			return { ...base, action: "error", reason: "STORE_FAILED" };
 		}

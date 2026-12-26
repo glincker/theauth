@@ -27,6 +27,8 @@ import { checkKeyPermissions, parsePermissionList } from "./api-key-scope.js";
 import type { HandlerGuardConfig } from "./handler-guard.js";
 import { forbidden, resolveHandlerActor } from "./handler-guard.js";
 import type { ModuleRequestDeps } from "./request-user.js";
+import { impersonationRefused } from "./request-user.js";
+import { isUserAccessEnded } from "./user-revocation.js";
 
 export interface ApiKeyManagerConfig extends HandlerGuardConfig, ApiKeyScopeConfig {
 	/** Prefix for API keys (default: "kos_") */
@@ -96,6 +98,14 @@ function rowToApiKey(row: ApiKeyRow): ApiKey {
 	};
 }
 
+/** Undefined when absent (the default expiry applies), null when it is not a date. */
+export function parseKeyExpiry(value: unknown): Date | null | undefined {
+	if (value === undefined || value === null || value === "") return undefined;
+	if (typeof value !== "string" && typeof value !== "number") return null;
+	const date = new Date(value);
+	return Number.isNaN(date.getTime()) ? null : date;
+}
+
 export function createApiKeyManagerModule(
 	config: ApiKeyManagerConfig,
 	db: Database,
@@ -126,6 +136,8 @@ export function createApiKeyManagerModule(
 		const id = `key_${generateId().replace(/-/g, "")}`;
 		const now = new Date();
 		const expiresAt = input.expiresAt ?? computeDefaultExpiry();
+		// An invalid date stores as null, which means the key never expires.
+		if (Number.isNaN(expiresAt.getTime())) throw new Error("Invalid expiresAt");
 
 		await db.insert(apiKeysTable).values({
 			id,
@@ -166,6 +178,9 @@ export function createApiKeyManagerModule(
 
 		// Check expiry (null expiresAt = never expires)
 		if (row.expiresAt !== null && row.expiresAt <= now) return null;
+
+		// A banned or deactivated owner's keys stop working, and work again after an unban.
+		if (await isUserAccessEnded(db, row.userId)) return null;
 
 		// Update lastUsedAt (awaited to guarantee tracking)
 		await db.update(apiKeysTable).set({ lastUsedAt: now }).where(eq(apiKeysTable.id, row.id));
@@ -229,6 +244,9 @@ export function createApiKeyManagerModule(
 		if (pathname !== "/auth/api-keys" && !pathname.startsWith("/auth/api-keys/")) return null;
 		const actor = await resolveHandlerActor(request, deps, config);
 		if (actor.kind === "denied") return actor.response;
+		if (request.method === "POST" && (await deps.isImpersonation?.(request))) {
+			return impersonationRefused();
+		}
 		return route(request, actor.kind === "user" ? actor.userId : null);
 	}
 
@@ -268,7 +286,8 @@ export function createApiKeyManagerModule(
 					return json({ error: "permissions_not_grantable", denied: scope.denied }, 403);
 				}
 			}
-			const expiresAt = b.expiresAt ? new Date(b.expiresAt as string) : undefined;
+			const expiresAt = parseKeyExpiry(b.expiresAt);
+			if (expiresAt === null) return json({ error: "Invalid expiresAt" }, 400);
 			const result = await create({
 				userId: b.userId,
 				name: b.name,

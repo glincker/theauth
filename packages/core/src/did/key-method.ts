@@ -53,6 +53,11 @@ function base64urlToBytes(b64url: string): Uint8Array {
 	return bytes;
 }
 
+/** True when `jwk` is the key a did:key names. */
+export function keyMatchesDidKey(did: string, jwk: JsonWebKey): boolean {
+	return jwk.kty === "OKP" && !!jwk.x && publicKeyJwkToDidKey(jwk) === did.split("#")[0];
+}
+
 /** Derive the multibase-encoded did:key identifier from an Ed25519 public key. */
 function publicKeyJwkToDidKey(publicKeyJwk: JsonWebKey): string {
 	if (!publicKeyJwk.x) {

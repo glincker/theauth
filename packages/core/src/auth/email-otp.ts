@@ -25,11 +25,15 @@ import type { DatabaseHookRunner } from "../hooks/database-hooks.js";
 import { createDatabaseHookRunner } from "../hooks/database-hooks.js";
 import type { RevocationBus } from "../mcp/revocation-bus.js";
 import type { SessionManager } from "../session/session.js";
+import { memoryStorage } from "../storage/memory.js";
+import type { SecondaryStorage } from "../storage/types.js";
 import type { ClaimOptions } from "./email-claim.js";
 import { claimVerifiedMailbox } from "./email-claim.js";
 import { normalizeEmail } from "./normalize-email.js";
 import type { SignInGate } from "./sign-in-gate.js";
 import { createSignInGate, SignInGateError, signInGateResponse } from "./sign-in-gate.js";
+import type { TotpAttemptLimit } from "./totp-attempts.js";
+import { createTotpAttempts } from "./totp-attempts.js";
 
 export interface EmailOtpConfig extends ClaimOptions {
 	/** Send the OTP code via email. */
@@ -42,6 +46,12 @@ export interface EmailOtpConfig extends ClaimOptions {
 	maxAttempts?: number;
 	/** Minimum seconds between sends to the same address (default: 0, disabled). A send inside the window returns `{ sent: false, retryAfter }`. */
 	resendCooldownSeconds?: number;
+	/**
+	 * Guesses allowed per address within a window, across all codes sent to it (default: 10 per 900 seconds, never below `maxAttempts`). `false` turns the budget off.
+	 */
+	attemptLimit?: TotpAttemptLimit | false;
+	/** Where the per-address budget is counted (default: process memory). Share it across instances. */
+	attemptStorage?: SecondaryStorage;
 }
 
 export interface EmailOtpModule {
@@ -104,6 +114,15 @@ export function createEmailOtpModule(
 	const codeExpiry = config.codeExpiry ?? DEFAULT_CODE_EXPIRY_SECONDS;
 	const maxAttempts = config.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
 	const resendCooldown = config.resendCooldownSeconds ?? 0;
+
+	const budget =
+		config.attemptLimit === false
+			? null
+			: createTotpAttempts(
+					config.attemptStorage ?? memoryStorage(),
+					config.attemptLimit ?? { max: Math.max(10, maxAttempts), window: 900 },
+					"email-otp",
+				);
 
 	async function findOrCreateUser(email: string): Promise<{ id: string; email: string }> {
 		const existing = await db
@@ -204,9 +223,12 @@ export function createEmailOtpModule(
 		// lets N parallel guesses all observe the same count and skip the lockout.
 		if (!(await singleUseFor(db).emailOtps.reserveAttempt(record.id, maxAttempts))) return null;
 
-		const given = fromHex(await hashCode(code));
-		const stored = fromHex(record.codeHash);
-		if (!constantTimeEqual(given, stored)) return null;
+		const check = async (): Promise<boolean> =>
+			constantTimeEqual(fromHex(await hashCode(code)), fromHex(record.codeHash));
+		if (budget) {
+			const outcome = await budget.guard(email, check, (ok) => ok);
+			if (outcome.limited || !outcome.result) return null;
+		} else if (!(await check())) return null;
 
 		// Correct code: delete returns the row only to the one caller that removed it.
 		if (!(await singleUseFor(db).emailOtps.consume(record.id))) return null;

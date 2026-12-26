@@ -200,6 +200,20 @@ export function adminApi(config: AdminApiConfig): TheAuthPlugin {
 				}
 				// agentId and userId in the body are labels from the caller and are ignored:
 				// the owner is the authenticated admin and the agent is the configured system agent.
+				// The body can ask for more approvers than the server requires, never for fewer.
+				if (requiredApprovals !== undefined) {
+					const configured =
+						config.approval?.quorum?.({
+							agentId: systemAgentId,
+							userId: p.id,
+							action,
+							resource,
+							arguments: args,
+						}) ??
+						config.approval?.requiredApprovals ??
+						1;
+					requiredApprovals = Math.max(requiredApprovals, configured);
+				}
 				const created = await approvals.request({
 					agentId: systemAgentId,
 					userId: p.id,

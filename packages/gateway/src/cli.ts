@@ -114,6 +114,8 @@ async function main(): Promise<void> {
 		upstream,
 		theauth,
 		policies: fileConfig.policies,
+		caseSensitivePaths: fileConfig.caseSensitivePaths,
+		allowEncodedSlashes: fileConfig.allowEncodedSlashes,
 		cors: fileConfig.cors,
 		rateLimit: fileConfig.rateLimit,
 		audit: values["no-audit"] ? false : (fileConfig.audit ?? true),

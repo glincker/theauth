@@ -24,6 +24,7 @@ export function mcpConfig(extra: Partial<McpConfig> = {}): McpConfig {
 		baseUrl: BASE_URL,
 		signingSecret: SECRET,
 		resource: RESOURCE,
+		skipConsent: true,
 		scopes: ["mcp:read", "mcp:write", "offline_access"],
 		...extra,
 	};

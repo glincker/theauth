@@ -37,7 +37,7 @@
     "directory": "packages/plugins/telemetry"
   },
   "peerDependencies": {
-    "@glinr/theauth": ">=0.6.0 <3.0.0"
+    "@glinr/theauth": ">=0.6.0 <4.0.0"
   },
   "devDependencies": {
     "@glinr/theauth": "workspace:*",
@@ -46,7 +46,7 @@
     "better-sqlite3": "^12.9.0",
     "tsup": "^8.4.0",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   },
   "homepage": "https://github.com/glincker/theauth/tree/main/packages/plugins/telemetry#readme",
   "bugs": {

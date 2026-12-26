@@ -138,6 +138,8 @@ async function main(): Promise<void> {
 		scopes: ["mcp:read", "mcp:write"],
 		accessTokenTtl: 3600,
 		jtiDenylist: createInMemoryJtiDenylist(),
+		// Demo only: there is no consent page here. Set consentPage in a real server.
+		skipConsent: true,
 		tokenExchange: { enabled: true },
 	};
 

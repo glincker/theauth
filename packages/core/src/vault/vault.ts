@@ -19,8 +19,17 @@ import type {
 
 type ConnRow = typeof vaultConnections.$inferSelect;
 
+/** The parts of a stored or delegated permission the vault reads. */
+interface VaultPermission {
+	resource: string;
+	actions: string[];
+	constraints?: object | null;
+	relation?: string | null;
+}
+
 /** Permission resource an agent needs: `vault:<provider>` with action `use`. */
 export const VAULT_ACTION = "use";
+
 export function vaultResource(provider: string): string {
 	return `vault:${provider}`;
 }
@@ -107,20 +116,29 @@ export async function createTokenVault(config: TokenVaultConfig): Promise<TokenV
 	async function agentMayUse(agentId: string, provider: string, at: Date): Promise<boolean> {
 		const resource = vaultResource(provider);
 		const own = await db.select().from(permissions).where(eq(permissions.agentId, agentId));
-		if (
-			own.some(
-				(p) =>
-					matchResource(p.resource, resource, matching) && matchAction(p.actions, VAULT_ACTION),
-			)
-		) {
-			return true;
-		}
+		if (mayUseVault(own, resource)) return true;
+		if (own.some((p) => isConstrainedMatch(p, resource))) return false;
 		const chains = await loadLiveInboundRows(db, agentId, at, matching);
-		return chains.some((c) =>
-			c.permissions.some(
-				(p) =>
-					matchResource(p.resource, resource, matching) && matchAction(p.actions, VAULT_ACTION),
-			),
+		return chains.some((c) => mayUseVault(c.permissions, resource));
+	}
+
+	function matchesVault(p: VaultPermission, resource: string): boolean {
+		return matchResource(p.resource, resource, matching) && matchAction(p.actions, VAULT_ACTION);
+	}
+
+	/** The vault has no approval, IP, time, rate or argument checks, so any set constraint denies. */
+	function isConstrainedMatch(p: VaultPermission, resource: string): boolean {
+		const set = Object.values(p.constraints ?? {}).some(
+			(v) => v !== undefined && v !== false && !(Array.isArray(v) && v.length === 0),
+		);
+		return set && matchesVault(p, resource);
+	}
+
+	/** True when a rule grants the resource outright and no matching rule carries a constraint. A relation cannot be evaluated here either. */
+	function mayUseVault(rules: VaultPermission[], resource: string): boolean {
+		return (
+			rules.some((p) => !p.relation && matchesVault(p, resource)) &&
+			!rules.some((p) => isConstrainedMatch(p, resource))
 		);
 	}
 
@@ -300,6 +318,7 @@ export async function createTokenVault(config: TokenVaultConfig): Promise<TokenV
 				tokenType: "Bearer",
 				expiresAt: row.expiresAt ? row.expiresAt.getTime() : null,
 				scopes: [...input.scopes],
+				tokenScopes: [...row.scopes],
 			},
 		};
 	}

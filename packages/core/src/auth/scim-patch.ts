@@ -50,6 +50,51 @@ const IMMUTABLE_PATHS = new Set<string>([
 	"meta.resourcetype",
 ]);
 
+const CORE_USER_URN = "urn:ietf:params:scim:schemas:core:2.0:user";
+
+/** Attribute names are case insensitive (RFC 7643 2.1), stored keys are not. */
+const CANONICAL_NAMES = new Map(
+	[
+		"active",
+		"userName",
+		"displayName",
+		"name",
+		"givenName",
+		"familyName",
+		"formatted",
+		"emails",
+		"value",
+		"primary",
+		"type",
+		"externalId",
+	].map((name) => [name.toLowerCase(), name]),
+);
+
+function canonicalName(name: string): string {
+	return CANONICAL_NAMES.get(name.toLowerCase()) ?? name;
+}
+
+/** Strips the core User URN from a key and fixes the case of known attribute names. */
+function canonicalKey(key: string): string {
+	const prefix = `${CORE_USER_URN}:`;
+	return canonicalName(key.toLowerCase().startsWith(prefix) ? key.slice(prefix.length) : key);
+}
+
+/** Same for the keys inside a `name` object or `emails` entries. */
+function canonicalValue(value: unknown): unknown {
+	if (Array.isArray(value)) return value.map(canonicalValue);
+	if (!value || typeof value !== "object") return value;
+	const out: MutableResource = {};
+	for (const [key, inner] of Object.entries(value)) {
+		const next = canonicalName(key);
+		if (isUnsafeKey(next)) {
+			throw new ScimPatchError(`PATCH value contains a reserved name "${next}"`, "invalidValue");
+		}
+		setOwn(out, next, canonicalValue(inner));
+	}
+	return out;
+}
+
 // Keys that reach a prototype when used as a property name on a plain object.
 // The path and the value of a PATCH operation are supplied by the SCIM client,
 // so none of them may be used to walk or assign through these.
@@ -92,6 +137,11 @@ function assertSafePath(path: PatchPath): void {
 export function parsePatchPath(raw: string): PatchPath {
 	const parsed = parseUnchecked(raw);
 	assertSafePath(parsed);
+	if (parsed.schemaUrn?.toLowerCase() === CORE_USER_URN) parsed.schemaUrn = undefined;
+	if (!parsed.schemaUrn) {
+		parsed.base = canonicalName(parsed.base);
+		parsed.subPath = parsed.subPath?.map(canonicalName);
+	}
 	return parsed;
 }
 
@@ -207,6 +257,9 @@ export function applyPatchOps(
 	const extraReadonly = new Set((options.readonlyPaths ?? []).map((p) => p.toLowerCase()));
 
 	for (const rawOp of operations) {
+		if (!rawOp || typeof rawOp !== "object") {
+			throw new ScimPatchError("PATCH operation must be an object", "invalidValue");
+		}
 		const op = rawOp.op?.toLowerCase() as PatchOpKind | undefined;
 		if (op !== "add" && op !== "replace" && op !== "remove") {
 			throw new ScimPatchError(`Unknown PATCH op "${rawOp.op}"`, "invalidValue");
@@ -241,7 +294,9 @@ export function applyPatchOps(
 			throw new ScimPatchError(`Attribute "${joinedPath}" is immutable`, "mutability");
 		}
 
-		applyToResource(resource, path, op, rawOp.value);
+		const value =
+			path.base === "name" || path.base === "emails" ? canonicalValue(rawOp.value) : rawOp.value;
+		applyToResource(resource, path, op, value);
 	}
 
 	return resource;
@@ -270,7 +325,13 @@ function mergeInto(
 	op: PatchOpKind,
 	readonlyPaths: Set<string>,
 ): void {
-	for (const [key, value] of Object.entries(source)) {
+	for (const [rawKey, rawValue] of Object.entries(source)) {
+		if (rawKey.toLowerCase() === CORE_USER_URN && rawValue && typeof rawValue === "object") {
+			mergeInto(target, rawValue as MutableResource, op, readonlyPaths);
+			continue;
+		}
+		const key = canonicalKey(rawKey);
+		const value = key === "name" || key === "emails" ? canonicalValue(rawValue) : rawValue;
 		if (key === "__proto__" || key === "constructor" || key === "prototype") {
 			throw new ScimPatchError(`PATCH value contains a reserved name "${key}"`, "invalidValue");
 		}

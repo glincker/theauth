@@ -33,7 +33,9 @@ export const SSO_ERROR = {
 	OIDC_DISCOVERY_FAILED: "OIDC_DISCOVERY_FAILED",
 	OIDC_TOKEN_EXCHANGE_FAILED: "OIDC_TOKEN_EXCHANGE_FAILED",
 	OIDC_NONCE_MISMATCH: "OIDC_NONCE_MISMATCH",
+	OIDC_STATE_INVALID: "OIDC_STATE_INVALID",
 	OIDC_MISSING_EMAIL: "OIDC_MISSING_EMAIL",
+	EMAIL_DOMAIN_MISMATCH: "SSO_EMAIL_DOMAIN_MISMATCH",
 	STATE_EXPIRED: "SSO_STATE_EXPIRED",
 	RATE_LIMITED: "SSO_RATE_LIMITED",
 	CONNECTION_ROUTE_FORBIDDEN: "SSO_CONNECTION_ROUTE_FORBIDDEN",
@@ -49,7 +51,9 @@ export interface SsoConfig {
 	/** Lifetime of a pending SAML AuthnRequest in seconds (default: 600). */
 	samlRequestTtlSeconds?: number;
 	oidc?: OidcProvider[];
-	/** State parameter TTL in seconds (default: 300 = 5 minutes) */
+	/** Accept any address the provider asserts, not only ones in the connection domain (default: false). */
+	allowAnyEmailDomain?: boolean;
+	/** TTL in seconds of `generateState` tokens (default: 300) and HTTP OIDC sign-ins (default: 600). */
 	stateTtlSeconds?: number;
 	/** Rate limit: max SSO attempts per IP per window (default: 10) */
 	rateLimitMax?: number;
@@ -57,10 +61,22 @@ export interface SsoConfig {
 	rateLimitWindowSeconds?: number;
 	onAuditEvent?: (event: SsoAuditEvent) => void;
 	/**
+	 * The ACS route only accepts a RelayState from the browser that started the sign-in, tracked by a
+	 * `SameSite=None; Secure` cookie (default: true). Set false when the sign-in starts on another host
+	 * than the ACS URL, or is started without the `GET /auth/sso/saml/:id` route.
+	 */
+	samlBrowserBinding?: boolean;
+	/** Sign-in starts per connection and client IP per `rateLimitWindowSeconds` (default: 100). */
+	startRateLimitMax?: number;
+	/**
 	 * Gate for the connection create, list and delete routes of `handleRequest`. They answer 403 when it resolves false or throws.
 	 * Unset, only a signed-in `admin.adminUserIds` member passes. It receives a clone of the request, so reading the body is safe.
 	 */
-	authorizeConnectionRoutes?: (request: Request) => Promise<boolean>;
+	authorizeConnectionRoutes?: (
+		request: Request,
+		/** Organization whose connections the request touches, when it can be told. */
+		context?: { orgId?: string },
+	) => Promise<boolean>;
 }
 
 export interface SamlProvider {
@@ -162,7 +178,8 @@ export interface SsoModule {
 		connectionId: string,
 		code: string,
 		expectedNonce?: string,
-	) => Promise<{ user: { id: string; email: string; name?: string }; orgId: string }>;
+		clientKey?: string,
+	) => Promise<SsoIdentity>;
 	/** Every SSO route, including connection management. See `SsoConfig.authorizeConnectionRoutes`. */
 	handleRequest: (request: Request) => Promise<Response | null>;
 	/** Only the SAML and OIDC login and callback routes. Returns null for connection routes. */
@@ -173,15 +190,21 @@ export interface SsoModule {
 
 /** Options for `handleSamlResponse`. A plain string is treated as `expectedRequestId`. */
 export interface SamlResponseOptions {
+	/** Who is asking, such as the client IP. Failed attempts are limited per connection and this key. */
+	clientKey?: string;
 	/** RelayState posted back by the IdP. Resolves the stored AuthnRequest id (single use). */
 	relayState?: string;
 	/** Expected InResponseTo, when the caller tracks AuthnRequest ids itself. */
 	expectedRequestId?: string;
 }
 
-export interface SamlLoginResult {
-	user: { id: string; email: string; name?: string };
+export interface SsoIdentity {
+	/** `emailVerified`: the OIDC `email_verified` claim, or for SAML an address inside the connection domain. */
+	user: { id: string; email: string; name?: string; emailVerified: boolean };
 	orgId: string;
+}
+
+export interface SamlLoginResult extends SsoIdentity {
 	/** SessionIndex from the verified AuthnStatement, for single logout. */
 	sessionIndex?: string;
 	/** The application relay state passed to `getSamlAuthUrl`, if any. */
@@ -259,4 +282,18 @@ export function rowToConnection(row: {
 		enabled: row.enabled === 1,
 		createdAt: row.createdAt,
 	};
+}
+
+/** True when the address is in exactly the connection's domain. Subdomains do not count. */
+export function emailInDomain(email: string, domain: string): boolean {
+	const at = email.lastIndexOf("@");
+	return at > 0 && email.slice(at + 1).toLowerCase() === domain.toLowerCase();
+}
+
+export function assertEmailDomain(email: string, domain: string, allowAny?: boolean): void {
+	if (allowAny === true || emailInDomain(email, domain)) return;
+	throw new SsoError(
+		SSO_ERROR.EMAIL_DOMAIN_MISMATCH,
+		"The provider asserted an address outside the connection domain",
+	);
 }

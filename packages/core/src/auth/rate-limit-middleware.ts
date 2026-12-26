@@ -4,7 +4,7 @@
 
 import type { PluginEndpoint } from "../plugin/types.js";
 import type { TrustedProxyConfig } from "./client-ip.js";
-import { resolveClientIp } from "./client-ip.js";
+import { rateLimitIpKey, resolveClientIp } from "./client-ip.js";
 import type { RateLimiter } from "./rate-limiter.js";
 
 export interface RateLimitMiddlewareOptions extends TrustedProxyConfig {
@@ -23,10 +23,13 @@ export function withRateLimit(
 	return async function rateLimitedHandler(request, ctx) {
 		const key = options?.keyExtractor
 			? options.keyExtractor(request)
-			: (resolveClientIp(request, {
-					trustedProxyCount: options?.trustedProxyCount ?? ctx?.trustedProxy?.trustedProxyCount,
-					trustedHeader: options?.trustedHeader ?? ctx?.trustedProxy?.trustedHeader,
-				}) ?? "unknown");
+			: rateLimitIpKey(
+					resolveClientIp(request, {
+						trustedProxyCount: options?.trustedProxyCount ?? ctx?.trustedProxy?.trustedProxyCount,
+						trustedHeader: options?.trustedHeader ?? ctx?.trustedProxy?.trustedHeader,
+					}) ?? "unknown",
+					options?.ipv6Subnet ?? ctx?.trustedProxy?.ipv6Subnet,
+				);
 		const result = limiter.check(key);
 
 		if (!result.allowed) {

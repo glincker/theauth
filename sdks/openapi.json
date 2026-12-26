@@ -278,6 +278,10 @@
                               }
                             }
                           }
+                        },
+                        "relation": {
+                          "type": "string",
+                          "minLength": 1
                         }
                       },
                       "required": [
@@ -566,6 +570,10 @@
                               }
                             }
                           }
+                        },
+                        "relation": {
+                          "type": "string",
+                          "minLength": 1
                         }
                       },
                       "required": [
@@ -1273,6 +1281,10 @@
                               }
                             }
                           }
+                        },
+                        "relation": {
+                          "type": "string",
+                          "minLength": 1
                         }
                       },
                       "required": [
@@ -3550,6 +3562,10 @@
                                       }
                                     }
                                   }
+                                },
+                                "relation": {
+                                  "type": "string",
+                                  "minLength": 1
                                 }
                               },
                               "required": [
@@ -3849,6 +3865,10 @@
                                         }
                                       }
                                     }
+                                  },
+                                  "relation": {
+                                    "type": "string",
+                                    "minLength": 1
                                   }
                                 },
                                 "required": [
@@ -4134,6 +4154,10 @@
                               }
                             }
                           }
+                        },
+                        "relation": {
+                          "type": "string",
+                          "minLength": 1
                         }
                       },
                       "required": [
@@ -4581,6 +4605,10 @@
                               }
                             }
                           }
+                        },
+                        "relation": {
+                          "type": "string",
+                          "minLength": 1
                         }
                       },
                       "required": [
@@ -4922,6 +4950,10 @@
                                     }
                                   }
                                 }
+                              },
+                              "relation": {
+                                "type": "string",
+                                "minLength": 1
                               }
                             },
                             "required": [
@@ -5176,6 +5208,10 @@
                                     }
                                   }
                                 }
+                              },
+                              "relation": {
+                                "type": "string",
+                                "minLength": 1
                               }
                             },
                             "required": [
@@ -5396,6 +5432,10 @@
                               }
                             }
                           }
+                        },
+                        "relation": {
+                          "type": "string",
+                          "minLength": 1
                         }
                       },
                       "required": [
@@ -5650,6 +5690,10 @@
                                     }
                                   }
                                 }
+                              },
+                              "relation": {
+                                "type": "string",
+                                "minLength": 1
                               }
                             },
                             "required": [
@@ -5931,6 +5975,10 @@
                                     }
                                   }
                                 }
+                              },
+                              "relation": {
+                                "type": "string",
+                                "minLength": 1
                               }
                             },
                             "required": [
@@ -6633,6 +6681,10 @@
                                         }
                                       }
                                     }
+                                  },
+                                  "relation": {
+                                    "type": "string",
+                                    "minLength": 1
                                   }
                                 },
                                 "required": [

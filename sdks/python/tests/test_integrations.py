@@ -624,3 +624,10 @@ def test_importing_integrations_imports_no_framework() -> None:
     )
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
+
+
+def test_authorize_request_sends_only_supplied_arguments() -> None:
+    from theauth.types import AuthorizeRequest
+
+    assert "arguments" not in AuthorizeRequest(action="a", resource="r").to_dict()
+    assert AuthorizeRequest(action="a", resource="r", arguments={}).to_dict()["arguments"] == {}

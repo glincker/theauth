@@ -124,6 +124,7 @@ export function createAgentModule(config: AgentModuleConfig) {
 					resource: p.resource,
 					actions: p.actions,
 					constraints: p.constraints ?? null,
+					relation: p.relation ?? null,
 					createdAt: now,
 				})),
 			);
@@ -237,6 +238,7 @@ export function createAgentModule(config: AgentModuleConfig) {
 						resource: p.resource,
 						actions: p.actions,
 						constraints: p.constraints ?? null,
+						relation: p.relation ?? null,
 						createdAt: now,
 					})),
 				);
@@ -418,10 +420,12 @@ function toPermission(row: {
 	resource: string;
 	actions: string[];
 	constraints: unknown;
+	relation: string | null;
 }): Permission {
 	return {
 		resource: row.resource,
 		actions: row.actions,
 		constraints: (row.constraints as Permission["constraints"]) ?? undefined,
+		...(row.relation ? { relation: row.relation } : {}),
 	};
 }

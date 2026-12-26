@@ -281,7 +281,7 @@ function mcpRules(c: RuleConfig, env: RuleEnv): DoctorRule[] {
 			rule(
 				"mcp.consent_page_missing",
 				"warn",
-				"No mcp.consentPage is set, so authorization codes are issued without a consent screen",
+				"No mcp.consentPage is set, so only preRegisteredClients and clients allowed by mcp.skipConsent can get an authorization code, with no consent screen",
 				"Set mcp.consentPage to a page where the user approves each client.",
 			),
 		);

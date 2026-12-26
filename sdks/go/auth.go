@@ -84,7 +84,7 @@ func (r *AuthResource) GetSession(ctx context.Context, token string) (*Session, 
 // false and Code set, not an error.
 func (r *AuthResource) AuthorizeByToken(ctx context.Context, agentToken string, req AuthorizeRequest) (*AuthorizeResult, error) {
 	extraHeaders := map[string]string{"Authorization": "Bearer " + agentToken}
-	return r.tp.doDecision(ctx, "/authorize/token", req, extraHeaders)
+	return r.tp.doDecision(ctx, "/authorize/token", wire(req), extraHeaders)
 }
 
 func decodeAuthResponse(data json.RawMessage) (*AuthResponse, error) {

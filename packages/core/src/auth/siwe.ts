@@ -7,6 +7,7 @@
  *   domain: 'example.com',
  *   uri: 'https://example.com',
  *   statement: 'Sign in to Example App',
+ *   verifySignature: async (message, signature) => recoverMessageAddress({ message, signature }),
  * });
  *
  * // 1. Frontend requests a nonce
@@ -35,9 +36,11 @@ export interface SiweConfig {
 	 */
 	storage?: SecondaryStorage;
 	/**
-	 * Optional signature verifier. Called with the EIP-4361 message and hex signature. Should return the recovered Ethereum address. When omitted, the module trusts the address from the message body (suitable for development; add viem/ethers recovery in production).
+	 * Called with the EIP-4361 message and hex signature, returns the recovered Ethereum address (viem, ethers). Required.
 	 */
 	verifySignature?: (message: string, signature: string) => Promise<string>;
+	/** Accept any address without checking the signature. For local development only. */
+	unsafeSkipSignatureVerification?: boolean;
 }
 
 export interface SiweModule {
@@ -151,6 +154,11 @@ function parseSiweMessage(message: string): ParsedSiweMessage | null {
 }
 
 export function createSiweModule(config: SiweConfig): SiweModule {
+	if (!config.verifySignature && config.unsafeSkipSignatureVerification !== true) {
+		throw new Error(
+			"SIWE needs config.verifySignature. For local development only, set unsafeSkipSignatureVerification: true.",
+		);
+	}
 	const nonceTtlMs = (config.nonceTtlSeconds ?? DEFAULT_NONCE_TTL_SECONDS) * 1000;
 
 	const nonceStore = new Map<string, NonceEntry>();
@@ -247,8 +255,7 @@ export function createSiweModule(config: SiweConfig): SiweModule {
 		if (config.verifySignature) {
 			verifiedAddress = await config.verifySignature(message, signature);
 		} else {
-			// Trust-the-message mode: signature presence is checked but not cryptographically verified.
-			// Suitable for development. Add verifySignature for production.
+			// Only reachable with unsafeSkipSignatureVerification.
 			if (!signature || signature.length < 10) {
 				throw new Error("Signature is required");
 			}

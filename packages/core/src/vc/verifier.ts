@@ -4,6 +4,7 @@
  */
 
 import { compactVerify, importJWK, errors as joseErrors, jwtVerify } from "jose";
+import { keyMatchesDidKey } from "../did/key-method.js";
 import type { Result, TheAuthError } from "../mcp/types.js";
 import type {
 	CredentialFormat,
@@ -13,6 +14,7 @@ import type {
 	VerifiablePresentation,
 	VerifiedCredential,
 	VerifiedPresentation,
+	VerifyPresentationOptions,
 } from "./types.js";
 import { VerifiableCredentialSchema, VerifiablePresentationSchema } from "./types.js";
 
@@ -31,10 +33,11 @@ export interface VCVerifier {
 		vc: string | VerifiableCredential,
 		publicKeyJwk?: JsonWebKey,
 	): Promise<Result<VerifiedCredential>>;
-	/** Verify a presentation containing multiple VCs */
+	/** Verify a presentation. `publicKeyJwk` is the holder's key and checks the presentation only. */
 	verifyPresentation(
 		vp: string | VerifiablePresentation,
 		publicKeyJwk?: JsonWebKey,
+		options?: VerifyPresentationOptions,
 	): Promise<Result<VerifiedPresentation>>;
 	/** Extract TheAuth permissions from a verified credential */
 	extractPermissions(vc: VerifiableCredential): ExtractedPermissions;
@@ -49,6 +52,13 @@ export function createVCVerifier(config: VCVerifierConfig = {}): VCVerifier {
 
 	async function resolveKey(did: string, providedKey?: JsonWebKey): Promise<Result<JsonWebKey>> {
 		if (providedKey) {
+			// A did:key names its own key, so no other key can speak for it.
+			if (did.startsWith("did:key:") && !keyMatchesDidKey(did, providedKey)) {
+				return {
+					success: false,
+					error: makeError("VC_KEY_MISMATCH", `The key does not belong to ${did}`),
+				};
+			}
 			return { success: true, data: providedKey };
 		}
 
@@ -63,6 +73,27 @@ export function createVCVerifier(config: VCVerifierConfig = {}): VCVerifier {
 			success: false,
 			error: makeError("VC_KEY_NOT_FOUND", `Could not resolve public key for DID: ${did}`),
 		};
+	}
+
+	/** Whether a caller-passed key is the DID's own. "unproven" when the DID cannot be resolved. */
+	async function bindKey(
+		did: string,
+		providedKey?: JsonWebKey,
+	): Promise<"bound" | "mismatch" | "unproven"> {
+		if (!providedKey) return "bound";
+		if (did.startsWith("did:key:")) {
+			return keyMatchesDidKey(did, providedKey) ? "bound" : "mismatch";
+		}
+		let known: JsonWebKey | null = null;
+		try {
+			known = resolveDidKey ? await resolveDidKey(did) : null;
+		} catch {
+			return "unproven";
+		}
+		if (!known) return "unproven";
+		const same =
+			known.kty === providedKey.kty && known.crv === providedKey.crv && known.x === providedKey.x;
+		return same ? "bound" : "mismatch";
 	}
 
 	async function verifyJwtCredential(
@@ -133,7 +164,12 @@ export function createVCVerifier(config: VCVerifierConfig = {}): VCVerifier {
 				};
 			}
 
-			if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) {
+			const claimedExpiry =
+				parsed.data.expirationDate !== undefined ? new Date(parsed.data.expirationDate) : null;
+			if (
+				(payload.exp && payload.exp < Math.floor(Date.now() / 1000)) ||
+				(claimedExpiry && !(claimedExpiry > new Date()))
+			) {
 				return {
 					success: false,
 					error: makeError("VC_EXPIRED", "Credential has expired"),
@@ -157,7 +193,10 @@ export function createVCVerifier(config: VCVerifierConfig = {}): VCVerifier {
 					format: "jwt" as CredentialFormat,
 					issuer: issuerDid,
 					issuedAt: new Date((payload.iat ?? 0) * 1000),
-					expiresAt: payload.exp ? new Date(payload.exp * 1000) : null,
+					expiresAt: payload.exp ? new Date(payload.exp * 1000) : claimedExpiry,
+					...(parsed.data.credentialStatus && !checkRevocationStatus
+						? { revocationUnchecked: true }
+						: {}),
 				},
 			};
 		} catch (err) {
@@ -230,9 +269,9 @@ export function createVCVerifier(config: VCVerifierConfig = {}): VCVerifier {
 				};
 			}
 
-			if (credential.expirationDate) {
-				const expiry = new Date(credential.expirationDate);
-				if (expiry <= new Date()) {
+			if (credential.expirationDate !== undefined) {
+				// An unparseable date compares false, so it counts as expired.
+				if (!(new Date(credential.expirationDate) > new Date())) {
 					return {
 						success: false,
 						error: makeError("VC_EXPIRED", "Credential has expired"),
@@ -258,6 +297,9 @@ export function createVCVerifier(config: VCVerifierConfig = {}): VCVerifier {
 					issuer: issuerDid,
 					issuedAt: new Date(credential.issuanceDate),
 					expiresAt: credential.expirationDate ? new Date(credential.expirationDate) : null,
+					...(credential.credentialStatus && !checkRevocationStatus
+						? { revocationUnchecked: true }
+						: {}),
 				},
 			};
 		} catch (err) {
@@ -284,8 +326,15 @@ export function createVCVerifier(config: VCVerifierConfig = {}): VCVerifier {
 	async function verifyPresentation(
 		vp: string | VerifiablePresentation,
 		publicKeyJwk?: JsonWebKey,
+		options: VerifyPresentationOptions = {},
 	): Promise<Result<VerifiedPresentation>> {
 		let presentation: VerifiablePresentation;
+		// The DID whose key signed the presentation; null while unproven.
+		let signer: string | null = null;
+		const refuse = (code: string, message: string): Result<never> => ({
+			success: false,
+			error: makeError(code, message),
+		});
 
 		if (typeof vp === "string") {
 			try {
@@ -314,6 +363,11 @@ export function createVCVerifier(config: VCVerifierConfig = {}): VCVerifier {
 					};
 				}
 
+				const binding = await bindKey(issuerDid, publicKeyJwk);
+				if (binding === "mismatch") {
+					return refuse("VC_HOLDER_MISMATCH", "The key does not belong to the presentation iss");
+				}
+
 				const keyResult = await resolveKey(issuerDid, publicKeyJwk);
 				if (!keyResult.success) return keyResult;
 
@@ -328,7 +382,24 @@ export function createVCVerifier(config: VCVerifierConfig = {}): VCVerifier {
 					};
 				}
 
+				const audiences = [payload.aud ?? []].flat();
+				// A presentation bound to an audience is refused when the caller names none.
+				if (
+					options.audience === undefined
+						? payload.aud !== undefined
+						: !audiences.includes(options.audience)
+				) {
+					return refuse("VC_AUDIENCE_MISMATCH", "Presentation is not for this audience");
+				}
+				if (options.nonce !== undefined && payload.nonce !== options.nonce) {
+					return refuse("VC_NONCE_MISMATCH", "Presentation nonce does not match");
+				}
+
 				presentation = vpClaim as unknown as VerifiablePresentation;
+				if (presentation.holder !== undefined && presentation.holder !== issuerDid) {
+					return refuse("VC_HOLDER_MISMATCH", "holder is not the presentation signer");
+				}
+				signer = binding === "bound" ? issuerDid : null;
 			} catch (err) {
 				return {
 					success: false,
@@ -340,6 +411,33 @@ export function createVCVerifier(config: VCVerifierConfig = {}): VCVerifier {
 			}
 		} else {
 			presentation = vp;
+			if (options.audience !== undefined || options.nonce !== undefined) {
+				return refuse("VC_UNBOUND", "audience and nonce can only be checked on a JWT presentation");
+			}
+			const { proof, ...body } = vp;
+			const holder = vp.holder;
+			if (proof?.jws && holder) {
+				const binding = await bindKey(holder, publicKeyJwk);
+				if (binding === "mismatch") {
+					return refuse("VC_HOLDER_MISMATCH", "The key does not belong to the holder");
+				}
+				const keyResult = await resolveKey(holder, publicKeyJwk);
+				if (keyResult.success) {
+					try {
+						const key = await importJWK(keyResult.data, "EdDSA");
+						const { payload } = await compactVerify(proof.jws, key);
+						if (new TextDecoder().decode(payload) !== JSON.stringify(body)) {
+							return refuse("VC_TAMPERED", "Presentation does not match the signed payload");
+						}
+					} catch (err) {
+						return refuse(
+							"VC_VERIFY_FAILED",
+							err instanceof Error ? err.message : "Failed to verify presentation proof",
+						);
+					}
+					signer = binding === "bound" ? holder : null;
+				}
+			}
 		}
 
 		const parsed = VerifiablePresentationSchema.safeParse(presentation);
@@ -355,7 +453,14 @@ export function createVCVerifier(config: VCVerifierConfig = {}): VCVerifier {
 		// Verify each credential in the presentation
 		const verifiedCredentials: VerifiedCredential[] = [];
 		for (const vc of parsed.data.verifiableCredential) {
-			const result = await verifyCredential(vc, publicKeyJwk);
+			// The holder's key counts for a credential only when the issuer DID is that very key.
+			const issuerDid = typeof vc === "string" ? null : getIssuerString(vc.issuer);
+			const issuerKey =
+				options.issuerKeyJwk ??
+				(issuerDid && publicKeyJwk && keyMatchesDidKey(issuerDid, publicKeyJwk)
+					? publicKeyJwk
+					: undefined);
+			const result = await verifyCredential(vc, issuerKey);
 			if (!result.success) {
 				return {
 					success: false,
@@ -374,7 +479,7 @@ export function createVCVerifier(config: VCVerifierConfig = {}): VCVerifier {
 			data: {
 				presentation: parsed.data,
 				credentials: verifiedCredentials,
-				holder: parsed.data.holder ?? null,
+				holder: signer,
 			},
 		};
 	}

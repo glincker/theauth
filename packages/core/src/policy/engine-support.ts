@@ -36,10 +36,27 @@ export function buildCacheKey(input: EvaluateInput): string {
 	// different orgs MUST get different keys. Use an explicit sentinel when
 	// orgId is omitted so { user: u, orgId: undefined } cannot collide with
 	// { user: u, orgId: "" } or any other unscoped form.
-	const subjectKey = input.subject.agentId ?? input.subject.userId ?? "";
-	const orgKey = input.subject.orgId ?? "__noorg__";
-	const ipKey = input.context?.ip ?? "";
-	return `${subjectKey}|${orgKey}|${input.action}|${input.resource}|${ipKey}`;
+	// Permissions depend on the agent and the user, so both are in the key. JSON keeps the fields apart.
+	return JSON.stringify([
+		input.subject.agentId ?? null,
+		input.subject.userId ?? null,
+		input.subject.orgId ?? null,
+		input.action,
+		input.resource,
+		input.context?.ip ?? "",
+	]);
+}
+
+/** True when a `buildCacheKey` key belongs to the agent or the user named in `scope`. */
+export function cacheKeyMatches(
+	key: string,
+	scope: { agentId?: string; userId?: string },
+): boolean {
+	const [agentId, userId] = JSON.parse(key) as [string | null, string | null];
+	return (
+		(Boolean(scope.agentId) && agentId === scope.agentId) ||
+		(Boolean(scope.userId) && userId === scope.userId)
+	);
 }
 
 export function validateInput(input: EvaluateInput): { ok: true } | { ok: false; reason: string } {

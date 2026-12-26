@@ -92,6 +92,7 @@ Management errors use `{ "error": { "code", "message" } }`. MCP endpoints use th
 | `maxBodyBytes` | `1048576` | Request body limit. |
 | `securityHeaders` | off | Response hardening headers. `true` for defaults or an options object. See [Security headers](#security-headers). |
 | `cors` | off | Exact-origin allowlist. See [CORS](#cors). |
+| `grantablePermissions` | none | What signed-in users may grant to their own agents. See [adapter security](/adapters). |
 | `authenticate`, `allowUnauthenticated`, `trustedProxy`, `rateLimit`, `trustedOrigins`, `csrf` | | Same meaning as in [adapter security](/adapters). |
 
 ## Cache headers

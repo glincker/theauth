@@ -11,6 +11,8 @@ export interface PolicyCache {
 	clear(): void;
 	/** Deletes all entries whose key starts with `prefix`. Returns count deleted. */
 	invalidatePrefix(prefix: string): number;
+	/** Deletes all entries whose key satisfies `matches`. Returns count deleted. */
+	invalidateWhere(matches: (key: string) => boolean): number;
 	stats(): PolicyCacheStats;
 }
 
@@ -125,9 +127,13 @@ export function createPolicyCache(config: PolicyCacheConfig): PolicyCache {
 	}
 
 	function invalidatePrefix(prefix: string): number {
+		return invalidateWhere((key) => key.startsWith(prefix));
+	}
+
+	function invalidateWhere(matches: (key: string) => boolean): number {
 		let count = 0;
 		for (const key of store.keys()) {
-			if (key.startsWith(prefix)) {
+			if (matches(key)) {
 				store.delete(key);
 				count++;
 			}
@@ -144,5 +150,5 @@ export function createPolicyCache(config: PolicyCacheConfig): PolicyCache {
 		};
 	}
 
-	return { get, set, delete: del, clear, invalidatePrefix, stats };
+	return { get, set, delete: del, clear, invalidatePrefix, invalidateWhere, stats };
 }

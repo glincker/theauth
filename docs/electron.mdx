@@ -22,7 +22,7 @@ import { app, ipcMain } from 'electron';
 import { createElectronStorage, setupTheAuthIpc } from '@glinr/theauth-electron';
 
 const storage = createElectronStorage({ fileName: 'theauth-session.json' });
-setupTheAuthIpc(storage);
+setupTheAuthIpc(storage); // pass { allowedOrigins: ['https://app.example.com'] } if the window loads a remote page
 ```
 
 Open the OAuth popup window from a main-process IPC handler:

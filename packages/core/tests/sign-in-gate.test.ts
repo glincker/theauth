@@ -7,6 +7,7 @@ import { createMagicLinkModule } from "../src/auth/magic-link.js";
 import type { SignInGate, TwoFactorFactor } from "../src/auth/sign-in-gate.js";
 import { createSignInGate, evaluateSignInGate, SignInGateError } from "../src/auth/sign-in-gate.js";
 import { createTotpModule } from "../src/auth/totp.js";
+import { twoFactor } from "../src/auth/totp-plugin.js";
 import { createUsernameAuthModule } from "../src/auth/username.js";
 import type { Database } from "../src/db/database.js";
 import { createDatabase } from "../src/db/database.js";
@@ -14,6 +15,7 @@ import { createTables } from "../src/db/migrations.js";
 import { magicLinks, sessions, users } from "../src/db/schema.js";
 import { MultiSessionLimitError } from "../src/session/multi-session.js";
 import { createSessionManager } from "../src/session/session.js";
+import { memoryStorage } from "../src/storage/memory.js";
 import { createTheAuth } from "../src/theauth.js";
 
 const SECRET = "test-session-secret-that-is-at-least-32-chars!!";
@@ -45,7 +47,7 @@ function fakeFactor(enabledFor: string[]): TwoFactorFactor {
 	};
 }
 
-function totpCode(secret: string): string {
+function totpCode(secret: string, offsetSeconds = 0): string {
 	let bits = 0;
 	let value = 0;
 	const out: number[] = [];
@@ -57,7 +59,7 @@ function totpCode(secret: string): string {
 			bits -= 8;
 		}
 	}
-	const counter = Math.floor(Date.now() / 1000 / 30);
+	const counter = Math.floor((Date.now() / 1000 + offsetSeconds) / 30);
 	const buf = Buffer.alloc(8);
 	buf.writeUInt32BE(Math.floor(counter / 2 ** 32), 0);
 	buf.writeUInt32BE(counter >>> 0, 4);
@@ -390,7 +392,7 @@ describe("username sign-in through the gate", () => {
 		const mod = make(g);
 		const { user } = await mod.signUp({ username: "erin", password: "Password1!" });
 		const setup = await totp.setup(user.id);
-		expect((await totp.enable(user.id, totpCode(setup.secret))).enabled).toBe(true);
+		expect((await totp.enable(user.id, totpCode(setup.secret, 30))).enabled).toBe(true);
 
 		const err = await mod.signIn({ username: "erin", password: "Password1!" }).catch((e) => e);
 		expect(err).toBeInstanceOf(SignInGateError);
@@ -531,7 +533,7 @@ describe("gate routes via createTheAuth", () => {
 		const totp = theauth.totp;
 		if (!totp) throw new Error("totp module missing");
 		const setup = await totp.setup(user.id);
-		await totp.enable(user.id, totpCode(setup.secret));
+		await totp.enable(user.id, totpCode(setup.secret, 30));
 		await theauth.db.update(users).set({ forcePasswordReset: 1 }).where(eq(users.id, user.id));
 
 		const post = (path: string, body: unknown) =>
@@ -572,5 +574,51 @@ describe("gate routes via createTheAuth", () => {
 		expect(cookies.some((c) => c.startsWith("theauth_trusted_device="))).toBe(true);
 		const payload = (await done?.json()) as { session: { token: string } };
 		expect(payload.session.token).toBeTruthy();
+	});
+});
+
+describe("gate with the twoFactor plugin's TOTP options", () => {
+	async function replayAtGate(options: { allowCodeReuse?: boolean }) {
+		const attemptStorage = memoryStorage();
+		const theauth = await createTheAuth({
+			database: { provider: "sqlite", url: ":memory:" },
+			auth: { session: { secret: SECRET } },
+			username: {},
+			signInGate: {},
+			plugins: [twoFactor({ attemptStorage, ...options })],
+		});
+		const username = theauth.username;
+		if (!username) throw new Error("username module missing");
+		const { user } = await username.signUp({ username: "gina", password: "Password1!" });
+		const totp = createTotpModule({ attemptStorage, ...options }, theauth.db);
+		const setup = await totp.setup(user.id);
+		await totp.enable(user.id, totpCode(setup.secret, -30));
+		const code = totpCode(setup.secret);
+		expect((await totp.verify(user.id, code)).valid).toBe(true);
+
+		const signIn = await username.handleRequest(
+			new Request("http://localhost/auth/username/sign-in", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ username: "gina", password: "Password1!" }),
+			}),
+		);
+		const { challenge } = (await signIn?.json()) as { challenge: string };
+		expect(challenge).toBeTruthy();
+		return theauth.plugins.handleRequest(
+			new Request("http://localhost/auth/sign-in/two-factor", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ challenge, code }),
+			}),
+		);
+	}
+
+	it("refuses a code already used against a custom attemptStorage", async () => {
+		expect((await replayAtGate({}))?.status).toBe(401);
+	});
+
+	it("follows allowCodeReuse", async () => {
+		expect((await replayAtGate({ allowCodeReuse: true }))?.status).toBe(200);
 	});
 });

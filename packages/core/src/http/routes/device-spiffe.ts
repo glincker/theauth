@@ -5,6 +5,7 @@ import {
 	SpiffeTokenRequestSchema,
 } from "../../device/spiffe/schemas.js";
 import type { DeviceSpiffeService } from "../../device/spiffe/service.js";
+import { noImpersonation } from "../lasting-secret.js";
 import { created, errorResponse, notFound, ok, scopeUnavailable } from "../respond.js";
 import type { HttpRoute, RouteContext } from "../types.js";
 import { deviceFailure, devicesUnavailable, readBody } from "./devices.js";
@@ -134,8 +135,20 @@ async function link(ctx: RouteContext): Promise<Response> {
 		if (body.data.presentation) {
 			const verified = await spiffe.verify(toPresentation(body.data.presentation));
 			if (!verified.ok) return errorResponse(verified.code.toUpperCase(), verified.reason, 400);
+			// A certificate is public, so a limited caller must have presented it in this handshake.
+			if (ctx.scope.ownerId !== null && body.data.presentation.kind === "x509") {
+				const chain = await spiffe.clientCertificate(ctx.request);
+				const own = chain ? await spiffe.verify({ kind: "x509", chain }) : null;
+				if (!own?.ok || own.svid.thumbprint !== verified.svid.thumbprint) {
+					return errorResponse("FORBIDDEN", "Present a JWT-SVID or your own certificate", 403);
+				}
+			}
 			spiffeId = verified.spiffeId;
 		} else {
+			// A bare id proves nothing about who holds it, so only an unrestricted admin may use one.
+			if (ctx.scope.ownerId !== null) {
+				return errorResponse("FORBIDDEN", "An SVID presentation is required", 403);
+			}
 			const checked = spiffe.checkLinkable(body.data.spiffeId ?? "");
 			if (!checked.ok) return errorResponse("INVALID_INPUT", checked.reason, 400);
 			spiffeId = checked.id;
@@ -215,6 +228,6 @@ export const deviceSpiffeRoutes: HttpRoute[] = [
 		path: "/devices/:id/spiffe",
 		body: SpiffeLinkSchema,
 		summary: "Link a SPIFFE ID to a device (by id in a configured trust domain, or by SVID)",
-		handle: link,
+		handle: noImpersonation(link),
 	},
 ];

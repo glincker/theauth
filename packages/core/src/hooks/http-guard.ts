@@ -39,7 +39,7 @@ export interface GuardWireRequest {
 }
 
 const metadataSchema = z
-	.record(z.union([z.string(), z.number(), z.boolean()]))
+	.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
 	.refine((m) => Object.keys(m).length <= 16, "metadata allows at most 16 keys");
 
 const common = {

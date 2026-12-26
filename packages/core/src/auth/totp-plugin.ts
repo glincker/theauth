@@ -3,6 +3,7 @@ import { memoryStorage } from "../storage/memory.js";
 import type { OtpService } from "./otp.js";
 import type { OtpChannel } from "./otp-senders.js";
 import { recordStepUp } from "./record-step-up.js";
+import { impersonationRefused, isImpersonationRequest } from "./request-user.js";
 import type { TotpConfig } from "./totp.js";
 import { createTotpModule, enrolWithProof } from "./totp.js";
 import { createTotpAttempts, tooManyTotpAttempts } from "./totp-attempts.js";
@@ -31,16 +32,28 @@ async function parseBody(request: Request): Promise<Record<string, unknown>> {
 	}
 }
 
+const TOTP_CONFIG = Symbol.for("theauth.twoFactor.config");
+
+/** The options given to `twoFactor()`, so the sign-in gate checks codes the same way. */
+export function twoFactorConfigOf(
+	plugins: readonly TheAuthPlugin[] | undefined,
+): TotpConfig | undefined {
+	const plugin: (TheAuthPlugin & { [TOTP_CONFIG]?: TotpConfig }) | undefined = plugins?.find(
+		(p) => p.id === "theauth-2fa",
+	);
+	return plugin?.[TOTP_CONFIG];
+}
+
 export function twoFactor(config?: TwoFactorConfig): TheAuthPlugin {
-	return {
+	const plugin: TheAuthPlugin & { [TOTP_CONFIG]?: TotpConfig } = {
 		id: "theauth-2fa",
 
 		async init(ctx): Promise<undefined> {
-			const module = createTotpModule(config ?? {}, ctx.db);
-			const attempts = createTotpAttempts(
-				config?.attemptStorage ?? ctx.secondaryStorage?.for("rateLimit") ?? memoryStorage(),
-				config?.attemptLimit,
-			);
+			// The sign-in gate counts in the same store, so a code used on one is used on the other.
+			const storage =
+				config?.attemptStorage ?? ctx.secondaryStorage?.for("rateLimit") ?? memoryStorage();
+			const module = createTotpModule({ ...config, attemptStorage: storage }, ctx.db);
+			const attempts = createTotpAttempts(storage, config?.attemptLimit);
 			const otp = config?.otp;
 
 			if (otp) {
@@ -120,6 +133,9 @@ export function twoFactor(config?: TwoFactorConfig): TheAuthPlugin {
 					if (!user) {
 						return jsonResponse({ error: "Authentication required" }, 401);
 					}
+					if (await isImpersonationRequest(request, ctx.sessionManager)) {
+						return impersonationRefused();
+					}
 
 					// Replacing an enabled factor needs a current `code` in the body.
 					const body = await parseBody(request);
@@ -162,6 +178,10 @@ export function twoFactor(config?: TwoFactorConfig): TheAuthPlugin {
 					// confirmation step that activates it (post-enrollment flow).
 					const enabled = await module.isEnabled(user.id);
 					if (!enabled) {
+						// Activating adds a factor to the account.
+						if (await isImpersonationRequest(request, ctx.sessionManager)) {
+							return impersonationRefused();
+						}
 						const activation = await attempts.guard(
 							user.id,
 							() => module.enable(user.id, code),
@@ -284,4 +304,6 @@ export function twoFactor(config?: TwoFactorConfig): TheAuthPlugin {
 			});
 		},
 	};
+	plugin[TOTP_CONFIG] = config;
+	return plugin;
 }
