@@ -276,6 +276,7 @@ async function ssoSetup(config: Partial<SsoConfig> = {}, baseUrl?: string) {
 	});
 	const sso = createSsoModule(
 		{
+			allowAnyEmailDomain: true,
 			oidc: [
 				{
 					id: "idp",

@@ -1,5 +1,5 @@
 import type { TrustedProxyConfig } from "../auth/client-ip.js";
-import { resolveClientIp } from "../auth/client-ip.js";
+import { rateLimitIpKey, resolveClientIp } from "../auth/client-ip.js";
 import { json } from "./helpers.js";
 import type { EndpointContext, PluginEndpoint } from "./types.js";
 
@@ -102,7 +102,7 @@ export function createPluginRouter(
 					const { window: windowSec, max } = endpoint.metadata.rateLimit;
 					// Forwarded headers are only honoured when `trustedProxy` is configured.
 					const ip = resolveClientIp(request, options.trustedProxy) ?? "unknown";
-					const key = `${ip}:${endpoint.path}`;
+					const key = `${rateLimitIpKey(ip, options.trustedProxy?.ipv6Subnet)}:${endpoint.path}`;
 					if (!checkRateLimit(key, windowSec, max)) {
 						return json({ error: "Rate limit exceeded" }, 429);
 					}

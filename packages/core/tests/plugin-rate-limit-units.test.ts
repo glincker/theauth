@@ -32,7 +32,15 @@ const endpointCtx = {} as unknown as EndpointContext;
 const plugins: Array<[string, () => TheAuthPlugin]> = [
 	["anonymous", () => anonymousAuth()],
 	["device", () => deviceAuth({ verificationUri: "https://example.com/device" })],
-	["siwe", () => siwe({ domain: "example.com", uri: "https://example.com" })],
+	[
+		"siwe",
+		() =>
+			siwe({
+				domain: "example.com",
+				uri: "https://example.com",
+				unsafeSkipSignatureVerification: true,
+			}),
+	],
 	[
 		"oauth-proxy",
 		() =>

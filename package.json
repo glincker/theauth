@@ -59,6 +59,7 @@
     ],
     "overrides": {
       "proxy-addr@<2.0.8": "^2.0.8",
+      "image-size@<2.0.3": "~2.0.4",
       "shell-quote@<1.9.0": "^1.9.0",
       "fast-uri@<3.1.9": "^3.1.9",
       "browserslist@<4.28.7": "^4.28.7",

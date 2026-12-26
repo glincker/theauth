@@ -1,5 +1,5 @@
 import type { TrustedProxyConfig } from "./client-ip.js";
-import { resolveClientIp } from "./client-ip.js";
+import { rateLimitIpKey, resolveClientIp } from "./client-ip.js";
 import type { OidcStateFlow } from "./sso-oidc-state.js";
 /** HTTP route dispatchers for the SSO endpoints. */
 
@@ -162,12 +162,18 @@ export function createSsoRouteHandlers(
 		return null;
 	}
 
+	/** The failed-login budget of one client. */
+	function clientKeyOf(request: Request): string | undefined {
+		const ip = resolveClientIp(request, options.trustedProxy);
+		return ip ? rateLimitIpKey(ip, options.trustedProxy?.ipv6Subnet) : undefined;
+	}
+
 	/** Null when allowed. Counts every start, because each one stores a pending record. */
 	function startLimited(request: Request, connId: string): Response | null {
 		const ip = resolveClientIp(request, options.trustedProxy);
 		// A shared bucket would let one caller block sign-in for the whole connection.
 		if (!ip) return null;
-		const key = `${connId}:${ip}`;
+		const key = `${connId}:${rateLimitIpKey(ip, options.trustedProxy?.ipv6Subnet)}`;
 		if (options.startLimiter.blocked(key)) {
 			return json({ error: "Too many sign-in attempts", code: SSO_ERROR.RATE_LIMITED }, 429);
 		}
@@ -242,7 +248,7 @@ export function createSsoRouteHandlers(
 				// RelayState resolves the stored AuthnRequest id, so InResponseTo is enforced.
 				const result = await handleSamlResponse(connId, samlResponse, {
 					relayState,
-					clientKey: resolveClientIp(request, options.trustedProxy) ?? undefined,
+					clientKey: clientKeyOf(request),
 				});
 				return json(result);
 			} catch (err) {
@@ -305,12 +311,7 @@ export function createSsoRouteHandlers(
 				);
 			}
 			try {
-				const result = await handleOidcCallback(
-					connId,
-					code,
-					pending.nonce,
-					resolveClientIp(request, options.trustedProxy) ?? undefined,
-				);
+				const result = await handleOidcCallback(connId, code, pending.nonce, clientKeyOf(request));
 				return json({
 					...result,
 					...(pending.appState !== undefined && { relayState: pending.appState }),

@@ -1,5 +1,5 @@
 ---
-"@glinr/theauth": minor
+"@glinr/theauth": major
 "@glinr/theauth-email": minor
 ---
 
@@ -24,7 +24,7 @@ Organization routes (`theauth.org.handleRequest` and the `organization()` plugin
 
 Email proof:
 
-- `@glinr/theauth-email` applies the same rules on verify and reset, and needs `@glinr/theauth` 2.2.0 or later. Verification keeps the password and second factors and ends sessions.
+- `@glinr/theauth-email` applies the same rules on verify and reset, and needs `@glinr/theauth` 3.0.0 or later. Verification keeps the password and second factors and ends sessions.
 - A password reset on a never-verified address removes linked providers, passkeys, second factors, API keys, agents and sessions. Opt out with `passwordReset.keepUnverifiedCredentials`.
 - A verification link on a never-verified address keeps the password and second factors and removes linked providers, passkeys, API keys, agents and sessions, unless the account's own session confirms it (`verify(token, { sessionUserId })`). Opt out with `emailVerification.keepUnverifiedCredentials`.
 - A reset token mailed to the new address of a moved account now marks it verified.

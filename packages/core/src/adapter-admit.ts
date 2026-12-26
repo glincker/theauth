@@ -1,6 +1,7 @@
 /** Request admission for the framework adapters: tiered rate limiting and a cross-site check for cookie-authenticated writes. Runs before authentication so an anonymous flood is refused cheaply. */
 
 import type { TrustedProxyConfig } from "./auth/client-ip.js";
+import { rateLimitIpKey } from "./auth/client-ip.js";
 import type { RateLimitConfig, RateLimiter } from "./auth/rate-limiter.js";
 import { createRateLimiter } from "./auth/rate-limiter.js";
 import { SAML_COOKIE_PREFIX } from "./auth/state-cookie.js";
@@ -68,7 +69,7 @@ function bucketKey(
 	onUnknown: () => void,
 ): string {
 	const ip = resolveRequestIp(request, proxy);
-	if (ip) return `ip:${ip}`;
+	if (ip) return `ip:${rateLimitIpKey(ip, proxy?.ipv6Subnet)}`;
 	onUnknown();
 	if (request.headers.get("authorization")) return "unknown:authorization";
 	if (request.headers.get("cookie")) return "unknown:cookie";

@@ -11,6 +11,11 @@ export interface StripeConfig {
 	allowAnyPrice?: boolean;
 	/** Honour a `trialDays` value sent by the caller of the checkout endpoint (default: false). */
 	allowClientTrialDays?: boolean;
+	/**
+	 * Link a checkout from an unknown customer to the user named in `client_reference_id`
+	 * (default: false). The buyer can choose that value on Payment Links and pricing tables.
+	 */
+	allowClientReferenceId?: boolean;
 	/** Stripe API version (default: "2024-12-18.acacia") */
 	apiVersion?: string;
 	/** Callback fired whenever subscription data changes for a user */

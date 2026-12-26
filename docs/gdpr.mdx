@@ -56,14 +56,16 @@ const res = await fetch('/auth/gdpr/delete', {
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
     confirm: 'delete my account', // literal string, required // [!code highlight]
-    keepAuditLogs: true, // default: true, anonymizes rather than deletes audit rows // [!code highlight]
     deleteOrganizations: false, // default: false, removes memberships but leaves owned orgs // [!code highlight]
+    // true deletes only the organizations where you are the sole member with the owner role
   }),
 });
 
 const { success, deletedAgents, deletedSessions, deletedDelegations, deletedApiKeys, anonymizedAuditLogs } =
   await res.json();
 ```
+
+Whether audit rows survive is a server setting, not part of the request. `gdpr()` keeps them with ids replaced; `gdpr({ keepAuditLogs: false })` deletes them.
 
 What the delete does, in order: revokes the user's agents; deletes sessions, delegation chains involving those agents, and API keys; anonymizes the audit rows of those agents (or deletes the rows of this user when `keepAuditLogs` is `false`); deletes approval requests, budget policies, OAuth tokens and codes, magic links, email OTPs, TOTP records, passkeys, and org memberships; optionally deletes owned organizations; then deletes the user row. Note that with `keepAuditLogs: true` the agent rows are kept with status `revoked` (so `deletedAgents` counts agents revoked, not rows removed), and they still carry their name and metadata. With `keepAuditLogs: false` the agent rows are deleted.
 

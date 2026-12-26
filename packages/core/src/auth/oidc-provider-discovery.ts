@@ -22,7 +22,9 @@ export function createOidcDiscovery(
 			token_endpoint: `${issuer}/token`,
 			userinfo_endpoint: `${issuer}/userinfo`,
 			jwks_uri: `${issuer}/.well-known/jwks.json`,
-			registration_endpoint: `${issuer}/register`,
+			...(ctx.config.advertiseRegistration === true && {
+				registration_endpoint: `${issuer}/register`,
+			}),
 			scopes_supported: supportedScopes,
 			response_types_supported: ["code"],
 			grant_types_supported: ["authorization_code", "refresh_token"],

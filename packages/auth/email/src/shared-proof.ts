@@ -27,7 +27,7 @@ export function createSharedProof(db: Database, config: EmailAuthConfig) {
 	): Promise<boolean> {
 		if (config.keepUnverifiedCredentials) return false;
 		if (typeof core.settleUnprovenAccount !== "function") {
-			throw new Error("TheAuth email: upgrade @glinr/theauth to 2.2.0 or later.");
+			throw new Error("TheAuth email: upgrade @glinr/theauth to 3.0.0 or later.");
 		}
 		return core.settleUnprovenAccount(db, userId, effects, keep);
 	}

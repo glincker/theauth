@@ -17,7 +17,13 @@
  */
 
 import { and, eq, gt, lt, sql } from "drizzle-orm";
-import { constantTimeEqual, fromHex, generateId, sha256 } from "../crypto/web-crypto.js";
+import {
+	constantTimeEqual,
+	fromHex,
+	generateId,
+	randomBytesHex,
+	sha256,
+} from "../crypto/web-crypto.js";
 import { claimCount } from "../db/claim.js";
 import type { Database } from "../db/database.js";
 import { phoneVerifications, users } from "../db/schema.js";
@@ -26,6 +32,7 @@ import { createDatabaseHookRunner } from "../hooks/database-hooks.js";
 import type { SessionManager } from "../session/session.js";
 import { memoryStorage } from "../storage/memory.js";
 import type { SecondaryStorage } from "../storage/types.js";
+import { isImportedRow, withPlus } from "./phone-format.js";
 import type { SignInGate } from "./sign-in-gate.js";
 import { createSignInGate, SignInGateError, signInGateResponse } from "./sign-in-gate.js";
 import type { TotpAttemptLimit } from "./totp-attempts.js";
@@ -34,6 +41,8 @@ import { createTotpAttempts } from "./totp-attempts.js";
 export interface PhoneAuthConfig {
 	/** Called to deliver the OTP code to the user via SMS. */
 	sendSms: (phoneNumber: string, code: string) => Promise<void>;
+	/** Also sign in by phones an earlier Supabase import stored without checking confirmation (default: false). */
+	trustImportedPhones?: boolean;
 	/** Digit length of the generated code (default: 6) */
 	codeLength?: number;
 	/** Code expiry in seconds (default: 300) */
@@ -135,19 +144,28 @@ export function createPhoneAuthModule(
 	);
 
 	async function findOrCreateUser(phone: string): Promise<{ id: string; phone: string }> {
-		// Look up user by phone number stored in metadata
-		const allUsers = await db.select({ id: users.id, metadata: users.metadata }).from(users);
+		const allUsers = await db
+			.select({ id: users.id, metadata: users.metadata, source: users.externalProvider })
+			.from(users);
 
-		for (const u of allUsers) {
-			if (u.metadata?.phone === phone) {
-				return { id: u.id, phone };
-			}
-		}
+		const verified = allUsers.find((u) => u.metadata?.verifiedPhone === phone);
+		// Older rows only have `phone`. Earlier Supabase imports filled it without confirmation, and
+		// one that adopted an account kept that account's source, so the metadata keys mark it.
+		const legacy = allUsers.find((u) => {
+			const stored = u.metadata?.phone;
+			if (typeof stored !== "string" || u.metadata?.verifiedPhone !== undefined) return false;
+			const imported = isImportedRow(u.source, u.metadata);
+			if (!imported) return stored === phone;
+			return config.trustImportedPhones === true && withPlus(stored) === phone;
+		});
+		const match = verified ?? legacy;
+		if (match) return { id: match.id, phone };
 
 		const id = databaseHooks.newId("user");
 		const now = new Date();
-		const placeholderEmail = `${phone.replace(/\+/g, "")}@phone.local`;
-		let storedMetadata: Record<string, unknown> = { phone };
+		// Random: an address derived from the number could be taken before the number signs in.
+		const placeholderEmail = `${randomBytesHex(16)}@phone.local`;
+		let storedMetadata: Record<string, unknown> = { phone, verifiedPhone: phone };
 		let storedEmail = placeholderEmail;
 		if (databaseHooks.has("user", "create")) {
 			const hooked = await databaseHooks.before("user", "create", {
@@ -158,7 +176,7 @@ export function createPhoneAuthModule(
 			});
 			storedEmail = hooked.email;
 			// The phone number is the login key, a hook cannot drop or change it.
-			storedMetadata = { ...(hooked.metadata ?? {}), phone };
+			storedMetadata = { ...(hooked.metadata ?? {}), phone, verifiedPhone: phone };
 		}
 		await db.insert(users).values({
 			id,

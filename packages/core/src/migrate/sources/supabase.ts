@@ -1,3 +1,4 @@
+import { withPlus } from "../../auth/phone-format.js";
 import { asRecord, csvRecords, parseJsonRecords, str } from "../csv.js";
 import { detectHash } from "../hash-format.js";
 import type {
@@ -65,6 +66,10 @@ export const supabaseParser: SourceParser = {
 			if (!entry) {
 				const meta = jsonColumn(rec.raw_user_meta_data);
 				const verifiedAt = str(rec.email_confirmed_at) ?? str(rec.confirmed_at);
+				// The phone is a sign-in key, so only a confirmed one counts.
+				const rawPhone = str(rec.phone);
+				const phone = rawPhone ? withPlus(rawPhone) : null;
+				const confirmedPhone = str(rec.phone_confirmed_at) ? phone : null;
 				const user: ImportedUser = {
 					externalId: id,
 					email,
@@ -75,7 +80,9 @@ export const supabaseParser: SourceParser = {
 					metadata: {
 						user_metadata: meta,
 						app_metadata: jsonColumn(rec.raw_app_meta_data),
-						phone: str(rec.phone),
+						...(confirmedPhone
+							? { phone: confirmedPhone, verifiedPhone: confirmedPhone }
+							: { unconfirmedPhone: phone }),
 					},
 				};
 				const digest = str(rec.encrypted_password);

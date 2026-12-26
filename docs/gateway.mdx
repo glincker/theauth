@@ -79,7 +79,7 @@ The default `--database` is `:memory:`, so protected requests get 401. The CLI i
 
 ## Request order
 
-The first matching policy wins. Matching ignores case and looks through percent-encoding, repeated slashes, dot segments and path parameters. If those readings of one path lead to different policies, all of them apply, and a public policy applies only when every reading is public. Set `caseSensitivePaths: true` when your upstream treats `/Admin` and `/admin` as different paths. A path holding `%2F` or `%5C` gets 400 unless you set `allowEncodedSlashes: true`. `HEAD` matches policies for `GET`, and a protected `/admin/` also covers `/admin`.
+The first matching policy wins. Matching ignores case and looks through percent-encoding, repeated slashes, dot segments and path parameters. If those readings of one path lead to different policies, all of them apply, and a public policy applies only when every reading is public. Set `caseSensitivePaths: true` when your upstream treats `/Admin` and `/admin` as different paths. A path holding `%2F` or `%5C` gets 400 unless you set `allowEncodedSlashes: true`. `HEAD` matches policies for `GET`, and a protected `/admin/` also covers `/admin`. A public policy written for `HEAD` still needs the `GET` reading of that path to be public.
 
 A gateway behind a TLS proxy sees `http` URLs, so DPoP proofs made for your public `https` URL fail. Set `agents.confirmation.dpop.resourceUrl` on `createTheAuth` to a function that returns the public URL of the request.
 

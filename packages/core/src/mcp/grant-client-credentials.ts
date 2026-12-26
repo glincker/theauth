@@ -52,6 +52,13 @@ export async function handleClientCredentialsGrant(
 		};
 	}
 
+	if (await ctx.isUserAccessEnded?.(principal.subject)) {
+		return {
+			success: false,
+			error: { code: "UNAUTHORIZED_CLIENT", message: "The principal's access has ended" },
+		};
+	}
+
 	const bound = principal.scopes ?? (client.scope ? client.scope.split(" ").filter(Boolean) : null);
 	if (!bound) {
 		return {

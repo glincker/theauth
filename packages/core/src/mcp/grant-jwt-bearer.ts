@@ -155,18 +155,28 @@ export async function handleJwtBearerGrant(
 	if (!scopes.success) return scopes;
 
 	// Resource: from the assertion and/or the request
-	const claimResource = typeof payload.resource === "string" ? payload.resource : undefined;
-	if (
-		claimResource !== undefined &&
-		data.resource !== undefined &&
-		canonicalizeResource(ctx, claimResource) !== canonicalizeResource(ctx, data.resource)
-	) {
-		return {
-			success: false,
-			error: { code: "INVALID_TARGET", message: "resource does not match the assertion" },
-		};
+	const badTarget = (message: string): Result<never> => ({
+		success: false,
+		error: { code: "INVALID_TARGET", message },
+	});
+	let claimed: string[] | undefined;
+	if (payload.resource !== undefined) {
+		const list = Array.isArray(payload.resource) ? payload.resource : [payload.resource];
+		if (list.length === 0 || !list.every((r): r is string => typeof r === "string")) {
+			return badTarget("Assertion resource claim is not usable");
+		}
+		claimed = list;
 	}
-	const resource = resolveResource(ctx, data.resource ?? claimResource);
+	if (claimed) {
+		if (data.resource === undefined && claimed.length > 1) {
+			return badTarget("resource is required when the assertion names several");
+		}
+		const wanted = data.resource === undefined ? null : canonicalizeResource(ctx, data.resource);
+		if (wanted !== null && !claimed.some((r) => canonicalizeResource(ctx, r) === wanted)) {
+			return badTarget("resource does not match the assertion");
+		}
+	}
+	const resource = resolveResource(ctx, data.resource ?? claimed?.[0]);
 	if (!resource.success) return resource;
 
 	const userId = await config.mapSubject({
@@ -177,6 +187,9 @@ export async function handleJwtBearerGrant(
 		claims: payload as Record<string, unknown>,
 	});
 	if (!userId) return grantError("Assertion subject could not be mapped to a user");
+	if (await ctx.isUserAccessEnded?.(userId)) {
+		return grantError("The user's access has ended");
+	}
 
 	const owner = await checkClientAgentOwner(
 		ctx,

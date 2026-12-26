@@ -2,7 +2,7 @@
 
 import { generateId, randomBytesHex } from "../crypto/web-crypto.js";
 import type { TrustedProxyConfig } from "./client-ip.js";
-import { resolveClientIp } from "./client-ip.js";
+import { rateLimitIpKey, resolveClientIp } from "./client-ip.js";
 import { deriveCodeChallenge, generateCodeVerifier } from "./oauth/pkce.js";
 import type { OAuthProvider } from "./oauth/types.js";
 import type { RateLimiter } from "./rate-limiter.js";
@@ -267,7 +267,10 @@ export function createOAuthProxyModule(
 		const pathname = url.pathname.replace(/\/$/, "");
 
 		if (request.method === "GET" && pathname.endsWith("/auth/oauth-proxy/start")) {
-			const ip = resolveClientIp(request, config.trustedProxy) ?? "unknown";
+			const ip = rateLimitIpKey(
+				resolveClientIp(request, config.trustedProxy) ?? "unknown",
+				config.trustedProxy?.ipv6Subnet,
+			);
 			const rlResult = rateLimiter.check(ip);
 			if (!rlResult.allowed) {
 				return jsonError("Too many requests", 429);
@@ -343,7 +346,10 @@ export function createOAuthProxyModule(
 		}
 
 		if (request.method === "POST" && pathname.endsWith("/auth/oauth-proxy/token")) {
-			const ip = resolveClientIp(request, config.trustedProxy) ?? "unknown";
+			const ip = rateLimitIpKey(
+				resolveClientIp(request, config.trustedProxy) ?? "unknown",
+				config.trustedProxy?.ipv6Subnet,
+			);
 			if (!tokenLimiter.check(ip).allowed) return jsonError("Too many requests", 429);
 			let body: Record<string, unknown>;
 			try {

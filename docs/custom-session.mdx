@@ -95,12 +95,19 @@ Content-Type: application/json
 { "updated": true }
 ```
 
-Returns `404` when the session does not exist. Both endpoints require an authenticated user, but they do not check that the `sessionId` belongs to that user, so any signed-in caller who knows a session ID can read or change its custom fields. Treat session IDs as private, or put your own ownership check in front of these routes.
+Both endpoints require an authenticated user and work only on that user's own sessions: a missing session and another user's session both return `404`. `PATCH` writes only the keys listed in `clientWritable` and returns `403` for any other key. The list is empty by default, so name the keys a signed-in user may change:
+
+```typescript
+customSession({ clientWritable: ['theme'] })
+```
+
+`updateSessionFields` is a server-side call and is not limited by `clientWritable`.
 
 ## Config reference
 
 ```typescript
 interface CustomSessionConfig {
+  clientWritable?: string[];
   defaultFields?: Record<string, unknown>;
   onSessionCreate?: (userId: string, request?: Request) => Promise<Record<string, unknown>>;
 }
@@ -108,6 +115,7 @@ interface CustomSessionConfig {
 
 | Option | Type | Description |
 |--------|------|-------------|
+| `clientWritable` | `string[]` | Keys a signed-in user may set through `PATCH`. Default: none. |
 | `defaultFields` | `Record<string, unknown>` | Fields intended to be merged into every new session (see the warning above). |
 | `onSessionCreate` | `async (userId, request?) => Record` | Async callback; return value is intended to be merged over `defaultFields`. |
 

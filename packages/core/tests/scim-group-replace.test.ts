@@ -5,7 +5,7 @@ import { createScimModule } from "../src/auth/scim.js";
 import type { Database } from "../src/db/database.js";
 import { createDatabase } from "../src/db/database.js";
 import { createTables } from "../src/db/migrations.js";
-import { orgMembers, users } from "../src/db/schema.js";
+import { organizations, orgMembers, users } from "../src/db/schema.js";
 
 const BEARER = "scim-replace-token";
 const GROUP = "urn:ietf:params:scim:schemas:core:2.0:Group";
@@ -71,6 +71,20 @@ describe("SCIM group PUT keeps members that stay", () => {
 		// The old code deleted every member and re-inserted: a new id and the role reset to "member".
 		expect(kept?.id).toBe(before?.id);
 		expect(kept?.role).toBe("admin");
+	});
+
+	it("moves ownerId to the placeholder when a stored owner is removed", async () => {
+		await db.update(organizations).set({ ownerId: "ua" }).where(eq(organizations.id, groupId));
+		const res = await mod.handleRequest(
+			req("PUT", `/scim/v2/Groups/${groupId}`, {
+				schemas: [GROUP],
+				displayName: "Replace test",
+				members: [{ value: "ub" }],
+			}),
+		);
+		expect(res?.status).toBe(200);
+		const [org] = await db.select().from(organizations).where(eq(organizations.id, groupId));
+		expect(org?.ownerId).toBe("u_scim_group_owner");
 	});
 
 	it("never deletes a member who is in the new list", async () => {

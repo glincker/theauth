@@ -2,7 +2,7 @@
  * GDPR deleteUser as an ordered list of steps. There is no transaction around the whole thing (D1 has none), so instead every step is safe to rerun and a progress marker (gdpr-progress.ts) records how many steps finished. A crash at any statement is repaired by calling `deleteUser` again: it resumes at the first unfinished step. Write-only runs inside a step go through one atomic batch where the backend has it. Design: docs-local/design/db-adapter-abstraction.md section 2.
  */
 
-import { eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, ne, or } from "drizzle-orm";
 import { ensureTombstoneAgent, ensureTombstoneUser, eraseAuditIdentity } from "../audit/erasure.js";
 import type { Database } from "../db/database.js";
 import {
@@ -11,6 +11,7 @@ import {
 	approvalRequests,
 	delegationChains,
 	organizations,
+	orgMembers,
 	sessions,
 	users,
 } from "../db/schema.js";
@@ -238,7 +239,6 @@ export async function runDeleteUser(
 				"oauthAuthorizationCodes",
 				"totpRecords",
 				"passkeyCredentials",
-				"orgMembers",
 			] as const) {
 				ops.push({ op: "delete", model, where: eqWhere("userId", userId) });
 			}
@@ -250,14 +250,36 @@ export async function runDeleteUser(
 			}
 			await applyWriteOps(db, ops);
 		},
-		// 6: organizations owned by the user (only when asked), each as one atomic group
+		// 6: organizations and memberships. Memberships go last, a retry needs them to find the orgs.
 		async () => {
-			if (!m.deleteOrganizations) return;
-			const orgs = await db
-				.select({ id: organizations.id })
-				.from(organizations)
-				.where(eq(organizations.ownerId, userId));
-			for (const org of orgs) await applyWriteOps(db, orgRemoveOps(org.id));
+			const owned = await db
+				.select({ orgId: orgMembers.orgId })
+				.from(orgMembers)
+				.where(and(eq(orgMembers.userId, userId), eq(orgMembers.role, "owner")));
+			for (const { orgId } of owned) {
+				const [other] = await db
+					.select({ userId: orgMembers.userId })
+					.from(orgMembers)
+					.where(
+						and(
+							eq(orgMembers.orgId, orgId),
+							eq(orgMembers.role, "owner"),
+							ne(orgMembers.userId, userId),
+						),
+					)
+					.limit(1);
+				if (other) {
+					await db
+						.update(organizations)
+						.set({ ownerId: other.userId })
+						.where(and(eq(organizations.id, orgId), eq(organizations.ownerId, userId)));
+				} else if (m.deleteOrganizations) {
+					await applyWriteOps(db, orgRemoveOps(orgId));
+				}
+			}
+			await applyWriteOps(db, [
+				{ op: "delete", model: "orgMembers", where: eqWhere("userId", userId) },
+			]);
 		},
 		// 7: rows that outlive the user move to the tombstone user so the FKs hold once the user is gone
 		async () => {

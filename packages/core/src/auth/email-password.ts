@@ -44,7 +44,7 @@ import { contestUnverifiedAccount, hasOtherSignIn } from "./email-claim.js";
 import type { EmailVerificationModule } from "./email-verification.js";
 import type { LockoutLogger, LoginLockout, LoginLockoutConfig } from "./login-lockout.js";
 import { createLoginLockout, LoginLockedError, lockoutDisabledByEnv } from "./login-lockout.js";
-import { normalizeEmail } from "./normalize-email.js";
+import { isInternalEmail, normalizeEmail } from "./normalize-email.js";
 import type {
 	PasswordChangeResult,
 	PasswordChangeSessionOptions,
@@ -198,7 +198,7 @@ export function createEmailPasswordModule(
 	};
 
 	function validateEmail(email: string): void {
-		if (email.length > MAX_EMAIL || !EMAIL_SHAPE.test(email)) {
+		if (email.length > MAX_EMAIL || !EMAIL_SHAPE.test(email) || isInternalEmail(email)) {
 			throw new EmailPasswordError("INVALID_EMAIL", "Enter a valid email address");
 		}
 	}

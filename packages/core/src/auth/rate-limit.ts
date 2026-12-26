@@ -27,7 +27,7 @@ import type { TheAuthPlugin } from "../plugin/types.js";
 import { isSecondaryStorage, rateLimitStoreFromStorage } from "../storage/rate-limit-store.js";
 import type { SecondaryStorage } from "../storage/types.js";
 import type { TrustedProxyConfig } from "./client-ip.js";
-import { resolveClientIp } from "./client-ip.js";
+import { rateLimitIpKey, resolveClientIp } from "./client-ip.js";
 import type { EndpointLimit } from "./rate-limit-routes.js";
 import {
 	BUILT_IN_LIMITS,
@@ -63,7 +63,7 @@ export interface RateLimitConfig extends TrustedProxyConfig {
 	deviceCode?: EndpointLimit | false;
 	/** Limit for POST /auth/device/token (polling). Default 60 per minute. `false` disables. */
 	deviceToken?: EndpointLimit | false;
-	/** Limit for POST /auth/device/authorize. Default 20 per minute. `false` disables. */
+	/** Limit for POST /auth/device/authorize and `/auth/device/lookup`. Default 20 per minute. `false` disables. */
 	deviceAuthorize?: EndpointLimit | false;
 	/** `/device/spiffe/verify` and `/devices/spiffe/verify` and `/token`. Default 60/min. */
 	deviceSpiffe?: EndpointLimit | false;
@@ -234,7 +234,8 @@ export function rateLimit(config: RateLimitConfig = {}): TheAuthPlugin {
 
 	const extractIp =
 		config.keyExtractor ??
-		((request: Request): string => resolveClientIp(request, config) ?? "unknown");
+		((request: Request): string =>
+			rateLimitIpKey(resolveClientIp(request, config) ?? "unknown", config.ipv6Subnet));
 	const onLimitFn = config.onLimit ?? defaultOnLimit;
 	const failClosed = config.failClosed === true;
 	if (!failClosed) {

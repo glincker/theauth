@@ -12,6 +12,7 @@ import type { SessionManager } from "../session/session.js";
 import type { TrustedProxyConfig } from "./client-ip.js";
 import { LoginLockedError } from "./login-lockout.js";
 import { passwordChangeResponse } from "./password-change-sessions.js";
+import { impersonationRefused, isImpersonationRequest } from "./request-user.js";
 import { SignInGateError, signInGateResponse } from "./sign-in-gate.js";
 import type { UsernameAuthModule } from "./username.js";
 
@@ -182,6 +183,7 @@ export function createUsernameRequestHandler(
 		if (pathname === "/auth/username/change-password") {
 			return changePasswordRoute(request, userId, b);
 		}
+		if (await isImpersonationRequest(request, sessionManager)) return impersonationRefused();
 		return changeUsernameRoute(userId, b);
 	};
 }

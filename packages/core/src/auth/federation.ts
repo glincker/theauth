@@ -41,6 +41,22 @@ export * from "./federation-types.js";
 const DEFAULT_TOKEN_TTL_SECONDS = 300;
 const WELL_KNOWN_PATH = "/.well-known/theauth-federation.json";
 const FEDERATION_TOKEN_TYPE = "theauth-federation+jwt";
+const READ_VERBS = new Set(["read", "list", "get", "view", "search"]);
+
+/** What a `limited` instance may pass on: no wildcards, and only the listed or read-only strings. */
+function limitedPermissions(values: string[], allowed: string[] | undefined): string[] {
+	return values.filter((value) => {
+		if (value.includes("*")) return false;
+		if (allowed) return allowed.includes(value);
+		const lower = value.toLowerCase();
+		if (["write", "admin", "delete"].some((word) => lower.includes(word))) return false;
+		const parts = lower.split(":");
+		// A leading verb counts only as `read:<resource>`: in longer strings the action comes last.
+		return (
+			READ_VERBS.has(parts[parts.length - 1] ?? "") || (parts.length === 2 && parts[0] === "read")
+		);
+	});
+}
 
 interface FederationJwtPayload {
 	theauth_instance: string;
@@ -257,16 +273,18 @@ export function createFederationModule(config: FederationConfig): FederationModu
 			const claims = payload as unknown as FederationJwtPayload;
 			let permissions = claims.permissions ?? [];
 			const trustScore = claims.trust_score ?? 0;
-			const delegationScope = claims.delegation_scope ?? [];
+			let delegationScope = claims.delegation_scope ?? [];
 			const credential = claims.credential;
 
 			const trustLevel = trusted?.trustLevel ?? "full";
 			if (trustLevel === "limited") {
-				permissions = permissions.filter((p) => !p.includes("write") && !p.includes("admin"));
+				permissions = limitedPermissions(permissions, trusted?.allowedPermissions);
+				delegationScope = limitedPermissions(delegationScope, trusted?.allowedPermissions);
 			}
 
 			if (trustLevel === "verify-only") {
 				permissions = [];
+				delegationScope = [];
 			}
 
 			const effectiveTrustScore =

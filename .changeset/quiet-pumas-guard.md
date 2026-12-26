@@ -1,5 +1,5 @@
 ---
-"@glinr/theauth": minor
+"@glinr/theauth": major
 "@glinr/theauth-email": minor
 ---
 
@@ -16,7 +16,7 @@ Tighter defaults for sign-in and tokens. Check these before upgrading.
 - Polar checkout endpoint: set `allowedProductIds` (or `allowAnyProduct: true`).
 - Password reset emails are sent after the response. On serverless hosts set `waitUntil`.
 - SCIM edits change `active` only when the request does, and unban clears a SCIM deactivation flag.
-- `@glinr/theauth-email` needs `@glinr/theauth` 2.2.0 or later.
+- `@glinr/theauth-email` needs `@glinr/theauth` 3.0.0 or later.
 - Polar webhooks are processed once per delivery (409 while one is in progress). Outgoing webhooks add `x-theauth-signature-timestamped`, and `verifyWebhookSignature` takes an optional timestamp check.
 - SCIM accepts `active` sent as text such as `"False"`, so those deprovision requests now take effect.
 - Password reset waits for your send function unless you pass `waitUntil`. Pass it (Workers `ctx.waitUntil`) so response time does not reveal whether an address has an account.

@@ -1,9 +1,12 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { ensureTombstoneUser } from "../audit/erasure.js";
 import { organizations, orgMembers, users } from "../db/schema.js";
 import { createDrizzleKernel } from "../db/store/drizzle-kernel.js";
 import type { Where, WriteOp } from "../db/store/types.js";
 import type { FilterAst } from "./scim-filter.js";
 import { evaluateFilter, ScimFilterError } from "./scim-filter.js";
+import type { GroupPatch } from "./scim-group-patch.js";
+import { applyGroupPatch, memberValues } from "./scim-group-patch.js";
 import type { FilterClause } from "./scim-helpers.js";
 import {
 	buildGroupSqlConditions,
@@ -18,6 +21,8 @@ import {
 	scimResponse,
 	sortResources,
 } from "./scim-helpers.js";
+import { SCIM_GROUP_OWNER_ID } from "./scim-offboarding.js";
+import { ScimPatchError } from "./scim-patch.js";
 import type { OrgMemberRow, OrgRow, PatchBody, ScimHandlerContext } from "./scim-types.js";
 
 export function createScimGroupHandlers(ctx: ScimHandlerContext) {
@@ -38,6 +43,91 @@ export function createScimGroupHandlers(ctx: ScimHandlerContext) {
 			.from(users)
 			.where(inArray(users.id, ids))) as { id: string; email: string }[];
 		return new Map(emailRows.map((r) => [r.id, r.email]));
+	}
+
+	/**
+	 * Writes only the rows that change, so a member who stays is never absent and keeps the row id
+	 * and role. Returns a 409 instead of writing when the change would leave no owner row.
+	 */
+	async function changeMembers(
+		org: OrgRow,
+		change: (present: Set<string>) => { add: Iterable<string>; remove: Set<string> },
+		now: Date,
+	): Promise<Response | null> {
+		const current = await getMembersForOrg(org.id);
+		const present = new Set(current.map((r) => r.userId));
+		const { add, remove } = change(present);
+		const stale = current.filter((r) => remove.has(r.userId));
+		if (stale.some((r) => r.role === "owner" || r.userId === org.ownerId)) {
+			const owners = current.filter((r) => r.role === "owner");
+			const staying = owners.filter((r) => !remove.has(r.userId));
+			if (owners.length > 0 && staying.length === 0) {
+				return scimError("Cannot remove the last owner of the group", 409, "mutability");
+			}
+			const next = staying[0];
+			if (next && remove.has(org.ownerId)) {
+				await db
+					.update(organizations)
+					.set({ ownerId: next.userId })
+					.where(eq(organizations.id, org.id));
+			}
+		}
+		// A group created before the placeholder may store an owner who is leaving or already gone.
+		const ownerStays =
+			current.some((r) => r.role === "owner" && !remove.has(r.userId)) ||
+			(present.has(org.ownerId) && !remove.has(org.ownerId));
+		if (
+			!ownerStays &&
+			org.metadata?.["scim:provisioned"] === true &&
+			org.ownerId !== SCIM_GROUP_OWNER_ID
+		) {
+			await ensureTombstoneUser(db, SCIM_GROUP_OWNER_ID, { "theauth:system": true });
+			await db
+				.update(organizations)
+				.set({ ownerId: SCIM_GROUP_OWNER_ID })
+				.where(eq(organizations.id, org.id));
+		}
+		if (stale.length > 0) {
+			await db.delete(orgMembers).where(
+				inArray(
+					orgMembers.id,
+					stale.map((r) => r.id),
+				),
+			);
+		}
+		const added = [...add].filter((userId) => !present.has(userId));
+		if (added.length > 0) {
+			await db.insert(orgMembers).values(
+				added.map((userId) => ({
+					id: `om_scim_${generateId()}`,
+					orgId: org.id,
+					userId,
+					role: "member",
+					joinedAt: now,
+				})),
+			);
+		}
+		return null;
+	}
+
+	const replaceWith = (wanted: Set<string>) => (present: Set<string>) => ({
+		add: wanted,
+		remove: new Set([...present].filter((userId) => !wanted.has(userId))),
+	});
+
+	async function hasUnknownUser(ids: string[]): Promise<boolean> {
+		if (ids.length === 0) return false;
+		const known = await db.select({ id: users.id }).from(users).where(inArray(users.id, ids));
+		return known.length !== ids.length;
+	}
+
+	function readMembers(value: unknown): Set<string> | Response {
+		try {
+			return new Set(memberValues(value));
+		} catch (err) {
+			if (err instanceof ScimPatchError) return scimError(err.message, err.status, err.scimType);
+			throw err;
+		}
 	}
 
 	async function handleListGroups(request: Request): Promise<Response> {
@@ -169,42 +259,19 @@ export function createScimGroupHandlers(ctx: ScimHandlerContext) {
 		const id = `org_scim_${generateId()}`;
 		const now = new Date();
 
-		// ownerId is NOT NULL, so SCIM groups use the first user as owner.
-		const membersRaw = body.members as Array<{ value: string }> | undefined;
-		const ownerCandidateId = membersRaw?.[0]?.value;
-
-		let ownerId: string;
-		if (ownerCandidateId) {
-			ownerId = ownerCandidateId;
-		} else {
-			const firstUser = (await db.select({ id: users.id }).from(users).limit(1)) as {
-				id: string;
-			}[];
-			const firstUserRow = firstUser[0];
-			if (!firstUserRow) {
-				return scimError(
-					"Cannot create group: no users exist to assign as owner",
-					422,
-					"invalidValue",
-				);
-			}
-			ownerId = firstUserRow.id;
-		}
-
+		// ownerId is NOT NULL. A placeholder holds it, so no member or bystander gains ownership.
+		const ownerId = SCIM_GROUP_OWNER_ID;
+		await ensureTombstoneUser(db, ownerId, { "theauth:system": true });
 		const metadata: Record<string, unknown> = { "scim:provisioned": true };
 		if (externalId) metadata["scim:externalId"] = externalId;
 
 		// An unknown member id is a client error. The batch below is still all or nothing, so a user
 		// deleted between this check and the write cannot leave an org without its members.
-		const memberIds = [...new Set((membersRaw ?? []).map((m) => m.value))];
-		if (memberIds.length > 0) {
-			const known = await db
-				.select({ id: users.id })
-				.from(users)
-				.where(inArray(users.id, memberIds));
-			if (known.length !== memberIds.length) {
-				return scimError("members contains an unknown user", 400, "invalidValue");
-			}
+		const parsed = readMembers(body.members ?? []);
+		if (parsed instanceof Response) return parsed;
+		const memberIds = [...parsed];
+		if (await hasUnknownUser(memberIds)) {
+			return scimError("members contains an unknown user", 400, "invalidValue");
 		}
 
 		await createDrizzleKernel(db).batch([
@@ -269,7 +336,11 @@ export function createScimGroupHandlers(ctx: ScimHandlerContext) {
 
 		const displayName = (body.displayName as string | undefined) ?? existingOrg.name;
 		const externalId = (body.externalId as string | undefined) ?? null;
-		const membersRaw = body.members as Array<{ value: string }> | undefined;
+		const wanted = body.members === undefined ? undefined : readMembers(body.members);
+		if (wanted instanceof Response) return wanted;
+		if (wanted && (await hasUnknownUser([...wanted]))) {
+			return scimError("members contains an unknown user", 400, "invalidValue");
+		}
 
 		const existingMeta = existingOrg.metadata ?? {};
 		const metadata: Record<string, unknown> = { ...existingMeta };
@@ -277,38 +348,14 @@ export function createScimGroupHandlers(ctx: ScimHandlerContext) {
 		else metadata["scim:externalId"] = undefined;
 
 		const now = new Date();
+		if (wanted) {
+			const refused = await changeMembers(existingOrg, replaceWith(wanted), now);
+			if (refused) return refused;
+		}
 		await db
 			.update(organizations)
 			.set({ name: displayName, metadata, updatedAt: now })
 			.where(eq(organizations.id, groupId));
-
-		if (membersRaw !== undefined) {
-			// Diff against the current members instead of deleting all and re-inserting. A member who stays is
-			// never absent from the group, keeps the row id and the role it already had, and a concurrent
-			// PUT cannot interleave into the union of two lists.
-			const wanted = new Set(membersRaw.map((m) => m.value));
-			const current = await db
-				.select({ id: orgMembers.id, userId: orgMembers.userId })
-				.from(orgMembers)
-				.where(eq(orgMembers.orgId, groupId));
-			const present = new Set(current.map((r) => r.userId));
-			const staleIds = current.filter((r) => !wanted.has(r.userId)).map((r) => r.id);
-			if (staleIds.length > 0) {
-				await db.delete(orgMembers).where(inArray(orgMembers.id, staleIds));
-			}
-			const added = [...wanted].filter((userId) => !present.has(userId));
-			if (added.length > 0) {
-				await db.insert(orgMembers).values(
-					added.map((userId) => ({
-						id: `om_scim_${generateId()}`,
-						orgId: groupId,
-						userId,
-						role: "member",
-						joinedAt: now,
-					})),
-				);
-			}
-		}
 
 		const updatedOrg = (await db
 			.select()
@@ -352,66 +399,40 @@ export function createScimGroupHandlers(ctx: ScimHandlerContext) {
 			return scimError("Invalid PATCH body: missing Operations", 400, "invalidValue");
 		}
 
-		let displayName = current.name;
-		const updatedMeta: Record<string, unknown> = { ...(current.metadata ?? {}) };
-		const now = new Date();
-
-		for (const op of body.Operations) {
-			const opLower = op.op?.toLowerCase() as "add" | "replace" | "remove" | undefined;
-			if (!opLower) continue;
-			const path = op.path?.toLowerCase();
-
-			if (opLower === "replace" && path === "displayname") {
-				displayName = typeof op.value === "string" ? op.value : displayName;
-			} else if (opLower === "add" && (path === "members" || !path)) {
-				const val = op.value as Record<string, unknown> | Array<{ value: string }> | undefined;
-				if (Array.isArray(val)) {
-					for (const m of val) {
-						if (typeof m.value === "string") {
-							const existing = (await db
-								.select({ id: orgMembers.id })
-								.from(orgMembers)
-								.where(and(eq(orgMembers.orgId, groupId), eq(orgMembers.userId, m.value)))
-								.limit(1)) as { id: string }[];
-							if (existing.length === 0) {
-								await db.insert(orgMembers).values({
-									id: `om_scim_${generateId()}`,
-									orgId: groupId,
-									userId: m.value,
-									role: "member",
-									joinedAt: now,
-								});
-							}
-						}
-					}
-				} else if (val && typeof val === "object" && "displayName" in val) {
-					displayName = (val as Record<string, unknown>).displayName as string;
-				}
-			} else if (opLower === "remove" && path?.startsWith("members")) {
-				// path could be "members" (remove all) or "members[value eq \"userId\"]"
-				const matchId = op.path?.match(/members\[value\s+eq\s+"([^"]+)"\]/i);
-				if (matchId) {
-					const targetUserId = matchId[1];
-					if (targetUserId) {
-						await db
-							.delete(orgMembers)
-							.where(and(eq(orgMembers.orgId, groupId), eq(orgMembers.userId, targetUserId)));
-					}
-				} else if (path === "members") {
-					const val = op.value as Array<{ value: string }> | undefined;
-					if (Array.isArray(val)) {
-						for (const m of val) {
-							if (typeof m.value === "string") {
-								await db
-									.delete(orgMembers)
-									.where(and(eq(orgMembers.orgId, groupId), eq(orgMembers.userId, m.value)));
-							}
-						}
-					} else {
-						await db.delete(orgMembers).where(eq(orgMembers.orgId, groupId));
-					}
-				}
+		const before = new Set((await getMembersForOrg(groupId)).map((m) => m.userId));
+		let patched: GroupPatch;
+		try {
+			patched = applyGroupPatch(
+				groupId,
+				{ displayName: current.name, members: new Set(before) },
+				body.Operations,
+			);
+		} catch (err) {
+			if (err instanceof ScimPatchError) {
+				return scimError(err.message, err.status, err.scimType);
 			}
+			throw err;
+		}
+
+		const added = [...patched.members].filter((userId) => !before.has(userId));
+		if (await hasUnknownUser(added)) {
+			return scimError("members contains an unknown user", 400, "invalidValue");
+		}
+
+		const { displayName } = patched;
+		const updatedMeta: Record<string, unknown> = { ...(current.metadata ?? {}) };
+		if (patched.externalId !== undefined) updatedMeta["scim:externalId"] = patched.externalId;
+		const now = new Date();
+		if (patched.membersTouched) {
+			const removed = new Set([...before].filter((userId) => !patched.members.has(userId)));
+			const refused = await changeMembers(
+				current,
+				patched.membersReplaced
+					? replaceWith(patched.members)
+					: () => ({ add: added, remove: removed }),
+				now,
+			);
+			if (refused) return refused;
 		}
 
 		await db

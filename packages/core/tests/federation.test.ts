@@ -318,7 +318,7 @@ describe("federation: trust levels", () => {
 		expect(verified.data.trustScore).toBe(0.95);
 	});
 
-	it("limited trust strips write and admin permissions", async () => {
+	it("limited trust keeps read permissions only", async () => {
 		const instanceA = await createTestInstance({
 			instanceId: "instance-a",
 			instanceUrl: "https://a.example.com",
@@ -349,8 +349,7 @@ describe("federation: trust levels", () => {
 		expect(verified.success).toBe(true);
 		if (!verified.success) return;
 
-		// write and admin should be stripped
-		expect(verified.data.permissions).toEqual(["read:data", "execute:tools"]);
+		expect(verified.data.permissions).toEqual(["read:data"]);
 		// Trust score capped at 0.5 for limited
 		expect(verified.data.trustScore).toBe(0.5);
 	});

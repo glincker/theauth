@@ -137,7 +137,7 @@ describe("credentials of a banned user", () => {
 		const { key } = await keys.create({ userId, name: "k", permissions: ["*"] });
 		const { privateKey } = await jose.generateKeyPair("RS256", { extractable: true });
 		const oidc = createOidcProviderModule(
-			{ issuer: "https://id.example.com", signingKey: privateKey },
+			{ issuer: "https://id.example.com", signingKey: privateKey, requireConsent: false },
 			db,
 			async (sub) => ({ sub }),
 		);
@@ -187,7 +187,7 @@ describe("credentials of a banned user", () => {
 		const userId = await addUser(db);
 		const { privateKey } = await jose.generateKeyPair("RS256", { extractable: true });
 		const oidc = createOidcProviderModule(
-			{ issuer: "https://id.example.com", signingKey: privateKey },
+			{ issuer: "https://id.example.com", signingKey: privateKey, requireConsent: false },
 			db,
 			async (sub) => ({ sub }),
 		);

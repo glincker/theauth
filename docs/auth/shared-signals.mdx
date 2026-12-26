@@ -103,7 +103,7 @@ Paths are relative to your mount path. `endpointBaseUrl` must be the absolute UR
 | `POST /ssf/verify` | Ask for a verification event. Returns 204. |
 | `POST /ssf/poll/:stream_id` | Poll a stream (RFC 8936). |
 
-Every management and poll endpoint calls your `authenticate` function. A receiver only sees its own streams. Each endpoint declares a rate limit in its metadata.
+Every management and poll endpoint calls your `authenticate` function. A stream's `aud` must be the returned `id`, or one of the `audiences` you return with it. A receiver only sees its own streams. Each endpoint declares a rate limit in its metadata.
 
 ### Streams
 

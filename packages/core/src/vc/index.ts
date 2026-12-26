@@ -31,6 +31,7 @@ export type {
 	VerifiablePresentation,
 	VerifiedCredential,
 	VerifiedPresentation,
+	VerifyPresentationOptions,
 } from "./types.js";
 export {
 	AUTH_AGENT_CREDENTIAL,

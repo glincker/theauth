@@ -273,6 +273,8 @@ describe("token vault", () => {
 		});
 		const base = { agentId: agent.id, userId: "user-1", provider: "github" };
 		expect((await h.vault.getAccessToken({ ...base, scopes: ["read:user"] })).success).toBe(true);
+		const narrow = await h.vault.getAccessToken({ ...base, scopes: ["read:user"] });
+		expect(narrow.success && narrow.data.tokenScopes).toEqual(["repo", "read:user"]);
 		const wider = await h.vault.getAccessToken({ ...base, scopes: ["read:user", "repo"] });
 		expect(!wider.success && wider.error.code).toBe("VAULT_CONSENT_REQUIRED");
 	});

@@ -83,6 +83,7 @@ export const PATH_TO_CONFIG_KEY: ReadonlyArray<readonly [string, EndpointKey]> =
 	["/auth/device/code", "deviceCode"],
 	["/auth/device/token", "deviceToken"],
 	["/auth/device/authorize", "deviceAuthorize"],
+	["/auth/device/lookup", "deviceAuthorize"],
 	["/device/spiffe/verify", "deviceSpiffe"],
 	["/devices/spiffe/verify", "deviceSpiffe"],
 	["/devices/spiffe/token", "deviceSpiffe"],

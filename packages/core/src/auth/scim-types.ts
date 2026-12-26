@@ -52,6 +52,8 @@ export interface UserRow {
 	externalId: string | null;
 	externalProvider: string | null;
 	banned: number;
+	banReason?: string | null;
+	banExpiresAt?: Date | null;
 	metadata: Record<string, unknown> | null;
 	createdAt: Date;
 	updatedAt: Date;

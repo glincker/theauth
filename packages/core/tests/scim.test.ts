@@ -1,5 +1,6 @@
 /** Tests for the SCIM 2.0 module. */
 
+import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScimModule } from "../src/auth/scim.js";
 import { createScimModule } from "../src/auth/scim.js";
@@ -921,6 +922,43 @@ describe("SCIM deactivation revokes sessions", () => {
 			}),
 		);
 		expect(await sessionCount("u_rev_1")).toBe(1);
+	});
+
+	it("PATCH that does not touch active keeps the sessions of a lapsed temporary ban", async () => {
+		await db
+			.update(users)
+			.set({ banned: 1, banExpiresAt: new Date(Date.now() - 1000) })
+			.where(eq(users.id, "u_rev_1"));
+		const res = await mod.handleRequest(
+			req("PATCH", "/scim/v2/Users/u_rev_1", {
+				schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+				Operations: [{ op: "replace", path: "displayName", value: "Renamed" }],
+			}),
+		);
+		expect(res?.status).toBe(200);
+		expect(await sessionCount("u_rev_1")).toBe(1);
+	});
+
+	it("reactivation lifts a suspended temporary ban whose expiry has passed", async () => {
+		await db
+			.update(users)
+			.set({
+				banned: 1,
+				banReason: "abuse",
+				metadata: {
+					"scim:banExpiresAt": { at: new Date(Date.now() - 1000).toISOString(), reason: "abuse" },
+				},
+			})
+			.where(eq(users.id, "u_rev_1"));
+		const res = await mod.handleRequest(
+			req("PATCH", "/scim/v2/Users/u_rev_1", {
+				schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+				Operations: [{ op: "replace", path: "active", value: true }],
+			}),
+		);
+		expect(((await res?.json()) as { active: boolean }).active).toBe(true);
+		const [row] = await db.select().from(users).where(eq(users.id, "u_rev_1"));
+		expect(row?.banned).toBe(0);
 	});
 
 	it("PATCH active=false removes sessions even with autoDeactivateUsers off", async () => {

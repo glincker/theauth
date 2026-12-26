@@ -1,5 +1,6 @@
 import type { DelegateInput, Permission } from "../../types.js";
 import { revokeDelegationResponse } from "../delegation-revoke.js";
+import { noImpersonation } from "../lasting-secret.js";
 import {
 	created,
 	delegationErrorCode,
@@ -70,7 +71,7 @@ export const delegationRoutes: HttpRoute[] = [
 		group: "management",
 		body: DelegateSchema,
 		summary: "Delegate permissions from one agent to another",
-		handle: createDelegation,
+		handle: noImpersonation(createDelegation),
 	},
 	{
 		method: "GET",

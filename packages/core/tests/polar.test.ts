@@ -517,6 +517,35 @@ describe("polar plugin: endpoint access", () => {
 		expect(res.status).toBe(401);
 	});
 
+	it("POST /auth/polar/checkout sends the account email, not one from the body", async () => {
+		let sent = "";
+		mockFetch((_url, init) => {
+			sent = String(init?.body);
+			return jsonResponse({ id: "co", url: "https://polar.test/co" });
+		});
+		const allowed: PluginContext["addEndpoint"] = (ep) => {
+			if (ep.path === "/auth/polar/checkout") checkout = ep.handler;
+		};
+		let checkout: ((req: Request, ctx: never) => Promise<Response>) | undefined;
+		await polar(makeConfig({ allowAnyProduct: true })).init?.({
+			db,
+			config: {},
+			addEndpoint: allowed,
+			addMigration: () => {},
+		} as unknown as PluginContext);
+		const res = await checkout?.(
+			new Request("https://example.com/auth/polar/checkout", {
+				method: "POST",
+				body: JSON.stringify({ productId: "p", customerEmail: "someone@else.test" }),
+				headers: { "Content-Type": "application/json" },
+			}),
+			{ getUser: async () => ({ id: "user_plugin_01", email: "plugin@polar.test" }) } as never,
+		);
+		expect(res?.status).toBe(200);
+		expect(sent).toContain("plugin@polar.test");
+		expect(sent).not.toContain("someone@else.test");
+	});
+
 	it("POST /auth/polar/checkout returns 400 when productId is missing", async () => {
 		const ep = findEndpoint("POST", "/auth/polar/checkout");
 		if (!ep) throw new Error("Endpoint not found");

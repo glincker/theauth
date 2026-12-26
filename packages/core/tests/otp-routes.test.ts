@@ -195,7 +195,12 @@ describe("twoFactor OTP method", () => {
 });
 
 describe("password reset with OTP", () => {
-	async function setup() {
+	async function setup(
+		overrides: {
+			service?: ReturnType<typeof createOtpService>;
+			waitUntil?: (promise: Promise<unknown>) => void;
+		} = {},
+	) {
 		const db = await testDb();
 		const sessionManager = createSessionManager({ secret: SESSION_SECRET }, db);
 		const { service, sent } = makeService();
@@ -203,7 +208,8 @@ describe("password reset with OTP", () => {
 			{
 				sendResetEmail: async () => undefined,
 				resetUrl: "https://app.example.com/reset",
-				otp: { service },
+				otp: { service: overrides.service ?? service },
+				waitUntil: overrides.waitUntil,
 			},
 			db,
 			sessionManager,
@@ -267,6 +273,38 @@ describe("password reset with OTP", () => {
 		expect(wrong.success).toBe(false);
 		if (!wrong.success) expect(wrong.error.code).toBe("INVALID_CODE");
 	});
+
+	it("answers a locked known account and an unknown one the same way", async () => {
+		const { module, sent } = await setup();
+		await module.requestResetOtp("alice@example.com");
+		const wrong = sent[0]?.code === "000000" ? "111111" : "000000";
+		const attempt = async (email: string) => {
+			const res = await module.handleRequest(
+				new Request("http://localhost/auth/reset-password/otp", {
+					method: "POST",
+					body: JSON.stringify({ email, code: wrong, password: "NewPassword1!" }),
+				}),
+			);
+			return [res?.status, await res?.text()];
+		};
+		for (let i = 0; i < 4; i++) {
+			expect(await attempt("alice@example.com")).toEqual(await attempt("ghost@example.com"));
+		}
+	});
+
+	it("hands the OTP send to waitUntil instead of awaiting it", async () => {
+		const pending: Promise<unknown>[] = [];
+		const service = createOtpService({
+			senders: { email: { send: () => new Promise<void>(() => undefined) } },
+			secret: "s3cret",
+		});
+		const { module } = await setup({ service, waitUntil: (p) => pending.push(p) });
+		expect(await module.requestResetOtp("alice@example.com")).toEqual({
+			success: true,
+			data: { sent: true },
+		});
+		expect(pending).toHaveLength(1);
+	}, 2000);
 
 	it("serves the OTP routes and keeps them off without config", async () => {
 		const { module, sent } = await setup();

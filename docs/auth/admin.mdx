@@ -85,6 +85,8 @@ const { session, impersonating } = await theauth.admin!.impersonate('admin_abc',
 await theauth.admin!.stopImpersonation(session.token);
 ```
 
+An impersonation session gets `403` when it tries to approve a device, create or rotate an API key, register a passkey, set up TOTP, create an agent or rotate its token, register a device, create an enrollment token, add a device credential, link a SPIFFE ID, change an agent or device, create a delegation, mint an agent registration token, connect a vault provider or grant vault consent, authorize an MCP client or change the username. The same applies to creating an organization, inviting, adding or changing a member or role, accepting an invitation, upgrading a guest account, resuming a device and issuing a device bundle.
+
 `impersonate` throws if `allowImpersonation` is `false`, if no session manager is configured, or if the first argument is not in `adminUserIds`. The session ends after `impersonationTtlSeconds`, or after `auth.session.maxAge` if that is shorter, and the returned `session.expiresAt` says when.
 
 ## Force password reset

@@ -318,6 +318,7 @@ export async function createTokenVault(config: TokenVaultConfig): Promise<TokenV
 				tokenType: "Bearer",
 				expiresAt: row.expiresAt ? row.expiresAt.getTime() : null,
 				scopes: [...input.scopes],
+				tokenScopes: [...row.scopes],
 			},
 		};
 	}

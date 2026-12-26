@@ -4,7 +4,7 @@ description: Skip two-factor auth on verified devices via createTrustedDeviceMod
 icon: shield-halved
 ---
 
-The trusted device module lets you mark a device as trusted after a user completes two-factor authentication, then skip 2FA on subsequent sign-ins from that device. Trust is stored against an HMAC-signed fingerprint, not a plain device ID, so it cannot be guessed or forged. It is a standalone module, you call it yourself in your own sign-in flow, it does not wire into the `twoFactor` plugin automatically.
+The trusted device module lets you mark a device as trusted after a user completes two-factor authentication, then skip 2FA on subsequent sign-ins from that device. Trust is stored against an HMAC of a random device cookie and request headers. It is a standalone module, you call it yourself in your own sign-in flow, it does not wire into the `twoFactor` plugin automatically.
 
 <Note>
   If you want trusted devices wired into sign-in for you, turn on `signInGate.trustedDevice` instead. The [sign-in gate](/sign-in-gate) issues the device cookie, skips the second factor and adds list and revoke routes. This page covers the standalone module.
@@ -32,7 +32,7 @@ const trustedDevice = createTrustedDeviceModule( // [!code highlight]
 
 ## Fingerprint a request
 
-`generateFingerprint` derives a stable, HMAC-protected fingerprint from the `user-agent`, `accept-language`, `accept-encoding`, and `accept` request headers. The same header values always produce the same fingerprint, and a browser update that changes them produces a new one:
+`generateFingerprint` is an HMAC over the `theauth_device` cookie and the `user-agent`, `accept-language`, `accept-encoding`, and `accept` headers. Set the cookie from `createDeviceCookie()` once the user completes 2FA, then fingerprint the requests that carry it. Without the cookie the result is random and never matches.
 
 ```typescript
 const fingerprint = await trustedDevice.generateFingerprint(request);
@@ -43,11 +43,15 @@ const fingerprint = await trustedDevice.generateFingerprint(request);
 After the user completes 2FA, call `trustDevice` to mark their device. It returns the trust record's id (calling it again for the same fingerprint refreshes the expiry and returns the same id). Note that `isTrusted` looks devices up by user and fingerprint, not by this id, so the id is only useful if you want to keep a handle on the record, for example in a long-lived cookie:
 
 ```typescript title="Trust after 2FA (server)"
-// After verifying the 2FA code:
-const fingerprint = await trustedDevice.generateFingerprint(request);
-const deviceId = await trustedDevice.trustDevice(user.id, fingerprint);
-
-response.setCookie('td_id', deviceId, { maxAge: 30 * 24 * 60 * 60, httpOnly: true });
+// After verifying the 2FA code. Keep the cookie the browser already has, if any.
+const headers = new Headers(request.headers);
+if (!headers.get('cookie')?.includes('theauth_device=')) {
+  const cookie = trustedDevice.createDeviceCookie();
+  response.headers.append('set-cookie', cookie);
+  headers.set('cookie', cookie.split(';')[0] ?? '');
+}
+const fingerprint = await trustedDevice.generateFingerprint(new Request(request.url, { headers }));
+await trustedDevice.trustDevice(user.id, fingerprint);
 ```
 
 ## Check whether a device is trusted

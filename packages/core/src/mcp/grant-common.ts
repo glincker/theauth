@@ -16,7 +16,7 @@ export async function resolveAuthenticatedClient(
 	clientId: string,
 	auth: GrantClientAuth,
 ): Promise<Result<McpClient>> {
-	const client = await resolveClient(ctx, clientId);
+	const client = await resolveClient(ctx, clientId, { storedOnly: true });
 	if (!client) {
 		return { success: false, error: { code: "INVALID_CLIENT", message: "Unknown client_id" } };
 	}

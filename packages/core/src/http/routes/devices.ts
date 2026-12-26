@@ -18,6 +18,7 @@ import type {
 } from "../../device/types.js";
 import { HookBlockedError } from "../../hooks/safety.js";
 import type { Permission } from "../../types.js";
+import { noImpersonation } from "../lasting-secret.js";
 import {
 	created,
 	errorResponse,
@@ -360,7 +361,7 @@ export const deviceAdminRoutes: HttpRoute[] = [
 		path: "/devices",
 		body: RegisterDeviceSchema,
 		summary: "Register a device",
-		handle: registerDevice,
+		handle: noImpersonation(registerDevice),
 	},
 	{
 		...admin,
@@ -375,7 +376,7 @@ export const deviceAdminRoutes: HttpRoute[] = [
 		path: "/devices/enrollment-tokens",
 		body: EnrollmentTokenInputSchema,
 		summary: "Create a claim code or bulk enrollment token",
-		handle: createEnrollmentToken,
+		handle: noImpersonation(createEnrollmentToken),
 	},
 	{
 		...admin,
@@ -404,7 +405,7 @@ export const deviceAdminRoutes: HttpRoute[] = [
 		path: "/devices/:id",
 		body: UpdateDeviceSchema,
 		summary: "Update a device (name, groups, permissions, metadata)",
-		handle: updateDevice,
+		handle: noImpersonation(updateDevice),
 	},
 	{
 		...admin,
@@ -426,7 +427,7 @@ export const deviceAdminRoutes: HttpRoute[] = [
 		method: "POST",
 		path: "/devices/:id/resume",
 		summary: "Resume a suspended device",
-		handle: stateRoute("resume"),
+		handle: noImpersonation(stateRoute("resume")),
 	},
 	{
 		...admin,
@@ -434,7 +435,7 @@ export const deviceAdminRoutes: HttpRoute[] = [
 		path: "/devices/:id/credentials",
 		body: DeviceCredentialInputSchema,
 		summary: "Add a device credential",
-		handle: addCredential,
+		handle: noImpersonation(addCredential),
 	},
 	{
 		...admin,
@@ -449,6 +450,6 @@ export const deviceAdminRoutes: HttpRoute[] = [
 		path: "/devices/:id/bundle",
 		body: BundleRequestSchema,
 		summary: "Issue a signed offline policy bundle for a device",
-		handle: issueBundle,
+		handle: noImpersonation(issueBundle),
 	},
 ];

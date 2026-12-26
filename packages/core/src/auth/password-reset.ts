@@ -365,12 +365,17 @@ export function createPasswordResetModule(
 
 		// Cooldown, lockout and delivery failures are swallowed so the caller cannot
 		// tell a throttled known account from an unknown one.
-		const sent = await otpConfig.service.send({
+		const sending = otpConfig.service.send({
 			purpose: "reset-password",
 			channel: otpConfig.channel ?? "email",
 			identifier: normalizedEmail,
 		});
-		return { success: true, data: { sent: sent.success } };
+		// Same reason as requestReset: an awaited send shows which accounts exist.
+		if (config.waitUntil) {
+			config.waitUntil(sending.catch(() => undefined));
+			return { success: true, data: { sent: true } };
+		}
+		return { success: true, data: { sent: (await sending).success } };
 	}
 
 	async function resetPasswordWithOtp(
@@ -466,9 +471,7 @@ export function createPasswordResetModule(
 			}
 			const result = await resetPasswordWithOtp(b.email, b.code, b.password);
 			if (!result.success) {
-				if (result.error.details?.locked === true) {
-					return jsonResponse({ error: "Too many attempts. Try again later." }, 429);
-				}
+				// A lockout only happens for an account with a code, so it answers like a wrong code.
 				return jsonResponse({ error: result.error.message }, 400);
 			}
 			return new Response(null, { status: 204 });

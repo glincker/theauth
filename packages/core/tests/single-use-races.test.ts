@@ -88,7 +88,7 @@ async function oidcSetup() {
 	const race = lockstep(await memoryDb());
 	const { privateKey } = await jose.generateKeyPair("RS256", { extractable: true });
 	const mod = createOidcProviderModule(
-		{ issuer: "https://auth.test.com", signingKey: privateKey as CryptoKey },
+		{ requireConsent: false, issuer: "https://auth.test.com", signingKey: privateKey as CryptoKey },
 		race.db,
 		async (userId) => ({ sub: userId }),
 	);

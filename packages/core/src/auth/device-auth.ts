@@ -197,6 +197,10 @@ export function createDeviceAuthModule(config: DeviceAuthConfig): DeviceAuthModu
 	}
 
 	async function requestCode(request: DeviceCodeRequest = {}): Promise<DeviceCodeResponse> {
+		const { clientId, scope } = request;
+		if (config.validateClient && !(await config.validateClient(clientId, { scope }))) {
+			throw new DeviceAuthError("invalid_client", "Unknown client");
+		}
 		const deviceCode = generateDeviceCode();
 		const userCode = generateUserCode(segmentLength);
 		const deviceHash = await sha256(deviceCode);
@@ -254,6 +258,17 @@ export function createDeviceAuthModule(config: DeviceAuthConfig): DeviceAuthModu
 		return grant;
 	}
 
+	async function lookup(
+		userCode: string,
+		actorId: string,
+	): Promise<{ clientId?: string; scope?: string }> {
+		const { grant } = await lookupByUserCode(userCode, actorId);
+		if (grant.state !== "pending") {
+			throw new DeviceAuthError("already_handled", `Device code already ${grant.state}`);
+		}
+		return { clientId: grant.clientId, scope: grant.scope };
+	}
+
 	async function authorize(userCode: string, userId: string): Promise<void> {
 		const grant = await resolve(userCode, userId, "authorized", userId);
 		await emit({ type: "device.approved", userId, clientId: grant.clientId });
@@ -270,7 +285,13 @@ export function createDeviceAuthModule(config: DeviceAuthConfig): DeviceAuthModu
 
 	async function handleCode(request: Request): Promise<Response> {
 		const body = await parseBody(request);
-		const res = await requestCode({ clientId: str(body.client_id), scope: str(body.scope, 512) });
+		let res: DeviceCodeResponse;
+		try {
+			res = await requestCode({ clientId: str(body.client_id), scope: str(body.scope, 512) });
+		} catch (err) {
+			if (err instanceof DeviceAuthError) return oauthError(err.code, err.message);
+			throw err;
+		}
 		return json({
 			device_code: res.deviceCode,
 			user_code: res.userCode,
@@ -337,20 +358,23 @@ export function createDeviceAuthModule(config: DeviceAuthConfig): DeviceAuthModu
 			throw err;
 		}
 		await emit({ type: "device.token_issued", userId, clientId: grant.clientId });
+		// `null` means the issued token does not enforce the scope, so do not claim it.
+		const scope = token.scope === undefined ? grant.scope : token.scope;
 		return json({
 			...base,
 			access_token: token.accessToken,
 			token_type: token.tokenType ?? "Bearer",
 			...(token.expiresIn !== undefined ? { expires_in: token.expiresIn } : {}),
 			...(token.refreshToken ? { refresh_token: token.refreshToken } : {}),
-			...(grant.scope ? { scope: grant.scope } : {}),
+			...(scope ? { scope } : {}),
 		});
 	}
 
-	async function handleAuthorize(
+	/** Signed-in, same-origin JSON callers only. Answers with the refusal otherwise. */
+	async function approver(
 		request: Request,
 		opts: { user?: { id: string } | null },
-	): Promise<Response> {
+	): Promise<{ id: string } | Response> {
 		// Cross-site approval would let an attacker bind a victim's session to
 		// the attacker's device code. Browsers always send Origin on cross-site POSTs.
 		const origin = request.headers.get("origin");
@@ -371,6 +395,39 @@ export function createDeviceAuthModule(config: DeviceAuthConfig): DeviceAuthModu
 		if (!user) {
 			return oauthError("login_required", "Sign in to approve this device", 401);
 		}
+		return user;
+	}
+
+	function decisionError(err: unknown): Response {
+		if (err instanceof DeviceAuthError) {
+			const status = err.code === "too_many_attempts" ? 429 : 400;
+			return oauthError("invalid_request", err.message, status);
+		}
+		return oauthError("server_error", "Authorization failed", 500);
+	}
+
+	async function handleLookup(
+		request: Request,
+		opts: { user?: { id: string } | null },
+	): Promise<Response> {
+		const user = await approver(request, opts);
+		if (user instanceof Response) return user;
+		const userCode = str((await parseBody(request)).user_code, 64);
+		if (!userCode) return oauthError("invalid_request", "Missing user_code");
+		try {
+			const grant = await lookup(userCode, user.id);
+			return json({ client_id: grant.clientId ?? null, scope: grant.scope ?? null });
+		} catch (err) {
+			return decisionError(err);
+		}
+	}
+
+	async function handleAuthorize(
+		request: Request,
+		opts: { user?: { id: string } | null },
+	): Promise<Response> {
+		const user = await approver(request, opts);
+		if (user instanceof Response) return user;
 
 		const body = await parseBody(request);
 		const userCode = str(body.user_code, 64);
@@ -388,11 +445,7 @@ export function createDeviceAuthModule(config: DeviceAuthConfig): DeviceAuthModu
 			await authorize(userCode, user.id);
 			return json({ authorized: true });
 		} catch (err) {
-			if (err instanceof DeviceAuthError) {
-				const status = err.code === "too_many_attempts" ? 429 : 400;
-				return oauthError("invalid_request", err.message, status);
-			}
-			return oauthError("server_error", "Authorization failed", 500);
+			return decisionError(err);
 		}
 	}
 
@@ -404,11 +457,12 @@ export function createDeviceAuthModule(config: DeviceAuthConfig): DeviceAuthModu
 		if (request.method !== "POST") return null;
 		if (pathname.endsWith("/auth/device/code")) return handleCode(request);
 		if (pathname.endsWith("/auth/device/token")) return handleToken(request);
+		if (pathname.endsWith("/auth/device/lookup")) return handleLookup(request, opts);
 		if (pathname.endsWith("/auth/device/authorize")) return handleAuthorize(request, opts);
 		return null;
 	}
 
-	return { requestCode, checkAuthorization, authorize, deny, handleRequest };
+	return { requestCode, checkAuthorization, lookup, authorize, deny, handleRequest };
 }
 
 export type DeviceAuthPluginConfig = Omit<DeviceAuthConfig, "resolveUser">;
@@ -437,6 +491,8 @@ export function deviceAuth(config: DeviceAuthPluginConfig): TheAuthPlugin {
 								});
 								return {
 									accessToken: token,
+									// A session token carries the user's full access, whatever was asked for.
+									scope: null,
 									expiresIn: Math.max(
 										Math.floor((session.expiresAt.getTime() - Date.now()) / 1000),
 										1,
@@ -468,6 +524,17 @@ export function deviceAuth(config: DeviceAuthPluginConfig): TheAuthPlugin {
 				path: "/auth/device/token",
 				metadata: { description: "Poll for device authorization status (RFC 8628)" },
 				handler: (request) => delegate(request),
+			});
+
+			ctx.addEndpoint({
+				method: "POST",
+				path: "/auth/device/lookup",
+				metadata: {
+					description: "Signed-in user reads the client and scope behind a user code",
+					rateLimit: { window: 60, max: 30 },
+				},
+				handler: async (request, endpointCtx) =>
+					delegate(request, await endpointCtx.getUser(request)),
 			});
 
 			ctx.addEndpoint({

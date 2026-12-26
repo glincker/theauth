@@ -1,3 +1,4 @@
+import { isUserAccessEnded } from "../auth/user-revocation.js";
 import type { Database } from "../db/database.js";
 import type { TheAuthLogger } from "../observability/types.js";
 import { bannedAwareResolveUserId } from "../session/banned.js";
@@ -210,6 +211,14 @@ export function createMcpModule(params: McpModuleParams): McpAuthModule {
 	// Build the context shared by all handlers
 	const ctx: McpAuthContext = {
 		config: resolvedConfig,
+		...(params.auth
+			? {
+					isUserAccessEnded: (
+						(db) => (id: string) =>
+							isUserAccessEnded(db, id)
+					)(params.auth.db),
+				}
+			: {}),
 		storeClient: required("storeClient"),
 		findClient: async (clientId) => {
 			await preRegistered;

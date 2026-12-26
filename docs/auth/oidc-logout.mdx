@@ -106,6 +106,7 @@ const result = await provider.authorize({
   responseType: "code",
   scope: "openid",
   userId: session.userId,
+  consentGranted: true, // from your own record of this user's approval
   sessionId: session.id, // indexed for logout
 });
 ```

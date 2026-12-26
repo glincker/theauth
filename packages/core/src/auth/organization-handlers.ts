@@ -3,6 +3,7 @@ import { mayGrantRole, mayManageMember } from "./organization-grant.js";
 import { errorResponse, jsonResponse } from "./organization-helpers.js";
 import type { OrgConfig, OrgModule } from "./organization-types.js";
 import type { ModuleRequestDeps } from "./request-user.js";
+import { impersonationRefused } from "./request-user.js";
 
 /** The permission a route needs. Undefined means membership is enough. */
 function requiredPermission(method: string, subPath: string): string | undefined {
@@ -415,6 +416,10 @@ export function createOrgHandlers(
 		if (pathname !== "/auth/org" && !pathname.startsWith("/auth/org/")) return null;
 		const actor = await resolveHandlerActor(request, guard.deps, guard.config);
 		if (actor.kind === "denied") return actor.response;
+		// Creating, inviting, accepting and role changes outlive an impersonation session.
+		const method = request.method.toUpperCase();
+		const grants = method === "POST" || method === "PATCH";
+		if (grants && (await guard.deps.isImpersonation?.(request))) return impersonationRefused();
 		return route(request, actor.kind === "user" ? actor.userId : null);
 	}
 

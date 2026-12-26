@@ -7,6 +7,8 @@ export interface DeviceTokenGrant {
 	tokenType?: string;
 	expiresIn?: number;
 	refreshToken?: string;
+	/** Scope to report to the device. Omitted: the requested one. `null`: none. */
+	scope?: string | null;
 }
 
 export interface DeviceGrantContext {
@@ -28,6 +30,11 @@ export interface DeviceAuthConfig {
 	resolveUser?: (request: Request) => Promise<{ id: string } | null>;
 	/** Mint the credential returned to the device after approval. Throw a `SignInGateError` to answer the poll with a gate challenge instead. */
 	issueToken?: (userId: string, context: DeviceGrantContext) => Promise<DeviceTokenGrant>;
+	/** Refuse unknown clients at `POST /auth/device/code`. Default: every `client_id` is accepted. */
+	validateClient?: (
+		clientId: string | undefined,
+		context: { scope?: string },
+	) => boolean | Promise<boolean>;
 	/** Wrong user codes one approving user may try per window (default: 5). */
 	userCodeAttemptLimit?: number;
 	/** Window for the attempt limit, seconds (default: 900). */
@@ -70,11 +77,13 @@ export interface DeviceAuthModule {
 	requestCode(request?: DeviceCodeRequest): Promise<DeviceCodeResponse>;
 	/** Check if user has authorized (does not consume the grant) */
 	checkAuthorization(deviceCode: string): Promise<DeviceAuthStatus>;
+	/** What a pending user code asks for, to show before approval. Wrong codes spend `actorId`'s attempts. */
+	lookup(userCode: string, actorId: string): Promise<DeviceGrantContext>;
 	/** Approve a user code as `userId`. Callers must have authenticated `userId` themselves. */
 	authorize(userCode: string, userId: string): Promise<void>;
 	/** Deny a user code. Pass the acting user id so failed guesses are rate limited per user. */
 	deny(userCode: string, actorId?: string): Promise<void>;
-	/** Handle the three device endpoints. Returns null for other paths. `opts.user` overrides `config.resolveUser` (the plugin passes its session user). */
+	/** Handle the device endpoints. Returns null for other paths. `opts.user` overrides `config.resolveUser` (the plugin passes its session user). */
 	handleRequest(
 		request: Request,
 		opts?: { user?: { id: string } | null },
@@ -82,7 +91,12 @@ export interface DeviceAuthModule {
 }
 
 export class DeviceAuthError extends Error {
-	readonly code: "invalid_user_code" | "expired" | "already_handled" | "too_many_attempts";
+	readonly code:
+		| "invalid_user_code"
+		| "invalid_client"
+		| "expired"
+		| "already_handled"
+		| "too_many_attempts";
 	constructor(code: DeviceAuthError["code"], message: string) {
 		super(message);
 		this.name = "DeviceAuthError";

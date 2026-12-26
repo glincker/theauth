@@ -1,6 +1,7 @@
 import { HookBlockedError } from "../../hooks/safety.js";
 import { AgentIntrospectionSchema } from "../../openapi-schemas.js";
 import type { AgentFilter, CreateAgentInput, Permission, UpdateAgentInput } from "../../types.js";
+import { noImpersonation } from "../lasting-secret.js";
 import {
 	created,
 	errorResponse,
@@ -190,7 +191,7 @@ export const agentRoutes: HttpRoute[] = [
 		group: "management",
 		body: CreateAgentSchema,
 		summary: "Create an agent",
-		handle: createAgent,
+		handle: noImpersonation(createAgent),
 	},
 	{
 		method: "GET",
@@ -207,7 +208,7 @@ export const agentRoutes: HttpRoute[] = [
 		group: "management",
 		body: UpdateAgentSchema,
 		summary: "Update an agent",
-		handle: updateAgent,
+		handle: noImpersonation(updateAgent),
 	},
 	{
 		method: "DELETE",
@@ -224,7 +225,7 @@ export const agentRoutes: HttpRoute[] = [
 		group: "management",
 		body: RotateAgentSchema,
 		summary: "Rotate an agent token, optionally rebinding it to a key (body optional)",
-		handle: rotateAgent,
+		handle: noImpersonation(rotateAgent),
 	},
 	{
 		method: "POST",

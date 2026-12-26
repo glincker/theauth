@@ -14,7 +14,7 @@ import type {
 } from "./passkey-types.js";
 import { PasskeyError } from "./passkey-types.js";
 import type { ModuleRequestDeps } from "./request-user.js";
-import { authenticationRequired, requestUserId } from "./request-user.js";
+import { authenticationRequired, impersonationRefused, requestUserId } from "./request-user.js";
 
 export type { PasskeyConfig, PasskeyCredential, PasskeyModule } from "./passkey-types.js";
 export { PASSKEY_ERROR, PasskeyError } from "./passkey-types.js";
@@ -104,6 +104,7 @@ export function createPasskeyModule(
 			// Registration binds a credential to the signed-in user, never to a body `userId`.
 			const userId = await requestUserId(request, deps.resolveUser);
 			if (!userId) return authenticationRequired();
+			if (await deps.isImpersonation?.(request)) return impersonationRefused();
 			const body = await parseBody(request);
 			const userName = typeof body.userName === "string" ? body.userName : null;
 			if (!userName) return jsonResponse({ error: "userName required" }, 400);
@@ -126,6 +127,7 @@ export function createPasskeyModule(
 		) {
 			const userId = await requestUserId(request, deps.resolveUser);
 			if (!userId) return authenticationRequired();
+			if (await deps.isImpersonation?.(request)) return impersonationRefused();
 			const body = await parseBody(request);
 
 			const resp = body.response as Parameters<PasskeyModule["verifyRegistration"]>[1] | undefined;

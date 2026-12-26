@@ -1,5 +1,5 @@
 ---
-"@glinr/theauth": patch
+"@glinr/theauth": major
 ---
 
 Tighten authorization constraint checks.

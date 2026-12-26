@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { generateCodeVerifier } from "../auth/oauth/pkce.js";
+import { impersonationRefused, isImpersonationRequest } from "../auth/request-user.js";
 import type { ResolvedUser } from "../auth/types.js";
 import { constantTimeEqual, randomBytesHex, sha256 } from "../crypto/web-crypto.js";
 import { agents } from "../db/schema.js";
@@ -63,6 +64,9 @@ export function tokenVault(config: TokenVaultPluginConfig): TheAuthPlugin {
 				async handler(request, ectx) {
 					const user = await ectx.getUser(request);
 					if (!user) return json({ error: "Unauthorized" }, 401);
+					if (await isImpersonationRequest(request, ctx.sessionManager)) {
+						return impersonationRefused();
+					}
 					const body = await parseBody(request);
 					if (!body.ok) return body.response;
 					const providerId = body.data.provider;
@@ -91,6 +95,9 @@ export function tokenVault(config: TokenVaultPluginConfig): TheAuthPlugin {
 				path: "/auth/vault/callback/:provider",
 				metadata: { requireAuth: true, rateLimit: { window: 60, max: 30 } },
 				async handler(request, ectx) {
+					if (await isImpersonationRequest(request, ctx.sessionManager)) {
+						return impersonationRefused();
+					}
 					const url = new URL(request.url);
 					const providerId = url.searchParams.get("_param_provider");
 					const code = url.searchParams.get("code");
@@ -189,6 +196,9 @@ export function tokenVault(config: TokenVaultPluginConfig): TheAuthPlugin {
 				async handler(request, ectx) {
 					const user = await ectx.getUser(request);
 					if (!user) return json({ error: "Unauthorized" }, 401);
+					if (await isImpersonationRequest(request, ctx.sessionManager)) {
+						return impersonationRefused();
+					}
 					const body = await parseBody(request);
 					if (!body.ok) return body.response;
 					const { agentId, provider, scopes, delegationChainId, expiresAt } = body.data;

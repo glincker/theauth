@@ -1,7 +1,7 @@
 /** Tests for TOTP two-factor authentication. */
 
 import { createHmac } from "node:crypto";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TotpModule } from "../src/auth/totp.js";
 import { createTotpModule } from "../src/auth/totp.js";
 import type { Database } from "../src/db/database.js";
@@ -223,7 +223,13 @@ describe("createTotpModule: verify", () => {
 	let totp: TotpModule;
 	let secret: string;
 
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
 	beforeEach(async () => {
+		// Pinned mid step, so a 30 second boundary cannot fall between making a code and checking it.
+		vi.useFakeTimers({ toFake: ["Date"], now: 1_750_000_005_000 });
 		db = await createTestDb();
 		totp = createTotpModule({}, db);
 		const setup = await totp.setup(TEST_USER_ID);

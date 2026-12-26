@@ -136,6 +136,7 @@ export function createStripeModule(
 			customer: string | null;
 			subscription: string | null;
 			client_reference_id: string | null;
+			payment_link?: string | null;
 			metadata: Record<string, string> | null;
 		};
 
@@ -143,17 +144,22 @@ export function createStripeModule(
 		const subscriptionId = session.subscription;
 		if (!customerId || !subscriptionId) return;
 
-		// Resolve userId, prefer client_reference_id, fall back to DB lookup
-		let userId: string | null = session.client_reference_id ?? null;
-		if (!userId) {
-			const user = await findUserByCustomerId(customerId);
-			userId = user?.id ?? null;
+		// The customer id wins. client_reference_id can be chosen by the buyer (Payment Links, pricing
+		// tables), so it is opt-in and only names a user who has no other customer yet.
+		let userRow = await findUserByCustomerId(customerId);
+		if (
+			!userRow &&
+			config.allowClientReferenceId === true &&
+			!session.payment_link &&
+			session.client_reference_id
+		) {
+			userRow = await getUserRow(session.client_reference_id);
 		}
-		if (!userId) return;
+		if (!userRow) return;
+		if (userRow.stripeCustomerId && userRow.stripeCustomerId !== customerId) return;
 
-		// Persist the customer ID if it is not yet linked
-		const userRow = await getUserRow(userId);
-		if (!userRow?.stripeCustomerId) {
+		const userId = userRow.id;
+		if (!userRow.stripeCustomerId) {
 			await updateUser(userId, { stripeCustomerId: customerId, updatedAt: new Date() });
 		}
 

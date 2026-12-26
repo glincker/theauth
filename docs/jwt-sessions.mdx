@@ -73,7 +73,7 @@ if (result.success) {
 // The old refresh token is marked used (rotation)
 ```
 
-A refresh issues a new pair for the same user ID. The new access token carries `sub` and your `customClaims` output, but not the `email` or `name` from the original `createSession` call. Errors are `REFRESH_TOKEN_NOT_FOUND`, `REFRESH_TOKEN_USED`, and `REFRESH_TOKEN_EXPIRED`. Presenting an already-used refresh token fails but does not revoke the user's other refresh tokens.
+A refresh issues a new pair for the same user ID. The new access token carries `sub` and your `customClaims` output, but not the `email` or `name` from the original `createSession` call. Errors are `REFRESH_TOKEN_NOT_FOUND`, `REFRESH_TOKEN_USED`, and `REFRESH_TOKEN_EXPIRED`. Presenting a rotated refresh token again, before it would have expired, fails and ends all of that user's refresh tokens, because it means two holders have it. This happens once: replaying an old token afterwards does not end a later sign-in.
 
 ### Revoke
 

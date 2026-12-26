@@ -35,6 +35,7 @@ export const SSO_ERROR = {
 	OIDC_NONCE_MISMATCH: "OIDC_NONCE_MISMATCH",
 	OIDC_STATE_INVALID: "OIDC_STATE_INVALID",
 	OIDC_MISSING_EMAIL: "OIDC_MISSING_EMAIL",
+	EMAIL_DOMAIN_MISMATCH: "SSO_EMAIL_DOMAIN_MISMATCH",
 	STATE_EXPIRED: "SSO_STATE_EXPIRED",
 	RATE_LIMITED: "SSO_RATE_LIMITED",
 	CONNECTION_ROUTE_FORBIDDEN: "SSO_CONNECTION_ROUTE_FORBIDDEN",
@@ -50,6 +51,8 @@ export interface SsoConfig {
 	/** Lifetime of a pending SAML AuthnRequest in seconds (default: 600). */
 	samlRequestTtlSeconds?: number;
 	oidc?: OidcProvider[];
+	/** Accept any address the provider asserts, not only ones in the connection domain (default: false). */
+	allowAnyEmailDomain?: boolean;
 	/** TTL in seconds of `generateState` tokens (default: 300) and HTTP OIDC sign-ins (default: 600). */
 	stateTtlSeconds?: number;
 	/** Rate limit: max SSO attempts per IP per window (default: 10) */
@@ -176,7 +179,7 @@ export interface SsoModule {
 		code: string,
 		expectedNonce?: string,
 		clientKey?: string,
-	) => Promise<{ user: { id: string; email: string; name?: string }; orgId: string }>;
+	) => Promise<SsoIdentity>;
 	/** Every SSO route, including connection management. See `SsoConfig.authorizeConnectionRoutes`. */
 	handleRequest: (request: Request) => Promise<Response | null>;
 	/** Only the SAML and OIDC login and callback routes. Returns null for connection routes. */
@@ -195,9 +198,13 @@ export interface SamlResponseOptions {
 	expectedRequestId?: string;
 }
 
-export interface SamlLoginResult {
-	user: { id: string; email: string; name?: string };
+export interface SsoIdentity {
+	/** `emailVerified`: the OIDC `email_verified` claim, or for SAML an address inside the connection domain. */
+	user: { id: string; email: string; name?: string; emailVerified: boolean };
 	orgId: string;
+}
+
+export interface SamlLoginResult extends SsoIdentity {
 	/** SessionIndex from the verified AuthnStatement, for single logout. */
 	sessionIndex?: string;
 	/** The application relay state passed to `getSamlAuthUrl`, if any. */
@@ -275,4 +282,18 @@ export function rowToConnection(row: {
 		enabled: row.enabled === 1,
 		createdAt: row.createdAt,
 	};
+}
+
+/** True when the address is in exactly the connection's domain. Subdomains do not count. */
+export function emailInDomain(email: string, domain: string): boolean {
+	const at = email.lastIndexOf("@");
+	return at > 0 && email.slice(at + 1).toLowerCase() === domain.toLowerCase();
+}
+
+export function assertEmailDomain(email: string, domain: string, allowAny?: boolean): void {
+	if (allowAny === true || emailInDomain(email, domain)) return;
+	throw new SsoError(
+		SSO_ERROR.EMAIL_DOMAIN_MISMATCH,
+		"The provider asserted an address outside the connection domain",
+	);
 }

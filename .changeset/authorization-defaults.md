@@ -1,5 +1,5 @@
 ---
-"@glinr/theauth": minor
+"@glinr/theauth": major
 "@glinr/theauth-gateway": minor
 "@glinr/theauth-cli": patch
 "@glinr/create-theauth-app": patch
@@ -22,7 +22,7 @@ Stricter authorization defaults. Several of these change what an existing setup 
 - Gateway `HEAD` requests match `GET` policies, and a protected `/admin/` policy also covers `/admin`.
 - A gateway behind TLS needs `agents.confirmation.dpop.resourceUrl` to verify DPoP proofs.
 - Creating an agent over HTTP with permissions answers 403 until `grantablePermissions` is set.
-- `@glinr/theauth-gateway` needs `@glinr/theauth` 2.2.0 or later.
+- `@glinr/theauth-gateway` needs `@glinr/theauth` 3.0.0 or later.
 - Every stored MCP client with another redirect scheme is refused at authorization, unless it is a client ID metadata document or listed in `preRegisteredClients`.
 - A2A handlers receive `{ agentId, taskStore }` as an added argument. Write tasks with `context.taskStore`: with `authenticate` set, a new task that a handler writes to its own store object or to `server.taskStore` has no owner and is refused.
 - `discoverInstance` fetches only public https hosts, so `http://localhost` no longer works.

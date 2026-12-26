@@ -362,6 +362,130 @@ describe("JwtSessionModule.refreshSession", () => {
 		expect(verified.data.userId).toBe(SAMPLE_USER.id);
 	});
 
+	it("a replay during rotation ends the new token too", async () => {
+		const first = await mod.createSession(SAMPLE_USER);
+		if (!first.success) throw new Error("create failed");
+		const second = await mod.refreshSession(first.data.refreshToken);
+		if (!second.success) throw new Error("refresh failed");
+
+		// Replay the first token just before the next rotation stores its row.
+		const realInsert = db.insert.bind(db);
+		let replayed = false;
+		(db as unknown as { insert: unknown }).insert = (table: typeof jwtRefreshTokens) => ({
+			values: async (row: typeof jwtRefreshTokens.$inferInsert) => {
+				if (!replayed) {
+					replayed = true;
+					await mod.refreshSession(first.data.refreshToken);
+				}
+				await realInsert(table).values(row);
+			},
+		});
+		const third = await mod.refreshSession(second.data.refreshToken);
+		(db as unknown as { insert: unknown }).insert = realInsert;
+		if (!third.success) throw new Error("refresh failed");
+
+		expect(replayed).toBe(true);
+		expect((await mod.refreshSession(third.data.refreshToken)).success).toBe(false);
+	});
+
+	it("keeps the winner when two refreshes race for one token", async () => {
+		const first = await mod.createSession(SAMPLE_USER);
+		if (!first.success) throw new Error("create failed");
+		const token = first.data.refreshToken;
+		// Hold both reads until each has seen the unused row, so the loser loses the claim itself.
+		const realSelect = db.select.bind(db);
+		let reads = 0;
+		let release = () => {};
+		const bothRead = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const held = () => ({
+			from: (table: typeof jwtRefreshTokens) => ({
+				where: async (condition: Parameters<typeof eq>[1]) => {
+					const found = await realSelect()
+						.from(table)
+						.where(condition as never);
+					if (table === jwtRefreshTokens && ++reads <= 2) {
+						if (reads === 2) release();
+						await bothRead;
+					}
+					return found;
+				},
+			}),
+		});
+		// Only the bare select() reads the token; selects with a column list pass through.
+		(db as unknown as { select: unknown }).select = (columns?: never) =>
+			columns ? realSelect(columns) : held();
+		const both = await Promise.all([mod.refreshSession(token), mod.refreshSession(token)]);
+		(db as unknown as { select: unknown }).select = realSelect;
+		const winners = both.flatMap((r) => (r.success ? [r.data.refreshToken] : []));
+		expect(winners).toHaveLength(1);
+		expect((await mod.refreshSession(winners[0] ?? "")).success).toBe(true);
+	});
+
+	it("rows deleted during a rotation end the new token", async () => {
+		const first = await mod.createSession(SAMPLE_USER);
+		if (!first.success) throw new Error("create failed");
+		const realInsert = db.insert.bind(db);
+		(db as unknown as { insert: unknown }).insert = (table: typeof jwtRefreshTokens) => ({
+			values: async (row: typeof jwtRefreshTokens.$inferInsert) => {
+				await db.delete(jwtRefreshTokens);
+				await realInsert(table).values(row);
+			},
+		});
+		const second = await mod.refreshSession(first.data.refreshToken);
+		(db as unknown as { insert: unknown }).insert = realInsert;
+		if (!second.success) throw new Error("refresh failed");
+		expect((await mod.refreshSession(second.data.refreshToken)).success).toBe(false);
+	});
+
+	it("a logout that loses to a refresh does not mark the row as a wipe", async () => {
+		const first = await mod.createSession(SAMPLE_USER);
+		if (!first.success) throw new Error("create failed");
+		const realUpdate = db.update.bind(db);
+		(db as unknown as { update: unknown }).update = (table: typeof jwtRefreshTokens) => ({
+			set: (values: Partial<typeof jwtRefreshTokens.$inferInsert>) => ({
+				where: async (condition: never) => {
+					// The refresh claims the row after logout read it.
+					await realUpdate(table).set({ used: true });
+					await realUpdate(table).set(values).where(condition);
+				},
+			}),
+		});
+		await mod.revokeSession(first.data.refreshToken);
+		(db as unknown as { update: unknown }).update = realUpdate;
+		const [row] = await db.select().from(jwtRefreshTokens);
+		expect(row?.expiresAt.getTime()).toBeGreaterThan(0);
+	});
+
+	it("a replay also expires a row the first wipe could not see", async () => {
+		const first = await mod.createSession(SAMPLE_USER);
+		if (!first.success) throw new Error("create failed");
+		await mod.refreshSession(first.data.refreshToken);
+		const [seen] = await db.select().from(jwtRefreshTokens);
+		if (!seen) throw new Error("no row");
+		const realUpdate = db.update.bind(db);
+		let late = false;
+		// Postgres READ COMMITTED: one UPDATE misses a row committed after its snapshot.
+		(db as unknown as { update: unknown }).update = (table: typeof jwtRefreshTokens) => ({
+			set: (values: Partial<typeof jwtRefreshTokens.$inferInsert>) => ({
+				where: async (condition: never) => {
+					await realUpdate(table).set(values).where(condition);
+					if (late) return;
+					late = true;
+					await db
+						.insert(jwtRefreshTokens)
+						.values({ ...seen, id: "late", tokenHash: "late", used: false });
+				},
+			}),
+		});
+		await mod.refreshSession(first.data.refreshToken);
+		(db as unknown as { update: unknown }).update = realUpdate;
+		expect(late).toBe(true);
+		const rows = await db.select().from(jwtRefreshTokens);
+		expect(rows.filter((r) => !r.used)).toEqual([]);
+	});
+
 	it("rejects an unknown refresh token", async () => {
 		const result = await mod.refreshSession("a".repeat(64));
 		expect(result.success).toBe(false);

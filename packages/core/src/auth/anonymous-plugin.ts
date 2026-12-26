@@ -4,6 +4,7 @@ import { json, parseBody } from "../plugin/helpers.js";
 import type { TheAuthPlugin } from "../plugin/types.js";
 import type { AnonymousAuthConfig } from "./anonymous.js";
 import { createAnonymousAuthModule } from "./anonymous.js";
+import { impersonationRefused, isImpersonationRequest } from "./request-user.js";
 
 export function anonymousAuth(config?: AnonymousAuthConfig): TheAuthPlugin {
 	return {
@@ -58,6 +59,10 @@ export function anonymousAuth(config?: AnonymousAuthConfig): TheAuthPlugin {
 					if (!user) {
 						return json({ error: "Authentication required" }, 401);
 					}
+					// The address set here signs the account in from then on.
+					if (await isImpersonationRequest(request, ctx.sessionManager)) {
+						return impersonationRefused();
+					}
 
 					const bodyResult = await parseBody(request);
 					if (!bodyResult.ok) return bodyResult.response;
@@ -75,7 +80,7 @@ export function anonymousAuth(config?: AnonymousAuthConfig): TheAuthPlugin {
 						return json({ upgraded: true });
 					} catch (err) {
 						const message = err instanceof Error ? err.message : "Upgrade failed";
-						const status = message.includes("not an anonymous user") ? 400 : 500;
+						const status = /not an anonymous user|Invalid email/.test(message) ? 400 : 500;
 						return json({ error: message }, status);
 					}
 				},

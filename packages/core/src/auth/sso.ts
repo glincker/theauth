@@ -43,7 +43,13 @@ import type {
 	SsoConnection,
 	SsoModule,
 } from "./sso-types.js";
-import { rowToConnection, SSO_ERROR, SsoError } from "./sso-types.js";
+import {
+	assertEmailDomain,
+	emailInDomain,
+	rowToConnection,
+	SSO_ERROR,
+	SsoError,
+} from "./sso-types.js";
 
 export function createSsoModule(
 	config: SsoConfig,
@@ -252,6 +258,9 @@ export function createSsoModule(
 				throw new SsoError(SSO_ERROR.SAML_REPLAY_DETECTED, "SAML assertion has already been used");
 			}
 			const { email, name } = parsed;
+			assertEmailDomain(email, conn.domain, config.allowAnyEmailDomain);
+			// SAML has no verification claim: the signed assertion vouches for its own domain only.
+			const emailVerified = emailInDomain(email, conn.domain);
 
 			const userIdHash = await sha256Raw(`${conn.providerId}:${email}`);
 			const userId = `saml_${toHex(userIdHash).slice(0, 32)}`;
@@ -264,7 +273,7 @@ export function createSsoModule(
 			});
 
 			return {
-				user: { id: userId, email, name },
+				user: { id: userId, email, name, emailVerified },
 				orgId: conn.orgId,
 				sessionIndex: parsed.sessionIndex,
 				relayState: appRelayState,
@@ -293,6 +302,7 @@ export function createSsoModule(
 		oidcProviders,
 		rateLimiter,
 		emitAudit,
+		allowAnyEmailDomain: config.allowAnyEmailDomain,
 	});
 	const { handleRequest, handleLoginRequest } = createSsoRouteHandlers(
 		{

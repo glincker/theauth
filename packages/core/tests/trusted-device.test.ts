@@ -59,9 +59,13 @@ function makeModule(
 }
 
 /** Build a minimal Request with a given User-Agent. */
-function makeRequest(ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"): Request {
+function makeRequest(
+	ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+	cookie = `theauth_device=${"a".repeat(64)}`,
+): Request {
 	return new Request("https://example.com", {
 		headers: {
+			cookie,
 			"user-agent": ua,
 			"accept-language": "en-US,en;q=0.9",
 			"accept-encoding": "gzip, deflate, br",
@@ -101,6 +105,27 @@ describe("createTrustedDeviceModule", () => {
 			const req = makeRequest();
 			const mod2 = createTrustedDeviceModule({ secret: "different-secret" }, db);
 			expect(await mod.generateFingerprint(req)).not.toBe(await mod2.generateFingerprint(req));
+		});
+	});
+
+	describe("device cookie", () => {
+		it("does not match a client that only copies the headers", async () => {
+			await mod.trustDevice(USER_A, await mod.generateFingerprint(makeRequest()));
+			for (const cookie of ["", `theauth_device=${"b".repeat(64)}`]) {
+				const copy = await mod.generateFingerprint(makeRequest(undefined, cookie));
+				expect(await mod.isTrusted(USER_A, copy)).toBe(false);
+			}
+		});
+
+		it("never matches without a cookie", async () => {
+			const bare = () => mod.generateFingerprint(makeRequest(undefined, ""));
+			expect(await bare()).not.toBe(await bare());
+		});
+
+		it("issues a random HttpOnly cookie", () => {
+			const a = mod.createDeviceCookie();
+			expect(a).toMatch(/^theauth_device=[0-9a-f]{64}; .*HttpOnly/);
+			expect(a).not.toBe(mod.createDeviceCookie());
 		});
 	});
 

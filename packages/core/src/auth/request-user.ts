@@ -25,6 +25,8 @@ export interface ModuleRequestDeps {
 	 * belongs to `userId`. Returns false when nothing was recorded. `createTheAuth` wires the session manager.
 	 */
 	recordStepUp?: (request: Request, method: AuthMethod, userId: string) => Promise<boolean>;
+	/** True for an admin impersonation session, which may not add credentials. */
+	isImpersonation?: (request: Request) => Promise<boolean>;
 }
 
 /** Auth adapter first, then the session token (Bearer header or session cookie). */
@@ -118,4 +120,11 @@ export async function isImpersonationRequest(
 		}
 	}
 	return false;
+}
+
+export function impersonationRefused(): Response {
+	return new Response(JSON.stringify({ error: "Not allowed while impersonating" }), {
+		status: 403,
+		headers: { "Content-Type": "application/json" },
+	});
 }

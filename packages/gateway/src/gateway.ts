@@ -1,5 +1,5 @@
 import type { InputSource, TheAuth, TrustedProxyConfig } from "@glinr/theauth";
-import { INPUTS_HEADER, parseInputsHeader, resolveClientIp } from "@glinr/theauth";
+import { INPUTS_HEADER, parseInputsHeader, rateLimitIpKey, resolveClientIp } from "@glinr/theauth";
 import { authenticateAgent } from "./agent-auth.js";
 import { buildCorsHeaders, isOriginAllowed, isPreflight } from "./cors.js";
 import { authenticateMcp, metadataResponse, resolveMcp } from "./mcp-mode.js";
@@ -78,7 +78,7 @@ function rateLimitKey(
 ): string {
 	if (identity) return `agent:${identity.agentId}`;
 	const ip = extractClientIp(request, trustedProxy);
-	if (ip) return `ip:${ip}`;
+	if (ip) return `ip:${rateLimitIpKey(ip, trustedProxy?.ipv6Subnet)}`;
 	const h = request.headers;
 	const material = [
 		h.get("authorization") ?? "",

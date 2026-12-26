@@ -3,6 +3,7 @@ import { normalizeEmail } from "./normalize-email.js";
 import type { OrgConfig } from "./organization.js";
 import { createOrgModule } from "./organization.js";
 import { mayGrantRole, mayManageMember } from "./organization-grant.js";
+import { impersonationRefused, isImpersonationRequest } from "./request-user.js";
 
 export type { OrgConfig };
 
@@ -44,6 +45,9 @@ export function organization(config?: OrgConfig): TheAuthPlugin {
 					const user = await endpointCtx.getUser(request);
 					if (!user) {
 						return jsonResponse({ error: "Authentication required" }, 401);
+					}
+					if (await isImpersonationRequest(request, ctx.sessionManager)) {
+						return impersonationRefused();
 					}
 
 					const body = await parseBody(request);
@@ -106,6 +110,9 @@ export function organization(config?: OrgConfig): TheAuthPlugin {
 					const user = await endpointCtx.getUser(request);
 					if (!user) {
 						return jsonResponse({ error: "Authentication required" }, 401);
+					}
+					if (await isImpersonationRequest(request, ctx.sessionManager)) {
+						return impersonationRefused();
 					}
 
 					const url = new URL(request.url);
@@ -196,6 +203,9 @@ export function organization(config?: OrgConfig): TheAuthPlugin {
 					const user = await endpointCtx.getUser(request);
 					if (!user) {
 						return jsonResponse({ error: "Authentication required" }, 401);
+					}
+					if (await isImpersonationRequest(request, ctx.sessionManager)) {
+						return impersonationRefused();
 					}
 
 					const url = new URL(request.url);

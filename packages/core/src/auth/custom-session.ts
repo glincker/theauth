@@ -28,9 +28,11 @@
 import { eq } from "drizzle-orm";
 import type { Database } from "../db/database.js";
 import { sessions } from "../db/schema.js";
-import type { TheAuthPlugin } from "../plugin/types.js";
+import type { EndpointContext, TheAuthPlugin } from "../plugin/types.js";
 
 export interface CustomSessionConfig {
+	/** Keys a signed-in user may set through `PATCH /auth/session/fields`. Default: none. */
+	clientWritable?: string[];
 	/** Fields merged into every new session's metadata.custom on creation. */
 	defaultFields?: Record<string, unknown>;
 	/**
@@ -132,6 +134,22 @@ export function customSession(config: CustomSessionConfig = {}): TheAuthPlugin {
 
 		async init(ctx) {
 			const mod = createCustomSessionModule(config, ctx.db);
+			const writable = new Set(config.clientWritable ?? []);
+
+			/** Another user's session answers like a missing one. */
+			async function ownsSession(
+				request: Request,
+				endpointCtx: EndpointContext,
+				sessionId: string,
+			): Promise<boolean> {
+				const user = await endpointCtx.getUser(request);
+				if (!user) return false;
+				const [row] = await ctx.db
+					.select({ userId: sessions.userId })
+					.from(sessions)
+					.where(eq(sessions.id, sessionId));
+				return row?.userId === user.id;
+			}
 
 			ctx.addEndpoint({
 				method: "GET",
@@ -140,7 +158,7 @@ export function customSession(config: CustomSessionConfig = {}): TheAuthPlugin {
 					requireAuth: true,
 					description: "Get custom fields for the authenticated session",
 				},
-				async handler(request, _endpointCtx) {
+				async handler(request, endpointCtx) {
 					// Expect ?sessionId=<id> query param
 					const url = new URL(request.url);
 					const sessionId = url.searchParams.get("sessionId");
@@ -149,6 +167,9 @@ export function customSession(config: CustomSessionConfig = {}): TheAuthPlugin {
 					}
 
 					try {
+						if (!(await ownsSession(request, endpointCtx, sessionId))) {
+							return jsonResponse({ error: "Session not found" }, 404);
+						}
 						const fields = await mod.getSessionFields(sessionId);
 						return jsonResponse({ fields: fields ?? {} });
 					} catch (err) {
@@ -167,7 +188,7 @@ export function customSession(config: CustomSessionConfig = {}): TheAuthPlugin {
 					requireAuth: true,
 					description: "Update custom fields on a session",
 				},
-				async handler(request, _endpointCtx) {
+				async handler(request, endpointCtx) {
 					let body: Record<string, unknown>;
 					try {
 						body = (await request.json()) as Record<string, unknown>;
@@ -193,6 +214,12 @@ export function customSession(config: CustomSessionConfig = {}): TheAuthPlugin {
 					}
 
 					try {
+						if (!(await ownsSession(request, endpointCtx, sessionId))) {
+							return jsonResponse({ error: "Session not found" }, 404);
+						}
+						if (Object.keys(fields).some((key) => !writable.has(key))) {
+							return jsonResponse({ error: "Field is not client writable" }, 403);
+						}
 						await mod.updateSessionFields(sessionId, fields);
 						return jsonResponse({ updated: true });
 					} catch (err) {

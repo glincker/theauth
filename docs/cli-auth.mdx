@@ -21,27 +21,46 @@ const theauth = await createTheAuth({
   database: { provider: "sqlite-native", url: "theauth.db" },
   auth: { session: { secret: process.env.THEAUTH_SECRET! } },
   secondaryStorage: "database", // device codes must survive restarts and reach every instance
-  plugins: [deviceAuth({ verificationUri: "https://app.example.com/device" })],
+  plugins: [
+    deviceAuth({
+      verificationUri: "https://app.example.com/device",
+      validateClient: (clientId) => clientId === "theauth-cli", // your client ids
+    }),
+  ],
 });
 ```
 
-This mounts three endpoints under your TheAuth base path:
+This mounts four endpoints under your TheAuth base path:
 
 | Endpoint | Caller | Purpose |
 | --- | --- | --- |
 | `POST /auth/device/code` | the CLI | Returns `device_code`, `user_code`, `verification_uri`, `verification_uri_complete`, `expires_in`, `interval`. |
 | `POST /auth/device/token` | the CLI | Poll, with the same `client_id` as the code request. Returns `authorization_pending`, `slow_down`, `access_denied`, `expired_token`, or the token. |
+| `POST /auth/device/lookup` | your `/device` page | Returns the `client_id` and `scope` behind a `user_code`, to the signed-in user. |
 | `POST /auth/device/authorize` | your `/device` page | The signed-in user approves or denies. |
 
-Your `/device` page reads `user_code` from the URL, shows who is asking, and posts to the authorize endpoint with the user's session cookie:
+Set `validateClient`: without it any caller can start a flow under any `client_id`. Your `/device` page must look the code up and show the client and scope before it offers Approve. The default token is a session with the user's full access, whatever the scope says.
 
 ```ts
-await fetch("/api/theauth/auth/device/authorize", {
-  method: "POST",
-  credentials: "include",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify({ user_code, action: "approve" }), // or "deny"
-});
+function send(path: "lookup" | "authorize", body: object) {
+  return fetch(`/api/theauth/auth/device/${path}`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+const res = await send("lookup", { user_code });
+if (!res.ok) throw new Error("Unknown or expired code");
+const { client_id, scope } = await res.json();
+
+// Show client_id and scope, then send what the user chose.
+if (await askUser({ client_id, scope })) {
+  await send("authorize", { user_code, action: "approve" });
+} else {
+  await send("authorize", { user_code, action: "deny" });
+}
 ```
 
 ## What is enforced
@@ -55,7 +74,7 @@ await fetch("/api/theauth/auth/device/authorize", {
 - `slow_down` is tracked in secondary storage, raises the interval by 5 seconds each time as RFC 8628 requires, and holds across instances.
 - A device code can be exchanged once. A second poll gets `expired_token`.
 - The approval endpoint requires `Content-Type: application/json` and refuses a cross-site `Origin` header, which blocks one-click approval from another site. Add origins with `trustedOrigins`.
-- Per-IP rate limits cover all three endpoints when you use `rateLimit()` (see [Rate limiting](/rate-limiting)).
+- Per-IP rate limits cover these endpoints when you use `rateLimit()` (see [Rate limiting](/rate-limiting)).
 
 With `auth.session` configured, the token is a TheAuth session token you can send as `Authorization: Bearer ...`. To issue something else, pass `issueToken(userId, { clientId, scope })`.
 

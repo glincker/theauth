@@ -11,6 +11,7 @@ import type {
 	RegistrationTokenStatus,
 } from "./agent-registration.js";
 import { createAgentRegistrationModule, REGISTRABLE_AGENT_TYPES } from "./agent-registration.js";
+import { impersonationRefused, isImpersonationRequest } from "./request-user.js";
 import type { ResolvedUser } from "./types.js";
 
 export interface AgentRegistrationPluginConfig {
@@ -133,6 +134,10 @@ export function agentRegistration(config: AgentRegistrationPluginConfig = {}): T
 				async handler(request, ectx) {
 					const user = await ectx.getUser(request);
 					if (!user) return unauth();
+					// The token registers an agent that outlives the impersonation session.
+					if (await isImpersonationRequest(request, ctx.sessionManager)) {
+						return impersonationRefused();
+					}
 					const body = await readJson(request);
 					const admin = await isAdmin(user);
 					const ownerId = typeof body.owner_id === "string" ? body.owner_id : user.id;

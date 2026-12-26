@@ -1,5 +1,5 @@
 ---
-"@glinr/theauth": minor
+"@glinr/theauth": major
 ---
 
 Core now runs on zod 4.6.6, past the published zod 3 advisory, and the `mysql2` peer floor is 3.25.0. The generated OpenAPI document is unchanged.

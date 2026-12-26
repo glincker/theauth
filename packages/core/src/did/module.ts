@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { Database } from "../db/database.js";
-import { agentDids } from "../db/schema.js";
+import { agentDids, agents } from "../db/schema.js";
 import type { SafeFetchOptions } from "../mcp/safe-fetch.js";
 import { generateDidKey, resolveDidKey } from "./key-method.js";
 import { createPresentation, signPayload, verifyPayload, verifyPresentation } from "./signing.js";
@@ -130,6 +130,15 @@ export function createDidModule(
 		return signPayload(payload, privateKeyJwk, agentDid.did);
 	}
 
+	async function agentActive(agentId: string): Promise<boolean> {
+		const [agent] = await db
+			.select({ status: agents.status, expiresAt: agents.expiresAt })
+			.from(agents)
+			.where(eq(agents.id, agentId));
+		if (agent?.status !== "active") return false;
+		return !agent.expiresAt || agent.expiresAt > new Date();
+	}
+
 	/**
 	 * Verify a JWS signature.
 	 * Otherwise the caller must provide a public key JWK directly, use the lower-level `verifyPayload()` from signing.ts in that case.
@@ -151,8 +160,15 @@ export function createDidModule(
 			};
 		}
 
+		if (!(await agentActive(row.agentId))) {
+			return { valid: false, error: "Agent is not active" };
+		}
 		const publicKeyJwk = JSON.parse(row.publicKeyJwk) as JsonWebKey;
-		return verifyPayload(jws, publicKeyJwk);
+		const result = await verifyPayload(jws, publicKeyJwk);
+		if (result.valid && result.issuer !== did) {
+			return { valid: false, error: "JWS iss does not match the DID" };
+		}
+		return result;
 	}
 
 	/** Create a verifiable presentation JWT for an agent. */
@@ -181,6 +197,7 @@ export function createDidModule(
 	/** Verify a presentation JWT. */
 	async function verifyPresentationForAgent(
 		jwt: string,
+		options: { audience?: string } = {},
 	): Promise<VerificationResult & { capabilities?: string[] }> {
 		// Decode header/payload without verification to extract the issuer DID
 		const parts = jwt.split(".");
@@ -213,8 +230,11 @@ export function createDidModule(
 			};
 		}
 
+		if (!(await agentActive(row.agentId))) {
+			return { valid: false, error: "Agent is not active" };
+		}
 		const publicKeyJwk = JSON.parse(row.publicKeyJwk) as JsonWebKey;
-		const result = await verifyPresentation(jwt, publicKeyJwk);
+		const result = await verifyPresentation(jwt, publicKeyJwk, options);
 
 		if (!result.valid) {
 			return { valid: false, error: result.error };

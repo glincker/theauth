@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { organizations, orgMembers, orgRoles } from "../db/schema.js";
 import { makeMemberId, makeRoleId, rowToMember } from "./organization-helpers.js";
 import type {
@@ -63,6 +63,26 @@ export function createOrgMembers(
 		return { id, orgId, userId, role, joinedAt };
 	}
 
+	/** ownerId must not keep naming someone who is no longer an owner. */
+	async function reassignOwner(orgId: string, formerOwnerId: string): Promise<void> {
+		const [next] = await db
+			.select({ userId: orgMembers.userId })
+			.from(orgMembers)
+			.where(
+				and(
+					eq(orgMembers.orgId, orgId),
+					eq(orgMembers.role, "owner"),
+					ne(orgMembers.userId, formerOwnerId),
+				),
+			)
+			.limit(1);
+		if (!next) return;
+		await db
+			.update(organizations)
+			.set({ ownerId: next.userId, updatedAt: new Date() })
+			.where(and(eq(organizations.id, orgId), eq(organizations.ownerId, formerOwnerId)));
+	}
+
 	async function removeMember(orgId: string, userId: string): Promise<void> {
 		// Prevent removing the last owner (would lock out the org)
 		const member = await getMember(orgId, userId);
@@ -81,6 +101,7 @@ export function createOrgMembers(
 		await db
 			.delete(orgMembers)
 			.where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, userId)));
+		await reassignOwner(orgId, userId);
 	}
 
 	async function updateMemberRole(orgId: string, userId: string, role: string): Promise<OrgMember> {
@@ -111,6 +132,8 @@ export function createOrgMembers(
 			.update(orgMembers)
 			.set({ role })
 			.where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, userId)));
+
+		if (role !== "owner") await reassignOwner(orgId, userId);
 
 		const member = await getMember(orgId, userId);
 		if (!member) throw new Error(`Member "${userId}" not found in org "${orgId}".`);

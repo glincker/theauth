@@ -1,3 +1,4 @@
+import type { IpcMainEvent } from "./electron-api.js";
 import { getElectronApi } from "./electron-api.js";
 import type { SecureStorage } from "./storage.js";
 
@@ -5,6 +6,27 @@ const CHANNEL_GET = "theauth:storage:get";
 const CHANNEL_SET = "theauth:storage:set";
 const CHANNEL_REMOVE = "theauth:storage:remove";
 const CHANNEL_CLEAR = "theauth:storage:clear";
+
+export interface TheAuthIpcOptions {
+	/** Extra remote origins allowed to use storage, such as `https://app.example.com`. */
+	allowedOrigins?: string[];
+}
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** Only the top frame of an app page: a local file or app scheme, localhost, or a listed origin. */
+function assertTrustedSender(event: IpcMainEvent, allowedOrigins: string[]): void {
+	const frame = event.senderFrame;
+	if (frame && !frame.parent && URL.canParse(frame.url)) {
+		const url = new URL(frame.url);
+		if (url.protocol === "http:" || url.protocol === "https:") {
+			if (LOCAL_HOSTS.has(url.hostname) || allowedOrigins.includes(url.origin)) return;
+		} else if (!["data:", "blob:", "about:"].includes(url.protocol)) {
+			return;
+		}
+	}
+	throw new Error("[TheAuth] Storage call from an untrusted frame");
+}
 
 interface StorageGetRequest {
 	key: string;
@@ -27,8 +49,9 @@ interface StorageGetResponse {
  * Registers IPC handlers in the main process so the renderer can reach storage without Node.js access.
  * Call once after createElectronStorage().
  */
-export function setupTheAuthIpc(storage: SecureStorage): void {
+export function setupTheAuthIpc(storage: SecureStorage, options: TheAuthIpcOptions = {}): void {
 	const { ipcMain } = getElectronApi();
+	const allowed = options.allowedOrigins ?? [];
 
 	// Remove any previously registered handlers to allow re-initialization.
 	ipcMain.removeHandler(CHANNEL_GET);
@@ -36,23 +59,27 @@ export function setupTheAuthIpc(storage: SecureStorage): void {
 	ipcMain.removeHandler(CHANNEL_REMOVE);
 	ipcMain.removeHandler(CHANNEL_CLEAR);
 
-	ipcMain.handle(CHANNEL_GET, async (_event, req: unknown): Promise<StorageGetResponse> => {
+	ipcMain.handle(CHANNEL_GET, async (event, req: unknown): Promise<StorageGetResponse> => {
+		assertTrustedSender(event, allowed);
 		const { key } = req as StorageGetRequest;
 		const value = await storage.get(key);
 		return { value };
 	});
 
-	ipcMain.handle(CHANNEL_SET, async (_event, req: unknown): Promise<void> => {
+	ipcMain.handle(CHANNEL_SET, async (event, req: unknown): Promise<void> => {
+		assertTrustedSender(event, allowed);
 		const { key, value } = req as StorageSetRequest;
 		await storage.set(key, value);
 	});
 
-	ipcMain.handle(CHANNEL_REMOVE, async (_event, req: unknown): Promise<void> => {
+	ipcMain.handle(CHANNEL_REMOVE, async (event, req: unknown): Promise<void> => {
+		assertTrustedSender(event, allowed);
 		const { key } = req as StorageRemoveRequest;
 		await storage.remove(key);
 	});
 
-	ipcMain.handle(CHANNEL_CLEAR, async (): Promise<void> => {
+	ipcMain.handle(CHANNEL_CLEAR, async (event): Promise<void> => {
+		assertTrustedSender(event, allowed);
 		await storage.clear();
 	});
 }

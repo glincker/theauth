@@ -88,6 +88,10 @@ The `clientSecret` is only returned on registration. It is stored hashed. If you
 | `authCodeTtl` | `number` | `600` | Authorization code lifetime in seconds |
 | `idTokenTtl` | `number` | `3600` | ID token lifetime in seconds |
 | `supportedScopes` | `string[]` | `['openid', 'profile', 'email']` | Scopes this provider accepts |
+| `trustedClientIds` | `string[]` | `[]` | Clients that get a code without `consentGranted` |
+| `requireConsent` | `boolean` | `true` | Set `false` to skip the consent check, only when every client is your own |
+| `allowedRedirectSchemes` | `string[]` | `[]` | Extra redirect schemes, such as `com.example.app`, or `http` for non-loopback hosts |
+| `advertiseRegistration` | `boolean` | `false` | List `registration_endpoint` in discovery |
 | `logout` | `OidcLogoutConfig` | off | Adds `end_session_endpoint` and back-channel logout. See [OIDC provider logout](/auth/oidc-logout). |
 
 ## Authorization code flow
@@ -95,13 +99,17 @@ The `clientSecret` is only returned on registration. It is stored hashed. If you
 `createOidcProviderModule` returns a module of methods. It does not register any HTTP routes, so you mount the endpoints in your own server and call the matching method from each handler.
 
 1. Client redirects the user to your authorization route (the discovery document advertises `{issuer}/authorize`) with `response_type=code`, `client_id`, `redirect_uri`, `scope`, and optionally `code_challenge` + `code_challenge_method=S256`.
-2. Your app authenticates the user, then calls `oidc.authorize({ ...params, userId })` to issue a code.
+2. Your app authenticates the user, asks them to approve the client and scopes, records the answer, then calls `oidc.authorize({ ...params, userId, consentGranted: true })` to issue a code. Without `consentGranted`, only clients in `trustedClientIds` get one, and others get a `CONSENT_REQUIRED` error. Set `consentGranted` from your own record, never from a request parameter.
 3. Client exchanges the code at your token route (`{issuer}/token`), which calls `oidc.exchangeToken(...)` and returns `access_token`, `id_token`, and `refresh_token`.
 4. Client can refresh tokens using `grant_type=refresh_token`. Refresh tokens rotate on each use.
 
 <Info>
   PKCE with `S256` is supported. If the authorization request includes a `code_challenge`, the token request must include the matching `code_verifier`. Authorization codes are single-use and expire after 10 minutes by default.
 </Info>
+
+## Redirect URIs
+
+`registerClient` and `authorize` accept `https` URIs and `http` on `localhost`, `127.0.0.1` or `[::1]`, without a fragment. Add other schemes with `allowedRedirectSchemes`. `javascript:`, `data:`, `vbscript:`, `file:` and `blob:` are always refused.
 
 ## Endpoints
 
@@ -114,7 +122,7 @@ The module does not serve these routes. The discovery document returned by `getD
 | GET | `/authorize` | `authorize(params)` after you authenticate the user |
 | POST | `/token` | `exchangeToken(params)` |
 | GET/POST | `/userinfo` | `getUserInfo(accessToken)` |
-| POST | `/register` | `registerClient(input)` |
+| POST | `/register` | `registerClient(input)`, only behind your own admin check |
 
 Other module methods: `getClient`, `deleteClient`, and `validateAccessToken`.
 

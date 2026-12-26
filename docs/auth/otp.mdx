@@ -148,7 +148,7 @@ passwordReset: {
   otp: { service: otp },           // adds the code flow
 }
 // POST /auth/forgot-password/otp  { email }                    -> 204 always
-// POST /auth/reset-password/otp   { email, code, password }    -> 204 | 400 | 429
+// POST /auth/reset-password/otp   { email, code, password }    -> 204 | 400
 ```
 
 The same thing is available in code as `auth.passwordReset.requestResetOtp(email)` and `resetPasswordWithOtp(email, code, password)`. Successful resets revoke sessions like the link flow does.

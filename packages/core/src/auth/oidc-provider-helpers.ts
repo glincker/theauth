@@ -34,6 +34,7 @@ export const authorizeSchema = z.object({
 	codeChallengeMethod: z.enum(["S256"]).optional(),
 	userId: z.string().min(1),
 	sessionId: z.string().min(1).optional(),
+	consentGranted: z.boolean().optional(),
 });
 
 export const tokenSchema = z.discriminatedUnion("grantType", [
@@ -52,6 +53,24 @@ export const tokenSchema = z.discriminatedUnion("grantType", [
 		clientSecret: z.string().optional(),
 	}),
 ]);
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const SCRIPT_SCHEMES = new Set(["javascript", "data", "vbscript", "file", "blob"]);
+
+/** https, loopback http or an opted-in scheme, never with a fragment or a script scheme. */
+export function isAllowedRedirectUri(uri: string, extraSchemes: string[] = []): boolean {
+	let url: URL;
+	try {
+		url = new URL(uri);
+	} catch {
+		return false;
+	}
+	const scheme = url.protocol.slice(0, -1);
+	if (uri.includes("#") || SCRIPT_SCHEMES.has(scheme)) return false;
+	if (scheme === "https") return true;
+	if (scheme === "http" && LOOPBACK_HOSTS.has(url.hostname)) return true;
+	return extraSchemes.includes(scheme);
+}
 
 export const DEFAULT_ACCESS_TOKEN_TTL = 3600;
 export const DEFAULT_REFRESH_TOKEN_TTL = 86400 * 30;

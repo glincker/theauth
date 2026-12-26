@@ -181,7 +181,10 @@ describe("module flow: RelayState, InResponseTo and replay", () => {
 	beforeEach(async () => {
 		db = await createDatabase({ provider: "sqlite", url: ":memory:" });
 		await createTables(db, "sqlite");
-		mod = createSsoModule({ saml: [PROVIDER], samlBrowserBinding: false }, db);
+		mod = createSsoModule(
+			{ allowAnyEmailDomain: true, saml: [PROVIDER], samlBrowserBinding: false },
+			db,
+		);
 		connId = (
 			await mod.createConnection({
 				orgId: "org_1",
@@ -242,7 +245,10 @@ describe("module flow: RelayState, InResponseTo and replay", () => {
 		const res = await post(signed({ inResponseTo: null }));
 		expect(((await res?.json()) as { code: string }).code).toBe(SSO_ERROR.SAML_REQUEST_NOT_FOUND);
 
-		const idpInit = createSsoModule({ saml: [{ ...PROVIDER, allowIdpInitiated: true }] }, db);
+		const idpInit = createSsoModule(
+			{ allowAnyEmailDomain: true, saml: [{ ...PROVIDER, allowIdpInitiated: true }] },
+			db,
+		);
 		const r = await idpInit.handleSamlResponse(connId, signed({ inResponseTo: null }));
 		expect(r.user.email).toBe("user@example.com");
 	});
@@ -258,7 +264,10 @@ describe("module flow: RelayState, InResponseTo and replay", () => {
 	});
 
 	it("getSamlAuthUrl fails clearly without idpEntityId", async () => {
-		const legacy = createSsoModule({ saml: [{ ...PROVIDER, idpEntityId: undefined }] }, db);
+		const legacy = createSsoModule(
+			{ allowAnyEmailDomain: true, saml: [{ ...PROVIDER, idpEntityId: undefined }] },
+			db,
+		);
 		await expect(legacy.getSamlAuthUrl(connId)).rejects.toMatchObject({
 			code: SSO_ERROR.SAML_CONFIG_ERROR,
 		});
@@ -285,7 +294,13 @@ describe("module flow: RelayState, InResponseTo and replay", () => {
 			},
 		};
 		mod = createSsoModule(
-			{ saml: [PROVIDER], storage, samlRequestTtlSeconds: 120, samlBrowserBinding: false },
+			{
+				allowAnyEmailDomain: true,
+				saml: [PROVIDER],
+				storage,
+				samlRequestTtlSeconds: 120,
+				samlBrowserBinding: false,
+			},
 			db,
 		);
 		const { requestId, relayState } = await startLogin();

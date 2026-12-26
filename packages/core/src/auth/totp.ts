@@ -11,7 +11,7 @@ import { singleUseFor } from "../db/store/for-database.js";
 import { memoryStorage } from "../storage/memory.js";
 import type { SecondaryStorage } from "../storage/types.js";
 import type { ModuleRequestDeps } from "./request-user.js";
-import { authenticationRequired, requestUserId } from "./request-user.js";
+import { authenticationRequired, impersonationRefused, requestUserId } from "./request-user.js";
 import type { TotpAttemptLimit, TotpAttempts } from "./totp-attempts.js";
 import { createTotpAttempts, tooManyTotpAttempts } from "./totp-attempts.js";
 
@@ -478,6 +478,7 @@ export function createTotpModule(
 		if (path === "/auth/2fa/setup") {
 			const userId = await requestUserId(request, deps.resolveUser);
 			if (!userId) return authenticationRequired();
+			if (await deps.isImpersonation?.(request)) return impersonationRefused();
 
 			const body = await parseBody(request);
 
@@ -491,6 +492,7 @@ export function createTotpModule(
 		if (path === "/auth/2fa/enable") {
 			const userId = await requestUserId(request, deps.resolveUser);
 			if (!userId) return authenticationRequired();
+			if (await deps.isImpersonation?.(request)) return impersonationRefused();
 			const body = await parseBody(request);
 			const code = typeof body.code === "string" ? body.code : null;
 			if (!code) return jsonResponse({ error: "code required" }, 400);

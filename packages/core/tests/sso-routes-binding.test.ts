@@ -37,6 +37,7 @@ async function setup(config: Partial<SsoConfig> = {}, trustedProxy?: { trustedHe
 	});
 	const sso = createSsoModule(
 		{
+			allowAnyEmailDomain: true,
 			oidc: [
 				{
 					id: "idp",
@@ -140,6 +141,7 @@ describe("SSO connection routes while impersonating", () => {
 		let asked = false;
 		const sso = createSsoModule(
 			{
+				allowAnyEmailDomain: true,
 				authorizeConnectionRoutes: async () => {
 					asked = true;
 					return true;

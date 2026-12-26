@@ -3703,7 +3703,7 @@ if (result.success) {
 // The old refresh token is marked used (rotation)
 ```
 
-A refresh issues a new pair for the same user ID. The new access token carries `sub` and your `customClaims` output, but not the `email` or `name` from the original `createSession` call. Errors are `REFRESH_TOKEN_NOT_FOUND`, `REFRESH_TOKEN_USED`, and `REFRESH_TOKEN_EXPIRED`. Presenting an already-used refresh token fails but does not revoke the user's other refresh tokens.
+A refresh issues a new pair for the same user ID. The new access token carries `sub` and your `customClaims` output, but not the `email` or `name` from the original `createSession` call. Errors are `REFRESH_TOKEN_NOT_FOUND`, `REFRESH_TOKEN_USED`, and `REFRESH_TOKEN_EXPIRED`. Presenting a rotated refresh token again, before it would have expired, fails and ends all of that user's refresh tokens, because it means two holders have it. This happens once: replaying an old token afterwards does not end a later sign-in.
 
 ### Revoke
 
@@ -6337,6 +6337,12 @@ The handler does not set a cookie, so your app stores the session token.
 <ParamField path="attemptLimit" type="{ max: number; window: number }" default="{ max: 10, window: 3600 }">Wrong guesses allowed for one phone number across all codes sent to it, in `window` seconds. A correct code clears the count.</ParamField>
 <ParamField path="attemptStorage" type="SecondaryStorage">Where that count lives. `createTheAuth` passes its `rateLimit` storage; a module you build yourself keeps it in memory.</ParamField>
 
+## Phone numbers on accounts
+
+A number signs in to the account that holds it in `metadata.verifiedPhone`. Accounts created by older releases keep it in `metadata.phone`, which still works, except for rows from a Supabase import: an earlier import did not check confirmation. Run the import again with `phone_confirmed_at` in the export **before** phone sign-in serves this version, or set `trustImportedPhones: true` if every imported number was confirmed. A second run changes only the phone keys of users already imported.
+
+If a number signed in before the second run, a new account holds it. The run reports that user as `PHONE_IN_USE` and leaves both as they are. The new account has a random `@phone.local` address and no external id: move any data you need from it to the imported account, delete it, then run the import again. A run never replaces a `verifiedPhone` an account already has. New accounts get a random `@phone.local` placeholder address, so look users up by phone, not by address.
+
 ## Related
 
 <CardGroup cols={2}>
@@ -6504,7 +6510,7 @@ passwordReset: {
   otp: { service: otp },           // adds the code flow
 }
 // POST /auth/forgot-password/otp  { email }                    -> 204 always
-// POST /auth/reset-password/otp   { email, code, password }    -> 204 | 400 | 429
+// POST /auth/reset-password/otp   { email, code, password }    -> 204 | 400
 ```
 
 The same thing is available in code as `auth.passwordReset.requestResetOtp(email)` and `resetPasswordWithOtp(email, code, password)`. Successful resets revoke sessions like the link flow does.
@@ -6847,9 +6853,9 @@ const theauth = await createTheAuth({
 
 <Step>
 
-### Add a signature verifier (production)
+### Add a signature verifier
 
-Out of the box, the plugin validates message structure, domain, URI, version, and nonce but does not do secp256k1 signature recovery. For production, pass a `verifySignature` function using [viem](https://viem.sh) or [ethers](https://docs.ethers.org):
+The plugin validates message structure, domain, URI, version, and nonce. Signature recovery is yours: `siwe()` and `createSiweModule()` throw without a `verifySignature` function. Write one with [viem](https://viem.sh) or [ethers](https://docs.ethers.org):
 
 <Tabs>
   <Tab title="viem">
@@ -6883,7 +6889,7 @@ siwe({
 </Tabs>
 
 <Warning>
-  Without `verifySignature`, the plugin trusts the address in the message body and only checks that a signature string of at least 10 characters is present. Anyone can forge a sign-in by submitting a valid-looking message with a made-up signature. Always add signature recovery before going to production.
+  `unsafeSkipSignatureVerification: true` starts the plugin without a verifier. It then accepts any address with any signature of 10 characters or more. Use it for local development only.
 </Warning>
 
 </Step>
@@ -6918,20 +6924,20 @@ const { nonce } = await res.json(); // [!code highlight]
 Construct the EIP-4361 message string from the user's address, the nonce, and your app metadata. Pass it to the wallet for signing.
 
 ```typescript
-import { createSiweModule } from '@glinr/theauth/auth';
-
-// Build the message client-side using the same config as the server
-const siweModule = createSiweModule({
-  domain: 'example.com',
-  uri: 'https://example.com',
-  statement: 'Sign in to Example App',
-});
-
-const message = siweModule.buildMessage( // [!code highlight]
-  address,     // e.g. '0xAbC...' from the connected wallet // [!code highlight]
-  nonce,       // from the previous step // [!code highlight]
-  1,           // chain ID (1 = Ethereum mainnet) // [!code highlight]
-); // [!code highlight]
+// Build the message client-side with the same domain and URI as the server
+const message = [ // [!code highlight]
+  'example.com wants you to sign in with your Ethereum account:',
+  '',
+  address, // e.g. '0xAbC...' from the connected wallet
+  '',
+  'Sign in to Example App',
+  '',
+  'URI: https://example.com',
+  'Version: 1',
+  'Chain ID: 1', // 1 = Ethereum mainnet
+  `Nonce: ${nonce}`, // from the previous step
+  `Issued At: ${new Date().toISOString()}`,
+].join('\n');
 
 // Request wallet signature (works with any EIP-1193 provider)
 const signature = await window.ethereum.request({ // [!code highlight]
@@ -7037,11 +7043,12 @@ const { token, session } = await theauth.auth.session!.create(userId);
 | `uri` | `string` | required | Full origin URI (e.g. `https://example.com`). Must match what the wallet signed |
 | `statement` | `string` |, | Human-readable statement shown in the wallet (e.g. `Sign in to Example App`) |
 | `nonceTtlSeconds` | `number` | `300` | How long a nonce is valid before it expires |
-| `verifySignature` | `(message, signature) => Promise<string>` |, | Custom signature recovery function. Returns the recovered address, which must match the address in the message. Required in production |
+| `verifySignature` | `(message, signature) => Promise<string>` |, | Signature recovery function. Returns the recovered address, which must match the address in the message. Required |
+| `unsafeSkipSignatureVerification` | `boolean` | `false` | Local development only: accept addresses without checking the signature |
 
 ## Security considerations
 
-**Always add `verifySignature` in production.** Without it, the plugin validates message structure and nonce state, but anyone can submit a well-formed SIWE message for any address without a real signature.
+**Signature checking is your `verifySignature`.** Never set `unsafeSkipSignatureVerification` where real users sign in.
 
 **Domain and URI binding.** The plugin rejects messages where `domain` or `uri` do not match the server's config exactly. This prevents phishing attacks where a malicious site captures a signature meant for a different origin.
 
@@ -7107,44 +7114,57 @@ Pending grants live in the `deviceCodes` secondary storage, which is process mem
 
 ### Build the user-facing approval page
 
-Create a page at your `verificationUri`. It should let a signed-in user enter the code the device is showing and approve or deny the request.
+Create a page at your `verificationUri`. It should let a signed-in user enter the code the device is showing, see which client is asking and for what, then approve or deny. Look the code up first with `/auth/device/lookup` and show the result next to the buttons, above all when the code came pre-filled from a link.
 
 ```typescript title="app/device/page.tsx (Next.js)"
-export default function DevicePage({
-  searchParams,
-}: {
-  searchParams: { user_code?: string };
-}) {
+'use client';
+import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+
+type Request = { client_id: string | null; scope: string | null };
+
+function send(path: 'lookup' | 'authorize', body: object) {
+  return fetch(`/api/theauth/auth/device/${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+export default function DevicePage() {
   // user_code is pre-filled when the device uses verification_uri_complete
-  const [code, setCode] = useState(searchParams.user_code ?? '');
+  const [code, setCode] = useState(useSearchParams().get('user_code') ?? '');
+  const [request, setRequest] = useState<Request | null>(null);
 
-  async function approve() {
-    await fetch('/api/theauth/auth/device/authorize', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_code: code, action: 'approve' }), // [!code highlight]
-    });
-  }
-
-  async function deny() {
-    await fetch('/api/theauth/auth/device/authorize', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_code: code, action: 'deny' }), // [!code highlight]
-    });
+  async function look() {
+    const res = await send('lookup', { user_code: code }); // [!code highlight]
+    setRequest(res.ok ? await res.json() : null);
   }
 
   return (
-    <form>
-      <input value={code} onChange={e => setCode(e.target.value)} placeholder="XXXX-XXXX" />
-      <button type="button" onClick={approve}>Approve</button>
-      <button type="button" onClick={deny}>Deny</button>
+    <form onSubmit={e => e.preventDefault()}>
+      <input value={code} onChange={e => { setCode(e.target.value); setRequest(null); }} placeholder="XXXX-XXXX" />
+      <button type="button" onClick={look}>Continue</button>
+      {request && (
+        <>
+          <p>{request.client_id ?? 'An unnamed client'} wants to sign in as you.</p> {/* [!code highlight] */}
+          <p>Requested scope: {request.scope ?? 'none'}</p>
+          <p>Approve only if you started this on a device in front of you.</p>
+          <button type="button" onClick={() => send('authorize', { user_code: code, action: 'approve' })}>Approve</button>
+          <button type="button" onClick={() => send('authorize', { user_code: code, action: 'deny' })}>Deny</button>
+        </>
+      )}
     </form>
   );
 }
 ```
+
+<Warning>
+  `client_id` and `scope` are what the device sent. Set `validateClient` to refuse unknown clients. The default session token gives the user's full access whatever the scope says, so the token response carries no `scope` unless your `issueToken` issues the token.
+</Warning>
+
+`POST /auth/device/lookup` takes `{ user_code }` and returns `{ client_id, scope }`. It has the same sign-in, `Origin` and content type rules as `/auth/device/authorize`, and wrong codes count against the same attempt limit.
 
 The `/auth/device/authorize` endpoint requires an authenticated user (from `auth.adapter` or an `auth.session` token), and always takes the user from that session. A `user_id` in the body is ignored. The request must use `Content-Type: application/json`, and a browser `Origin` that is neither the origin of `verificationUri` nor listed in `trustedOrigins` is refused with `403`. This stops another site from approving a code on a signed-in user's behalf. `action` is `'approve'` (the default) or `'deny'`.
 
@@ -7273,8 +7293,8 @@ If a device polls again before the interval has passed, `/auth/device/token` ans
 
 Three more limits apply:
 
-- Guessing user codes: each approving user gets 5 wrong codes per 15 minutes (`userCodeAttemptLimit`, `userCodeAttemptWindowSeconds`). Further attempts get `429`.
-- Built in: the plugin throttles `/auth/device/code` and `/auth/device/authorize` to 30 requests per minute per IP and answers `429` with `{ "error": "Rate limit exceeded" }`. These counters are in process memory.
+- Guessing user codes: each approving user gets 5 wrong codes per 15 minutes across lookup and approval (`userCodeAttemptLimit`, `userCodeAttemptWindowSeconds`). Further attempts get `429`.
+- Built in: the plugin throttles `/auth/device/code`, `/auth/device/lookup` and `/auth/device/authorize` to 30 requests per minute per IP and answers `429` with `{ "error": "Rate limit exceeded" }`. These counters are in process memory.
 - Optional: add the [`rateLimit()` plugin](/rate-limiting) for shared, configurable limits on all three endpoints (defaults: 10 per minute for `code`, 60 for `token`, 20 for `authorize`).
 
 ## Endpoints
@@ -7283,6 +7303,7 @@ Three more limits apply:
 |----------|--------|--------------|-------------|
 | `/auth/device/code` | `POST` | No | Start a new device flow, returns device code and user code. Optional body `{ client_id, scope }` |
 | `/auth/device/token` | `POST` | No | Poll for authorization status, body `{ device_code }` |
+| `/auth/device/lookup` | `POST` | Yes | Read what a code asks for, body `{ user_code }`. Returns `{ client_id, scope }` |
 | `/auth/device/authorize` | `POST` | Yes | User approves or denies a device code, body `{ user_code, action }`. Returns `{ authorized: true }` or `{ denied: true }` |
 
 Errors from `/auth/device/authorize`: `401 login_required` (no signed-in user), `403 access_denied` (cross-origin request), `400 invalid_request` (missing or unknown code, code already handled, bad `action`, wrong content type), and `429` after too many wrong codes.
@@ -7300,7 +7321,7 @@ Errors from `/auth/device/authorize`: `401 login_required` (no signed-in user), 
 
 ### `/auth/device/token` responses
 
-An approved grant returns `200` with `{ "authorized": true, "user_id": "..." }`. When a token is issued, the body also has `access_token`, `token_type` (`Bearer`), and, if known, `expires_in`, `refresh_token` and `scope`. Every other state returns `400` with an `error` code and an `error_description`:
+An approved grant returns `200` with `{ "authorized": true, "user_id": "..." }`. When a token is issued, the body also has `access_token`, `token_type` (`Bearer`), and, if known, `expires_in` and `refresh_token`. `scope` is present only when your own `issueToken` issues the token (it can return its own `scope`, or `null` for none): the default session token does not enforce one. Every other state returns `400` with an `error` code and an `error_description`:
 
 | `error` | Meaning |
 |---------|---------|
@@ -7321,6 +7342,7 @@ An approved grant returns `200` with `{ "authorized": true, "user_id": "..." }`.
 | `pollIntervalSeconds` | `number` | `5` | Minimum interval between polling attempts, returned to the device |
 | `storage` | `SecondaryStorage` | `secondaryStorage.deviceCodes` | Where grants are kept. Normally set `secondaryStorage` on `createTheAuth` instead |
 | `issueToken` | `(userId, { clientId, scope }) => Promise<{ accessToken, tokenType?, expiresIn?, refreshToken? }>` | session token if `auth.session` is set | Mint the credential returned to the device |
+| `validateClient` | `(clientId, { scope }) => boolean \| Promise<boolean>` | accept all | Refused clients get `invalid_client` from `/auth/device/code` |
 | `userCodeAttemptLimit` | `number` | `5` | Wrong user codes one approving user may try per window |
 | `userCodeAttemptWindowSeconds` | `number` | `900` | Length of that window |
 | `trustedOrigins` | `string[]` | `[]` | Extra browser origins allowed to call `/auth/device/authorize`, besides the origin of `verificationUri` |
@@ -7754,6 +7776,8 @@ The body takes `email` (required) and `name`. It does not take a password, so af
 | 401 | No authenticated session |
 | 500 | Any other failure, including an email that is already taken |
 
+The address is trimmed and lowercased. An invalid address, or one ending in `@phone.local`, `@username.local` or `@theauth.anonymous`, is refused with `400`.
+
 ## Guest cleanup
 
 Anonymous accounts that are never upgraded accumulate. The plugin does not schedule cleanup and does not expose the cleanup function. Use the module directly, with the instance's database and session manager:
@@ -7942,8 +7966,12 @@ Mobile app                TheAuth                    Google
     │                         ◀───────────────────────────│
     │                         │                           │
     │ 302 → myapp://callback  │                           │
-    │   ?access_token=...      │                           │
+    │   ?code=...              │                           │
     ◀──────────────────────────│                           │
+    │                         │                           │
+    │ POST /auth/oauth-proxy   │                           │
+    │   /token (code, verifier)│                           │
+    │──────────────────────────▶                           │
 ```
 
 ## Setup
@@ -8005,10 +8033,12 @@ import * as WebBrowser from 'expo-web-browser';
 const BASE_URL = 'https://auth.example.com';
 
 async function signInWithGoogle() {
-  // 1. Start the proxy flow
+  // 1. Create a PKCE pair, then start the proxy flow
+  const codeVerifier = createCodeVerifier(); // 43+ random base64url characters
+  const codeChallenge = await s256(codeVerifier); // base64url SHA-256 of the verifier
   const redirectUri = Linking.createURL('oauth/callback'); // e.g. com.example.myapp://oauth/callback
   const startRes = await fetch(
-    `${BASE_URL}/auth/oauth-proxy/start?provider=google&redirect_uri=${encodeURIComponent(redirectUri)}`
+    `${BASE_URL}/auth/oauth-proxy/start?provider=google&redirect_uri=${encodeURIComponent(redirectUri)}&code_challenge=${codeChallenge}&response_mode=code`
   );
   const { authUrl } = await startRes.json();
 
@@ -8017,11 +8047,14 @@ async function signInWithGoogle() {
 
   if (result.type !== 'success') return;
 
-  // 3. Parse tokens from the redirect URL
-  const url = new URL(result.url);
-  const accessToken = url.searchParams.get('access_token');
-  const refreshToken = url.searchParams.get('refresh_token');
-  const idToken = url.searchParams.get('id_token');
+  // 3. Trade the one-time code for the tokens
+  const code = new URL(result.url).searchParams.get('code');
+  const tokenRes = await fetch(`${BASE_URL}/auth/oauth-proxy/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, code_verifier: codeVerifier }),
+  });
+  const { accessToken, refreshToken, idToken } = await tokenRes.json();
 
   // Use the tokens to authenticate with your backend
 }
@@ -8037,6 +8070,7 @@ async function signInWithGoogle() {
 |----------|--------|-------------|
 | `/auth/oauth-proxy/start` | `GET` | Start a proxy flow, returns the provider auth URL |
 | `/auth/oauth-proxy/callback` | `GET` | Provider callback, exchanges the code and redirects to the mobile app |
+| `/auth/oauth-proxy/token` | `POST` | Trade `code` and `code_verifier` for the tokens. The code works once, for 60 seconds |
 
 ### `/auth/oauth-proxy/start` query parameters
 
@@ -8045,7 +8079,8 @@ async function signInWithGoogle() {
 | `provider` | Yes | Provider ID as configured in `providers` (e.g. `google`, `github`) |
 | `redirect_uri` | Yes | Mobile app callback URI. Must be in `allowedRedirectUris` |
 | `state` | No | Opaque value forwarded to the mobile app after the flow completes |
-| `code_challenge` | No | Accepted but ignored. The server always generates its own PKCE verifier |
+| `code_challenge` | Yes | S256 challenge of the app's `code_verifier`. Optional only for old-style flows under `tokenDelivery: "redirect"` |
+| `response_mode` | No | `code` asks for code delivery while `tokenDelivery` is `"redirect"` |
 
 ### `/auth/oauth-proxy/start` response
 
@@ -8060,14 +8095,11 @@ Redirect the user to `authUrl`. `proxyState` is managed internally and round-tri
 
 ### Callback redirect to mobile app
 
-After a successful exchange, the server issues a `302` redirect to the mobile app URI with tokens as query parameters:
+After a successful exchange, the server issues a `302` redirect to the mobile app URI with a one-time code:
 
 ```
 com.example.myapp://oauth/callback
-  ?access_token=ya29.a0ARrdaM...
-  &refresh_token=1//0eXz...
-  &id_token=eyJhbGci...
-  &expires_in=3600
+  ?code=4f1c...
   &state=<your-state>   ← only if state was provided
 ```
 
@@ -8075,11 +8107,13 @@ If the user denies the request or the provider returns an error, the redirect in
 
 ## PKCE support
 
-The proxy generates a PKCE code verifier and challenge for every flow. The verifier is stored server-side alongside the proxy state and is used when exchanging the authorization code. The mobile app never needs to supply its own verifier, the server handles this entirely, preventing authorization code interception attacks even for providers that do not require PKCE.
+There are two PKCE pairs. The server creates one for the exchange with the provider. The app creates a second one and proves it at `/token`, so a redirect URL seen by another app is not enough to get the tokens. Store the returned tokens in the device's secure keychain.
 
-<Warning>
-  Tokens are passed as URL query parameters so that custom-scheme handlers on iOS and Android can read them. Treat them as you would any OAuth token, store them in the device's secure keychain, not in plain storage.
-</Warning>
+## Installed apps that cannot be updated yet
+
+Set `tokenDelivery: "redirect"` to keep the old flow, where `access_token`, `refresh_token`, `id_token` and `expires_in` arrive as query parameters on the redirect URL. This is weaker than the default and the server logs a warning at startup.
+
+While it is set, release app versions that send `code_challenge` and `response_mode=code` as in the example above. Those flows already use code delivery. Once the old versions are gone, remove the option.
 
 ## Security
 
@@ -8100,6 +8134,7 @@ The proxy generates a PKCE code verifier and challenge for every flow. The verif
 | `rateLimit.max` | `number` | `20` | Max requests per window per IP |
 | `rateLimit.windowSeconds` | `number` | `60` | Rate limit window in seconds |
 | `stateTtlSeconds` | `number` | `600` | Proxy state lifetime in seconds |
+| `tokenDelivery` | `"code" \| "redirect"` | `"code"` | How tokens reach the app |
 
 ## Related
 
@@ -12506,7 +12541,13 @@ await theauth.sso!.removeConnection(connection.id);
 
 ## Identity mapping
 
-After a successful SAML or OIDC login, theAuth returns the identity from the IdP response: `{ user: { id, email, name? }, orgId }`. Email and name come from the SAML assertion or the OIDC `email` and `name` claims. An OIDC `id_token` without an `email` claim is rejected.
+After a successful SAML or OIDC login, theAuth returns the identity from the IdP response: `{ user: { id, email, name?, emailVerified }, orgId }`. Email and name come from the SAML assertion or the OIDC `email` and `name` claims. An OIDC `id_token` without an `email` claim is rejected.
+
+The address must be in exactly the connection's `domain` (subdomains do not match), otherwise the login fails with `SSO_EMAIL_DOMAIN_MISMATCH`. Set `allowAnyEmailDomain: true` to accept any address. `emailVerified` is the OIDC `email_verified` claim. SAML has no such claim, so there it is `true` for an address inside the connection domain. Check `emailVerified` before linking an existing account by email.
+
+<Warning>
+  `emailVerified` does not show that the organization owns the domain: theAuth does not check domain ownership. Verify the domain yourself before you create the connection, or a connection can vouch for addresses that belong to someone else.
+</Warning>
 
 The `user.id` is derived deterministically, so the same IdP user always maps to the same ID: `saml_` plus a SHA-256 hash of `providerId:email` for SAML, and `oidc_` plus a SHA-256 hash of `providerId:sub` for OIDC.
 
@@ -12592,14 +12633,16 @@ const authUrl = await theauth.sso!.getOidcAuthUrl(connection.id, stateParam);
 
 // 2. Handle the callback
 const { user, orgId } = await theauth.sso!.handleOidcCallback(connection.id, codeFromQuery);
-// user.id, user.email, user.name
+// user.id, user.email, user.name, user.emailVerified
 ```
 
 OIDC discovery is fetched automatically from `issuer/.well-known/openid-configuration`. The `id_token` is verified using the IdP's JWKS endpoint. `getOidcAuthUrl` also accepts a `nonce` as a third argument, and `handleOidcCallback` accepts `expectedNonce` as a third argument. When you call these methods yourself, store the state and nonce for the browser, check both on the way back and use each once.
 
 The HTTP routes do this for you. `GET /auth/sso/oidc/:id` issues a single-use state and a nonce and sets a cookie; the callback requires that state, cookie and nonce (`stateTtlSeconds`, default 600). A `state` query parameter you pass to the first route comes back as `relayState` in the callback result. The provider callback must reach the same host that started the sign-in.
 
-`GET /auth/sso/saml/:id` also sets a `SameSite=None; Secure` cookie, and the ACS route requires it when a `RelayState` comes back. Set `samlBrowserBinding: false` if the sign-in starts on another host than the ACS URL or is started with `getSamlAuthUrl`. Sign-in starts are limited per connection and client IP (`startRateLimitMax`, default 100 per window).
+`GET /auth/sso/saml/:id` also sets a `SameSite=None; Secure` cookie, and the ACS route requires it when a `RelayState` comes back. Set `samlBrowserBinding: false` if the sign-in starts on another host than the ACS URL or is started with `getSamlAuthUrl`. Sign-in starts are limited per connection and client IP (`startRateLimitMax`, default 100 per window), only when the client IP is known from `trustedProxy`.
+
+If your host runs an `Origin` check in front of the ACS route, allow the identity provider's origin there. Its form post is cross-site and may arrive with your other cookies.
 
 ## Endpoints
 
@@ -12744,6 +12787,8 @@ const { session, impersonating } = await theauth.admin!.impersonate('admin_abc',
 await theauth.admin!.stopImpersonation(session.token);
 ```
 
+An impersonation session gets `403` when it tries to approve a device, create or rotate an API key, register a passkey, set up TOTP, create an agent or rotate its token, register a device, create an enrollment token, add a device credential, link a SPIFFE ID, change an agent or device, create a delegation, mint an agent registration token, connect a vault provider or grant vault consent, authorize an MCP client or change the username. The same applies to creating an organization, inviting, adding or changing a member or role, accepting an invitation, upgrading a guest account, resuming a device and issuing a device bundle.
+
 `impersonate` throws if `allowImpersonation` is `false`, if no session manager is configured, or if the first argument is not in `adminUserIds`. The session ends after `impersonationTtlSeconds`, or after `auth.session.maxAge` if that is shorter, and the returned `session.expiresAt` says when.
 
 ## Force password reset
@@ -12859,6 +12904,8 @@ const result = await theauth.apiKeys!.validateWithScope(key, 'agents:read');
 
 Permission strings are compared for exact equality (plus the literal `*`). There is no path matching here.
 
+An `expiresAt` that is not a date is refused with `400`. An impersonation session cannot create or rotate keys.
+
 ## Listing and revoking
 
 ```ts
@@ -12964,6 +13011,7 @@ const theauth = await createTheAuth({
     stripe({
       secretKey: process.env.STRIPE_SECRET_KEY!,
       webhookSecret: process.env.STRIPE_WEBHOOK_SECRET!,
+      allowedPriceIds: ['price_xxx'], // prices the checkout endpoint will sell
       onSubscriptionChange: async (userId, sub) => {
         console.log(`User ${userId} subscription: ${sub.status}`);
       },
@@ -12971,7 +13019,9 @@ const theauth = await createTheAuth({
   ],
 });
 ```
-The `secretKey` and `webhookSecret` options are both required. Other options: `autoCreateCustomer` (default `true`), `apiVersion` (default `2024-12-18.acacia`), and the `onSubscriptionChange(userId, subscription)` callback. The checkout, portal and subscription endpoints act on the authenticated user, resolved from `auth.adapter` or an `auth.session` token.
+The `secretKey` and `webhookSecret` options are both required. Other options: `autoCreateCustomer` (default `true`), `apiVersion` (default `2024-12-18.acacia`), `allowClientReferenceId` (default `false`), and the `onSubscriptionChange(userId, subscription)` callback. The checkout, portal and subscription endpoints act on the authenticated user, resolved from `auth.adapter` or an `auth.session` token.
+
+The checkout endpoint refuses any price that is not in `allowedPriceIds`. `allowAnyPrice: true` accepts every price. A `trialDays` value from the request is ignored unless `allowClientTrialDays: true`.
 </Step>
 </Steps>
 
@@ -13033,6 +13083,8 @@ The plugin handles these Stripe events automatically:
 | `customer.subscription.updated` | Updates status, price, period |
 | `customer.subscription.deleted` | Marks subscription canceled |
 | `invoice.payment_failed` | Sets status to `past_due` |
+
+A completed checkout is matched to a user by Stripe customer id. `allowClientReferenceId: true` also links a customer no user has yet to the user named in `client_reference_id`, if that user has no customer. The buyer can choose this value on Payment Links and pricing tables. Payment Link sessions never use it.
 
 Other event types are acknowledged and ignored. Webhook signatures are verified using HMAC-SHA256. Timestamps more than 5 minutes from the current time are rejected. A missing or invalid signature returns `400`.
 
@@ -13171,7 +13223,7 @@ Creates a checkout session. Requires an authenticated user.
 
 ```json
 // Request body
-{ "productId": "product_xxx", "successUrl": "https://example.com/success", "customerEmail": "user@example.com" }
+{ "productId": "product_xxx", "successUrl": "https://example.com/success" }
 
 // Response
 { "url": "https://buy.polar.sh/...", "id": "checkout_xxx" }
@@ -13261,6 +13313,10 @@ theAuth stores Polar subscription data in `polar_*` columns of the users table (
     Store subscription metadata on user records.
   </Card>
 </CardGroup>
+
+## Allowed products
+
+`POST /auth/polar/checkout` returns 403 until you set `allowedProductIds` to the products users may buy.
 
 ---
 
@@ -14181,9 +14237,7 @@ Google Workspace sends URN-prefixed paths for extension attributes.
 
 ## Current limitations
 
-**Groups PATCH is partial.** `PATCH /scim/v2/Groups/{id}` routes through a separate handler (`handlePatchGroup`) that does not use the `scim-patch.ts` engine. Value-filter operations on group members are not supported. A full rewrite to use the shared engine is planned for a follow-up release.
-
-**Value-filter member operations.** Filtering on `members[value eq "user-id"]` in a group context is not yet evaluated against the engine's AST walker. Sending such a path against the groups endpoint will not produce a predictable error. It will silently fail or return unexpected results.
+**Groups PATCH is partial.** `PATCH /scim/v2/Groups/{id}` uses its own handler, not the `scim-patch.ts` engine. It writes `displayName`, `externalId` and `members`. The only value filter it accepts is `remove` with `members[value eq "user-id"]`. Other paths, attributes and operations answer 400 and nothing changes. A change that would remove the last owner answers 409.
 
 **Filter operators.** The current AST walker in `scim-filter.ts` supports the comparison operators (`eq`, `ne`, `co`, `sw`, `ew`, `pr`, `gt`, `lt`, `ge`, `le`) and logical operators (`and`, `or`, `not`). Complex nested logical expressions with more than two clauses may not parse correctly.
 
@@ -14285,6 +14339,10 @@ The `clientSecret` is only returned on registration. It is stored hashed. If you
 | `authCodeTtl` | `number` | `600` | Authorization code lifetime in seconds |
 | `idTokenTtl` | `number` | `3600` | ID token lifetime in seconds |
 | `supportedScopes` | `string[]` | `['openid', 'profile', 'email']` | Scopes this provider accepts |
+| `trustedClientIds` | `string[]` | `[]` | Clients that get a code without `consentGranted` |
+| `requireConsent` | `boolean` | `true` | Set `false` to skip the consent check, only when every client is your own |
+| `allowedRedirectSchemes` | `string[]` | `[]` | Extra redirect schemes, such as `com.example.app`, or `http` for non-loopback hosts |
+| `advertiseRegistration` | `boolean` | `false` | List `registration_endpoint` in discovery |
 | `logout` | `OidcLogoutConfig` | off | Adds `end_session_endpoint` and back-channel logout. See [OIDC provider logout](/auth/oidc-logout). |
 
 ## Authorization code flow
@@ -14292,13 +14350,17 @@ The `clientSecret` is only returned on registration. It is stored hashed. If you
 `createOidcProviderModule` returns a module of methods. It does not register any HTTP routes, so you mount the endpoints in your own server and call the matching method from each handler.
 
 1. Client redirects the user to your authorization route (the discovery document advertises `{issuer}/authorize`) with `response_type=code`, `client_id`, `redirect_uri`, `scope`, and optionally `code_challenge` + `code_challenge_method=S256`.
-2. Your app authenticates the user, then calls `oidc.authorize({ ...params, userId })` to issue a code.
+2. Your app authenticates the user, asks them to approve the client and scopes, records the answer, then calls `oidc.authorize({ ...params, userId, consentGranted: true })` to issue a code. Without `consentGranted`, only clients in `trustedClientIds` get one, and others get a `CONSENT_REQUIRED` error. Set `consentGranted` from your own record, never from a request parameter.
 3. Client exchanges the code at your token route (`{issuer}/token`), which calls `oidc.exchangeToken(...)` and returns `access_token`, `id_token`, and `refresh_token`.
 4. Client can refresh tokens using `grant_type=refresh_token`. Refresh tokens rotate on each use.
 
 <Info>
   PKCE with `S256` is supported. If the authorization request includes a `code_challenge`, the token request must include the matching `code_verifier`. Authorization codes are single-use and expire after 10 minutes by default.
 </Info>
+
+## Redirect URIs
+
+`registerClient` and `authorize` accept `https` URIs and `http` on `localhost`, `127.0.0.1` or `[::1]`, without a fragment. Add other schemes with `allowedRedirectSchemes`. `javascript:`, `data:`, `vbscript:`, `file:` and `blob:` are always refused.
 
 ## Endpoints
 
@@ -14311,7 +14373,7 @@ The module does not serve these routes. The discovery document returned by `getD
 | GET | `/authorize` | `authorize(params)` after you authenticate the user |
 | POST | `/token` | `exchangeToken(params)` |
 | GET/POST | `/userinfo` | `getUserInfo(accessToken)` |
-| POST | `/register` | `registerClient(input)` |
+| POST | `/register` | `registerClient(input)`, only behind your own admin check |
 
 Other module methods: `getClient`, `deleteClient`, and `validateAccessToken`.
 
@@ -14443,6 +14505,7 @@ const result = await provider.authorize({
   responseType: "code",
   scope: "openid",
   userId: session.userId,
+  consentGranted: true, // from your own record of this user's approval
   sessionId: session.id, // indexed for logout
 });
 ```
@@ -14649,7 +14712,7 @@ Paths are relative to your mount path. `endpointBaseUrl` must be the absolute UR
 | `POST /ssf/verify` | Ask for a verification event. Returns 204. |
 | `POST /ssf/poll/:stream_id` | Poll a stream (RFC 8936). |
 
-Every management and poll endpoint calls your `authenticate` function. A receiver only sees its own streams. Each endpoint declares a rate limit in its metadata.
+Every management and poll endpoint calls your `authenticate` function. A stream's `aud` must be the returned `id`, or one of the `audiences` you return with it. A receiver only sees its own streams. Each endpoint declares a rate limit in its metadata.
 
 ### Streams
 
@@ -15321,14 +15384,15 @@ The subset test is the runtime matcher applied to the child: a parent `mcp:githu
 
 ### Constraints carry over
 
-Constraints on the permissions you delegate are stored on the chain and enforced by `authorize()`, `authorizeByToken()` and `policy.evaluate()`. They are narrowed against the permission the parent holds, so a child can only be tighter:
+Constraints on the permissions you delegate are stored on the chain and enforced by `authorize()`, `authorizeByToken()` and `policy.evaluate()`. They are combined with the constraints of every parent rule that overlaps the resource and action, so a child can only be tighter. If one of those rules has both a `relation` and constraints, `delegate()` refuses with `DELEGATION_PERMISSION_SUBSET`.
 
 | Constraint | Result |
 |---|---|
 | `requireApproval` | True if either side sets it |
 | `maxCallsPerHour` | The lower of the two values |
-| `allowedArgPatterns`, `ipAllowlist` | The patterns or addresses both sides share. If none are shared, the parent's list stays. |
-| `timeWindow` | The overlap of two same-day windows. Otherwise the parent's window stays. |
+| `allowedArgPatterns` | Both lists. Every pattern must match. |
+| `ipAllowlist` | The overlap. Where one entry contains the other, the narrower one stays. No overlap denies every address. |
+| `timeWindow` | The overlap of two same-day windows, or an identical overnight window. Anything else denies at all times. |
 
 ```typescript
 await theauth.delegate({
@@ -16566,7 +16630,7 @@ Delegation uses the same matcher: a child resource is a subset of a parent resou
 Constraints add conditions to a permission. All conditions must be met for the permission to apply.
 
 <ParamField path="maxCallsPerHour" type="number" default="undefined (no limit)">Rolling one-hour limit per agent and resource, counted in 5-minute buckets. Calls beyond it are denied with a reason starting `Rate limit exceeded`.</ParamField>
-<ParamField path="allowedArgPatterns" type="string[]" default="undefined (any arguments allowed)">Regular expression strings (compiled with `new RegExp`). Every string value in the request's `arguments` must match every pattern. Non-string values are ignored, and the check is skipped when the request has no `arguments`.</ParamField>
+<ParamField path="allowedArgPatterns" type="string[]" default="undefined (any arguments allowed)">Regular expression strings (compiled with `new RegExp`). Every string value in the request's `arguments` must match every pattern. Non-string values are ignored. A request with no `arguments` is denied; send `{}` for a call that has none. Denial reasons name the argument, not its value.</ParamField>
 <ParamField path="requireApproval" type="boolean" default="false">When true, the call is always denied with the reason `This action requires human approval before execution`. Your app must handle the approval flow.</ParamField>
 <ParamField path="timeWindow" type="{ start: string; end: string }" default="undefined (any time)">HH:MM format, compared as strings against the server's local time (not UTC). Calls outside this range are denied. Ranges that wrap past midnight are not supported.</ParamField>
 <ParamField path="ipAllowlist" type="string[]" default="undefined (any IP)">Exact IPv4 addresses or IPv4 CIDR ranges. Requests from IPs outside this list, or with no `ip` on the request, are denied. IPv6 is not supported.</ParamField>
@@ -16812,7 +16876,7 @@ Every `evaluate()` call returns a `PolicyDecision`. Never throw on a denied deci
 
 ### Direct and delegated permissions
 
-For agent subjects, the engine fetches permissions stored directly on the agent (via the `permissions` table) and permissions received through active, non-expired delegation chains. Delegated permissions reach the engine with their constraints, and the constraints are applied. `delegate()` stores them narrowed against the parent: `requireApproval` is OR-ed, `maxCallsPerHour` takes the lower value, and `allowedArgPatterns` and `ipAllowlist` are intersected. A permission whose constraint requires approval makes the decision `escalate`, not `deny`.
+For agent subjects, the engine fetches permissions stored directly on the agent (via the `permissions` table) and permissions received through active, non-expired delegation chains. Delegated permissions reach the engine with their constraints, and the constraints are applied. `delegate()` stores them narrowed against the parent: `requireApproval` is OR-ed, `maxCallsPerHour` takes the lower value, `allowedArgPatterns` from both sides must all match, and `ipAllowlist` keeps the overlap. A permission whose constraint requires approval makes the decision `escalate`, not `deny`, unless its time window, IP allowlist or another constraint already fails, which denies. An approval is bound to every argument of the call, including names such as `approvalId`.
 
 Unlike `authorize()`, the engine evaluates every matching permission (not just the first) and combines the results.
 
@@ -19672,7 +19736,7 @@ If the approval cannot be spent, the call is denied with one of these reasons:
 | `APPROVAL_EXPIRED` | `approval_expired` | The request passed its `expiresAt`, answered or not. |
 | `APPROVAL_ALREADY_USED` | `approval_already_used` | The request was already spent. |
 
-The approval is bound to a hash of the action, resource and arguments. Reserved keys such as `approvalId` are stripped from the arguments before hashing, and a request stored without arguments only covers a call without arguments. The canonical form is the one theauth-go hashes, so the same request has the same hash in both libraries for JSON shaped arguments (object keys sorted by UTF-8 bytes, Go's string escaping including `<`, `>` and `&`, float64 number text). An argument that cannot be hashed, such as `NaN`, `Infinity` or a reference cycle, never matches an approval. An integer beyond 2^53 only matches across languages when the TypeScript side passes a `bigint`, because a JavaScript number has already lost its low digits. A successful spend returns `allowed: true` with code `approval_consumed`. The generic `approval_invalid` code is no longer returned.
+The approval is bound to a hash of the action, resource and arguments. Every argument is hashed, including names such as `approvalId`, and a request stored without arguments only covers a call without arguments. The canonical form follows theauth-go, so the same request has the same hash in both libraries for JSON shaped arguments (object keys sorted by UTF-8 bytes, Go's string escaping including `<`, `>` and `&`, float64 number text). An argument that cannot be hashed, such as `NaN`, `Infinity`, a `Map`, a class instance or a reference cycle, never matches an approval. An integer beyond 2^53 only matches across languages when the TypeScript side passes a `bigint`, because a JavaScript number has already lost its low digits. A successful spend returns `allowed: true` with code `approval_consumed`. The generic `approval_invalid` code is no longer returned.
 
 The allow is audited with `approver_id` set to the request's `respondedBy` and the approval id in the row's `parameters.approvalId`. Upgrading adds a nullable `consumed_at` column to `theauth_approval_requests` automatically.
 
@@ -19912,7 +19976,7 @@ The rules for a request that needs more than one approver:
 - A step-up rule applies to each approver separately.
 - Until the quorum is complete the status is `pending`, so `authorize()` answers `approval_pending`. Once approved, the usual rules hold: one spend, bound to the exact arguments, same expiry.
 
-Over the admin API, `POST /approvals` takes `requiredApprovals`. `POST /approvals/:id/approve` answers `{ status: "pending", approvalsReceived: 1, requiredApprovals: 2 }` until the last approver, then `status: "approved"`. A repeat approver gets 409 `DUPLICATE_APPROVER` and the requester gets 403 `SELF_APPROVAL`. The dashboard inbox shows "1 of 2 approvals" and who has approved. See [Robotics and ROS 2](/robotics-ros2) for a dangerous robot command example.
+Over the admin API, `POST /approvals` takes `requiredApprovals`, which can raise the number your `approval` config asks for but not lower it. `POST /approvals/:id/approve` answers `{ status: "pending", approvalsReceived: 1, requiredApprovals: 2 }` until the last approver, then `status: "approved"`. A repeat approver gets 409 `DUPLICATE_APPROVER` and the requester gets 403 `SELF_APPROVAL`. The dashboard inbox shows "1 of 2 approvals" and who has approved. See [Robotics and ROS 2](/robotics-ros2) for a dangerous robot command example.
 
 Other storage and clients follow the same rules. The Prisma adapter has `castApprovalVote` (see [Prisma](/prisma)), and the Python and Go clients take the quorum when they open a request:
 
@@ -21750,6 +21814,7 @@ const theauth = await createTheAuth({
 <ParamField path="trustedHeader" type="string">A header your edge overwrites, such as `cf-connecting-ip` or `x-real-ip`. Takes precedence over `trustedProxyCount`. Only set it when the app is reachable only through that edge.</ParamField>
 <ParamField path="keyBy" type={`"ip" | "client_id" | "ip+client_id"`} default={`"ip"`}>What identifies a caller. `client_id` is read from the query string, a form or JSON body, or Basic auth, and falls back to the IP. A caller can rotate client ids, so use `ip+client_id` when you want both bounds.</ParamField>
 <ParamField path="mcpToken, mcpRegister, deviceCode, deviceToken, deviceAuthorize, deviceSpiffe" type="EndpointLimit | false">Limits for `/mcp/token`, `/mcp/register` and the device endpoints. Defaults: 60/min, 10/hour, 10/min, 60/min, 20/min, 60/min. `false` turns one off.</ParamField>
+<ParamField path="ipv6Subnet" type="number" default="64">IPv6 prefix length that shares one budget, because one client usually holds a whole /64. `128` counts each address. IPv4-mapped addresses count as IPv4. This setting covers this plugin. Set it in `trustedProxy` (on `createTheAuth` or your adapter) for the built-in route and adapter limits. SPIFFE and password lockout limits always use /64.</ParamField>
 <ParamField path="keyExtractor" type="(request: Request) => string">Rate limit key for the client part. Defaults to the IP from `trustedHeader` or `trustedProxyCount`, and to a shared `"unknown"` bucket when neither is set. Forwarded headers are no longer trusted by default: if you run behind a proxy, set `trustedProxyCount` or `trustedHeader`, otherwise all clients share one bucket.</ParamField>
 <ParamField path="onLimit" type="(request: Request, retryAfter: number) => Response">Custom 429 response factory.</ParamField>
 
@@ -21941,27 +22006,46 @@ const theauth = await createTheAuth({
   database: { provider: "sqlite-native", url: "theauth.db" },
   auth: { session: { secret: process.env.THEAUTH_SECRET! } },
   secondaryStorage: "database", // device codes must survive restarts and reach every instance
-  plugins: [deviceAuth({ verificationUri: "https://app.example.com/device" })],
+  plugins: [
+    deviceAuth({
+      verificationUri: "https://app.example.com/device",
+      validateClient: (clientId) => clientId === "theauth-cli", // your client ids
+    }),
+  ],
 });
 ```
 
-This mounts three endpoints under your TheAuth base path:
+This mounts four endpoints under your TheAuth base path:
 
 | Endpoint | Caller | Purpose |
 | --- | --- | --- |
 | `POST /auth/device/code` | the CLI | Returns `device_code`, `user_code`, `verification_uri`, `verification_uri_complete`, `expires_in`, `interval`. |
 | `POST /auth/device/token` | the CLI | Poll, with the same `client_id` as the code request. Returns `authorization_pending`, `slow_down`, `access_denied`, `expired_token`, or the token. |
+| `POST /auth/device/lookup` | your `/device` page | Returns the `client_id` and `scope` behind a `user_code`, to the signed-in user. |
 | `POST /auth/device/authorize` | your `/device` page | The signed-in user approves or denies. |
 
-Your `/device` page reads `user_code` from the URL, shows who is asking, and posts to the authorize endpoint with the user's session cookie:
+Set `validateClient`: without it any caller can start a flow under any `client_id`. Your `/device` page must look the code up and show the client and scope before it offers Approve. The default token is a session with the user's full access, whatever the scope says.
 
 ```ts
-await fetch("/api/theauth/auth/device/authorize", {
-  method: "POST",
-  credentials: "include",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify({ user_code, action: "approve" }), // or "deny"
-});
+function send(path: "lookup" | "authorize", body: object) {
+  return fetch(`/api/theauth/auth/device/${path}`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+const res = await send("lookup", { user_code });
+if (!res.ok) throw new Error("Unknown or expired code");
+const { client_id, scope } = await res.json();
+
+// Show client_id and scope, then send what the user chose.
+if (await askUser({ client_id, scope })) {
+  await send("authorize", { user_code, action: "approve" });
+} else {
+  await send("authorize", { user_code, action: "deny" });
+}
 ```
 
 ## What is enforced
@@ -21975,7 +22059,7 @@ await fetch("/api/theauth/auth/device/authorize", {
 - `slow_down` is tracked in secondary storage, raises the interval by 5 seconds each time as RFC 8628 requires, and holds across instances.
 - A device code can be exchanged once. A second poll gets `expired_token`.
 - The approval endpoint requires `Content-Type: application/json` and refuses a cross-site `Origin` header, which blocks one-click approval from another site. Add origins with `trustedOrigins`.
-- Per-IP rate limits cover all three endpoints when you use `rateLimit()` (see [Rate limiting](/rate-limiting)).
+- Per-IP rate limits cover these endpoints when you use `rateLimit()` (see [Rate limiting](/rate-limiting)).
 
 With `auth.session` configured, the token is a TheAuth session token you can send as `Authorization: Bearer ...`. To issue something else, pass `issueToken(userId, { clientId, scope })`.
 
@@ -22133,7 +22217,7 @@ When `theauth.config.mjs` or `theauth.config.js` is present, the doctor reads it
 | `saml.tracker_in_memory` | warn | SAML providers are set with neither `sso.storage` nor `secondaryStorage` |
 | `mcp.offline_no_jti_denylist` | warn | MCP revocation mode is `offline` (config or `THEAUTH_MCP_REVOCATION_MODE`) and no `mcp.jtiDenylist` is set |
 | `cimd.no_host_allowlist` | warn | `mcp.clientIdMetadataDocuments` is enabled with no `allowedHosts` and no `resolver` |
-| `mcp.consent_page_missing` | warn | MCP is enabled with no `mcp.consentPage`, so codes are issued without a consent screen |
+| `mcp.consent_page_missing` | warn | MCP is enabled with no `mcp.consentPage`, so only pre-registered clients and clients allowed by `mcp.skipConsent` get a code, without a consent screen |
 | `mcp.registration_open` | warn | dynamic client registration is on and `mcp.registration.agentForClient` is not set |
 | `hooks.timeout_disabled` | warn | a `beforeAuthorize` or `beforeAgentCreate` hook runs with `timeoutMs` 0 |
 | `audit.hmac_key_missing` | warn | `audit.tamperEvident` is on without `audit.hmacKey` |
@@ -22218,6 +22302,7 @@ const theauth = await createTheAuth({
   plugins: [
     agentRegistration({
       isAdmin: (user) => user.metadata?.role === "admin",
+      grantablePermissions: [{ resource: "mcp:github:*", actions: ["read"] }],
       onEvent: (event) => auditSink.write(event),
     }),
   ],
@@ -22233,7 +22318,7 @@ const theauth = await createTheAuth({
 | `DELETE /auth/agent-registration/tokens/:id` | session | Revoke an unused token. |
 | `POST /auth/agent-registration/register` | the registration token as Bearer | Redeem it. |
 
-Regular users manage tokens for themselves. Users for whom `isAdmin` returns true can mint, list and revoke for any owner (`owner_id`). With no `isAdmin`, nobody is an admin.
+Regular users manage tokens for themselves. Users for whom `isAdmin` returns true can mint, list and revoke for any owner (`owner_id`). With no `isAdmin`, nobody is an admin. A user who is not an admin can only mint permissions covered by `grantablePermissions` (a list, a function of the user, or `"any"`). It is empty by default, so those users get 403.
 
 ```bash
 # 1. A signed-in user mints a token
@@ -23894,7 +23979,8 @@ These go in the `config` object passed to `createMcpModule`.
 <ParamField path="codeTtl" type="number">Authorization code lifetime in seconds. Defaults to 600.</ParamField>
 <ParamField path="allowedResources" type="string[]">Resource URIs (RFC 8707) that a client may request. A `resource` outside this list is rejected when the list is set.</ParamField>
 <ParamField path="loginPage" type="string">Where users are sent when `resolveUserId` returns `null`.</ParamField>
-<ParamField path="consentPage" type="string">When set, the authorize endpoint redirects here instead of issuing a code, and your page calls `mcp.approveConsent(...)` after the user allows.</ParamField>
+<ParamField path="consentPage" type="string">When set, the authorize endpoint redirects here instead of issuing a code, and your page calls `mcp.approveConsent(...)` after the user allows. Without it, only `preRegisteredClients` and clients allowed by `skipConsent` get a code. Any other client gets `CONSENT_REQUIRED`.</ParamField>
+<ParamField path="skipConsent" type="boolean | (client: McpClient) => boolean | Promise<boolean>">Clients that may get a code with no consent screen while `consentPage` is unset. `true` covers every registered client: use it only when registration is closed or every client is yours. Never applies to Client ID Metadata Document clients.</ParamField>
 <ParamField path="preRegisteredClients" type="Array">Clients stored at startup through `storeClient` (storing an existing client updates it, so this is safe on every boot). Each entry can set `grantTypes` to allow the non-interactive grants and `agentId` to bind the client to an agent.</ParamField>
 <ParamField path="registration.agentForClient" type="(client: McpClient, request: Request) => Promise<string | undefined>">Bind each dynamically registered client to an agent at registration time. Runs on the server after the request validated; the registration body cannot choose its own agent. See [Bind OAuth clients to agents](#bind-oauth-clients-to-agents).</ParamField>
 <ParamField path="clientCredentials" type="object">Opt in to the `client_credentials` grant. See [MCP server grants](/mcp-grants).</ParamField>
@@ -23906,6 +23992,8 @@ These go in the `config` object passed to `createMcpModule`.
 <ParamField path="jwtBearer" type="object">Opt in to RFC 7523 redemption of ID-JAG assertions from trusted issuers. See [MCP server grants](/mcp-grants).</ParamField>
 <ParamField path="assertionStorage" type="SecondaryStorage">Replay cache for `private_key_jwt` and jwt-bearer assertions. In-process by default. Use a shared store with more than one instance.</ParamField>
 <ParamField path="lenientClients" type="object">Per-option compatibility relaxations for real-world MCP clients, all off by default. See [MCP client compatibility](/mcp-client-compat).</ParamField>
+
+`GET /mcp/authorize` refuses an [impersonation session](/auth/admin#impersonation). If your consent page calls `mcp.approveConsent(...)` itself, refuse there too: check that the signed-in session's `metadata.sessionType` is not `"impersonation"`.
 
 ### Endpoints
 
@@ -24401,6 +24489,7 @@ const mcp = createMcpModule({
     tokenExchange: {
       enabled: true,
       maxChainDepth: 3, // default
+      allowAudienceChange: ({ client }) => client.clientId === "orchestrator", // default false
       authorize: async ({ client, subject, scopes, resource }) => {
         return client.clientId === "orchestrator" && scopes.every((s) => s.startsWith("mcp:"));
       },
@@ -24430,7 +24519,7 @@ What the server enforces:
 | --- | --- |
 | Subject and actor tokens | Must verify, be unexpired and not be on the denylist. |
 | Scope | Narrow only. Anything outside the subject token's scopes is `invalid_scope`. |
-| Audience | Unchanged, or another configured resource (`resource` or `audience`). Otherwise `invalid_target`. |
+| Audience | Unchanged by default. With `allowAudienceChange` (`true` or a function), another configured resource (`resource` or `audience`). Otherwise `invalid_target`. |
 | Lifetime | The new token never outlives the subject token. |
 | DPoP | A bound subject token needs a proof from the same key, and the new token carries that binding. |
 | Delegation chain | The new token gets a nested `act` claim, capped at `maxChainDepth` hops (default 3). |
@@ -25804,13 +25893,17 @@ The default `--database` is `:memory:`, so protected requests get 401. The CLI i
 
 ## Request order
 
-The first matching policy wins.
+The first matching policy wins. Matching ignores case and looks through percent-encoding, repeated slashes, dot segments and path parameters. If those readings of one path lead to different policies, all of them apply, and a public policy applies only when every reading is public. Set `caseSensitivePaths: true` when your upstream treats `/Admin` and `/admin` as different paths. A path holding `%2F` or `%5C` gets 400 unless you set `allowEncodedSlashes: true`. `HEAD` matches policies for `GET`, and a protected `/admin/` also covers `/admin`. A public policy written for `HEAD` still needs the `GET` reading of that path to be public.
+
+A gateway behind a TLS proxy sees `http` URLs, so DPoP proofs made for your public `https` URL fail. Set `agents.confirmation.dpop.resourceUrl` on `createTheAuth` to a function that returns the public URL of the request.
+
+Creating an agent over the HTTP management routes answers 403 for permissions until the adapter's `grantablePermissions` is set (see [adapters](/adapters)).
 
 | Step | Check | On failure |
 |------|-------|------------|
 | 1 | `/_theauth/health`, then CORS preflight | None |
 | 2 | First policy matching path glob and method | Still needs a token, but no permission check or route limit |
-| 3 | Agent token, unless `public` or `requireAuth: false` | 401, `WWW-Authenticate: Bearer` |
+| 3 | Agent token, unless `public` or `requireAuth: false`. Always needed when the policy lists permissions. A token bound to a key or certificate needs its proof | 401, `WWW-Authenticate` |
 | 4 | Global and policy rate limits | 429, `Retry-After` |
 | 5 | Every `requiredPermissions` pair | 403 |
 | 6 | Forward, then audit | None |
@@ -25858,6 +25951,8 @@ Error codes: `UNAUTHORIZED`, `FORBIDDEN`, `RATE_LIMITED`, `PAYLOAD_TOO_LARGE`, `
   "cors": { "origins": ["https://app.example.com"], "credentials": true }, // unlisted callers never get the first origin
   "rateLimit": { "windowMs": 60000, "max": 100 }, // per agent, or per client on anonymous routes
   "trustedProxy": { "trustedProxyCount": 1 },
+  "caseSensitivePaths": false,                 // default
+  "allowEncodedSlashes": false,                // default: %2F and %5C get 400
   // "mcp" turns on MCP mode. "basePath" is accepted but has no effect on routing.
   "policies": [
     { "path": "/health", "public": true },     // micromatch: /api/* one level, /api/** any depth
@@ -25913,7 +26008,7 @@ CMD ["npx", "@glinr/theauth-gateway", "--config", "/etc/gateway.json", "--databa
 
 - **Direct upstream access bypasses it.** Bind the upstream to a private network.
 - **No body inspection.** Policies match method and path only.
-- **Paths match as the gateway sees them.** Test encoded paths such as `%2F`.
+- **Paths are forwarded as sent.** Matching reads the decoded path, the upstream gets the original.
 - **HTTP only.** No TLS or WebSocket. Put a TLS proxy in front.
 - **Rate limits are in memory, per process.**
 - **Audit is not an access log.** It records a permission check, not the decision.
@@ -26552,7 +26647,19 @@ app.route('/api/theauth', theAuthHono(theauth, { authenticate }));
 
 `theauth.auth.resolveUser` only consults the `auth.adapter` you configured. If you rely on `auth.session` alone, skip `authenticate` (see next paragraph) or validate the token yourself with `theauth.auth.session.validate(token)`.
 
-If you leave `authenticate` out and `auth.session` is configured on `createTheAuth`, the adapter accepts any valid session (cookie or `Authorization: Bearer <session token>`). That admits every signed-in user, but each one only sees and acts on their own agents, delegations and audit rows. Write your own resolver when admins or service tokens need to reach everything; whatever a custom resolver accepts is unrestricted. If neither is configured, the adapter throws when you create it:
+If you leave `authenticate` out and `auth.session` is configured on `createTheAuth`, the adapter accepts any valid session (cookie or `Authorization: Bearer <session token>`). That admits every signed-in user, but each one only sees and acts on their own agents, delegations and audit rows. Write your own resolver when admins or service tokens need to reach everything; whatever a custom resolver accepts is unrestricted. If neither is configured, the adapter throws when you create it (see the error below).
+
+Signed-in users can keep or narrow the permissions of their own agents, but cannot add any: `POST /agents` with permissions answers 403. Set `grantablePermissions` to say what they may grant. It also covers devices and enrollment tokens, and does not affect a custom `authenticate`.
+
+```typescript
+theAuthHono(theauth, {
+  grantablePermissions: [{ resource: 'mcp:github:*', actions: ['read'] }],
+  // or per user: ({ id }) => permissionsFor(id)
+  // or "any", when permissions guard nothing beyond what the user can already reach
+});
+```
+
+The startup error when nothing can authenticate callers:
 
 ```
 [theauth] theAuthHono: the management routes (/agents, /delegations, /audit, /dashboard, /authorize) require authentication, but none is configured.
@@ -26811,6 +26918,7 @@ Management errors use `{ "error": { "code", "message" } }`. MCP endpoints use th
 | `maxBodyBytes` | `1048576` | Request body limit. |
 | `securityHeaders` | off | Response hardening headers. `true` for defaults or an options object. See [Security headers](#security-headers). |
 | `cors` | off | Exact-origin allowlist. See [CORS](#cors). |
+| `grantablePermissions` | none | What signed-in users may grant to their own agents. See [adapter security](/adapters). |
 | `authenticate`, `allowUnauthenticated`, `trustedProxy`, `rateLimit`, `trustedOrigins`, `csrf` | | Same meaning as in [adapter security](/adapters). |
 
 ## Cache headers
@@ -31140,7 +31248,7 @@ import { app, ipcMain } from 'electron';
 import { createElectronStorage, setupTheAuthIpc } from '@glinr/theauth-electron';
 
 const storage = createElectronStorage({ fileName: 'theauth-session.json' });
-setupTheAuthIpc(storage);
+setupTheAuthIpc(storage); // pass { allowedOrigins: ['https://app.example.com'] } if the window loads a remote page
 ```
 
 Open the OAuth popup window from a main-process IPC handler:
@@ -33285,6 +33393,8 @@ const vpVerified = await verifier.verifyPresentation(vp, keyPair.publicKeyJwk);
 console.log(vpVerified.success); // true
 ```
 
+The key you pass is the holder's key. It verifies a credential only when the issuer is that same `did:key`; other issuers are resolved with `resolveDidKey`, or pass `{ issuerKeyJwk }`. A key that does not belong to a `did:key` issuer or holder is refused. `holder` in the result is `null` when the presentation is unsigned.
+
 With `format: 'jwt_vc'` the presentation is returned unsigned; only the individual JWTs are signed.
 
 ### Filtering
@@ -33389,14 +33499,16 @@ const res = await fetch('/auth/gdpr/delete', {
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
     confirm: 'delete my account', // literal string, required // [!code highlight]
-    keepAuditLogs: true, // default: true, anonymizes rather than deletes audit rows // [!code highlight]
     deleteOrganizations: false, // default: false, removes memberships but leaves owned orgs // [!code highlight]
+    // true deletes only the organizations where you are the sole member with the owner role
   }),
 });
 
 const { success, deletedAgents, deletedSessions, deletedDelegations, deletedApiKeys, anonymizedAuditLogs } =
   await res.json();
 ```
+
+Whether audit rows survive is a server setting, not part of the request. `gdpr()` keeps them with ids replaced; `gdpr({ keepAuditLogs: false })` deletes them.
 
 What the delete does, in order: revokes the user's agents; deletes sessions, delegation chains involving those agents, and API keys; anonymizes the audit rows of those agents (or deletes the rows of this user when `keepAuditLogs` is `false`); deletes approval requests, budget policies, OAuth tokens and codes, magic links, email OTPs, TOTP records, passkeys, and org memberships; optionally deletes owned organizations; then deletes the user row. Note that with `keepAuditLogs: true` the agent rows are kept with status `revoked` (so `deletedAgents` counts agents revoked, not rows removed), and they still carry their name and metadata. With `keepAuditLogs: false` the agent rows are deleted.
 
@@ -33788,7 +33900,7 @@ These are the places the gate is not yet as strong as it looks.
 
 Source: https://docs.theauth.dev/trusted-device
 
-The trusted device module lets you mark a device as trusted after a user completes two-factor authentication, then skip 2FA on subsequent sign-ins from that device. Trust is stored against an HMAC-signed fingerprint, not a plain device ID, so it cannot be guessed or forged. It is a standalone module, you call it yourself in your own sign-in flow, it does not wire into the `twoFactor` plugin automatically.
+The trusted device module lets you mark a device as trusted after a user completes two-factor authentication, then skip 2FA on subsequent sign-ins from that device. Trust is stored against an HMAC of a random device cookie and request headers. It is a standalone module, you call it yourself in your own sign-in flow, it does not wire into the `twoFactor` plugin automatically.
 
 <Note>
   If you want trusted devices wired into sign-in for you, turn on `signInGate.trustedDevice` instead. The [sign-in gate](/sign-in-gate) issues the device cookie, skips the second factor and adds list and revoke routes. This page covers the standalone module.
@@ -33816,7 +33928,7 @@ const trustedDevice = createTrustedDeviceModule( // [!code highlight]
 
 ## Fingerprint a request
 
-`generateFingerprint` derives a stable, HMAC-protected fingerprint from the `user-agent`, `accept-language`, `accept-encoding`, and `accept` request headers. The same header values always produce the same fingerprint, and a browser update that changes them produces a new one:
+`generateFingerprint` is an HMAC over the `theauth_device` cookie and the `user-agent`, `accept-language`, `accept-encoding`, and `accept` headers. Set the cookie from `createDeviceCookie()` once the user completes 2FA, then fingerprint the requests that carry it. Without the cookie the result is random and never matches.
 
 ```typescript
 const fingerprint = await trustedDevice.generateFingerprint(request);
@@ -33827,11 +33939,15 @@ const fingerprint = await trustedDevice.generateFingerprint(request);
 After the user completes 2FA, call `trustDevice` to mark their device. It returns the trust record's id (calling it again for the same fingerprint refreshes the expiry and returns the same id). Note that `isTrusted` looks devices up by user and fingerprint, not by this id, so the id is only useful if you want to keep a handle on the record, for example in a long-lived cookie:
 
 ```typescript title="Trust after 2FA (server)"
-// After verifying the 2FA code:
-const fingerprint = await trustedDevice.generateFingerprint(request);
-const deviceId = await trustedDevice.trustDevice(user.id, fingerprint);
-
-response.setCookie('td_id', deviceId, { maxAge: 30 * 24 * 60 * 60, httpOnly: true });
+// After verifying the 2FA code. Keep the cookie the browser already has, if any.
+const headers = new Headers(request.headers);
+if (!headers.get('cookie')?.includes('theauth_device=')) {
+  const cookie = trustedDevice.createDeviceCookie();
+  response.headers.append('set-cookie', cookie);
+  headers.set('cookie', cookie.split(';')[0] ?? '');
+}
+const fingerprint = await trustedDevice.generateFingerprint(new Request(request.url, { headers }));
+await trustedDevice.trustDevice(user.id, fingerprint);
 ```
 
 ## Check whether a device is trusted
@@ -35736,12 +35852,19 @@ Content-Type: application/json
 { "updated": true }
 ```
 
-Returns `404` when the session does not exist. Both endpoints require an authenticated user, but they do not check that the `sessionId` belongs to that user, so any signed-in caller who knows a session ID can read or change its custom fields. Treat session IDs as private, or put your own ownership check in front of these routes.
+Both endpoints require an authenticated user and work only on that user's own sessions: a missing session and another user's session both return `404`. `PATCH` writes only the keys listed in `clientWritable` and returns `403` for any other key. The list is empty by default, so name the keys a signed-in user may change:
+
+```typescript
+customSession({ clientWritable: ['theme'] })
+```
+
+`updateSessionFields` is a server-side call and is not limited by `clientWritable`.
 
 ## Config reference
 
 ```typescript
 interface CustomSessionConfig {
+  clientWritable?: string[];
   defaultFields?: Record<string, unknown>;
   onSessionCreate?: (userId: string, request?: Request) => Promise<Record<string, unknown>>;
 }
@@ -35749,6 +35872,7 @@ interface CustomSessionConfig {
 
 | Option | Type | Description |
 |--------|------|-------------|
+| `clientWritable` | `string[]` | Keys a signed-in user may set through `PATCH`. Default: none. |
 | `defaultFields` | `Record<string, unknown>` | Fields intended to be merged into every new session (see the warning above). |
 | `onSessionCreate` | `async (userId, request?) => Record` | Async callback; return value is intended to be merged over `defaultFields`. |
 
@@ -36390,7 +36514,7 @@ if (result.valid) {
 }
 ```
 
-`verify` looks up the stored public key for the DID you pass; it requires the DID argument and does not check that it matches the token's `iss`, and it does not enforce an expiry unless the payload carries a standard `exp` claim. A verifier without database access must obtain the agent's public JWK by its own means and call the lower-level `verifyPayload(jws, publicKeyJwk)`, exported from `@glinr/theauth`. `theauth.did.resolve()` is not enough for that: for `did:key` it returns a document whose `publicKeyJwk` is only a placeholder (`{ kty, crv }` without `x`), because the key is not decoded from the identifier.
+`verify` looks up the stored public key for the DID you pass. It requires the DID argument, refuses a token whose `iss` is a different DID, and refuses an agent that is revoked or expired. It does not enforce an expiry unless the payload carries a standard `exp` claim. A verifier without database access must obtain the agent's public JWK by its own means and call the lower-level `verifyPayload(jws, publicKeyJwk)`, exported from `@glinr/theauth`. `theauth.did.resolve()` is not enough for that: for `did:key` it returns a document whose `publicKeyJwk` is only a placeholder (`{ kty, crv }` without `x`), because the key is not decoded from the identifier.
 
 ## Verifiable presentations
 
@@ -36406,8 +36530,10 @@ const jwt = await theauth.did.createPresentation({
   expiresIn: 300, // seconds, default 300
 });
 
-// Verify on the receiving end
-const result = await theauth.did.verifyPresentation(jwt);
+// Verify on the receiving end. A presentation with an audience needs the expected one.
+const result = await theauth.did.verifyPresentation(jwt, {
+  audience: 'https://mcp.partner.com',
+});
 
 if (result.valid) {
   console.log(result.issuer);       // the agent's DID
@@ -36415,7 +36541,7 @@ if (result.valid) {
 }
 ```
 
-`verifyPresentation` returns `{ valid, issuer?, capabilities?, error? }` with no `agentId` field (the agent ID is in the JWT's `sub` and `agentId` claims, which the module does not return). It finds the public key by the JWT's `iss` DID in the database, checks the signature and `exp`, and does not check the `audience` you set when creating it: if you rely on audience binding, verify the `aud` claim yourself. The `capabilities` are only assertions the agent signed, they are not checked against the agent's actual permissions.
+`verifyPresentation` returns `{ valid, issuer?, capabilities?, error? }` with no `agentId` field (the agent ID is in the JWT's `sub` and `agentId` claims, which the module does not return). It finds the public key by the JWT's `iss` DID in the database, refuses an agent that is revoked or expired, and checks the signature and `exp`. A token with an `aud` claim is refused unless you pass a matching `audience`. The lower-level `verifyPresentation(jwt, publicKeyJwk, { audience })` applies the same audience rule without the agent check. The `capabilities` are only assertions the agent signed, they are not checked against the agent's actual permissions.
 
 ## DID document structure
 
@@ -36461,6 +36587,8 @@ if (agentDid) {
 const keyDoc = await theauth.did.resolve('did:key:z6Mk...');
 
 // Resolve did:web (fetches https://auth.example.com/.well-known/did.json)
+// Public https hosts only, no redirects, and the document id must equal the DID.
+// On Workers, pass a resolver: createTheAuth({ did: { fetch: { resolver: createDohResolver() } } })
 const webDoc = await theauth.did.resolve('did:web:auth.example.com');
 ```
 
@@ -36617,7 +36745,7 @@ const result = await issuer.issueDelegationCredential({
 
 ## Verifying credentials
 
-Create a verifier to check credentials from any source. The verifier validates the signature, checks expiry, and optionally checks revocation status.
+Create a verifier to check credentials from any source. The verifier validates the signature, checks expiry (an unreadable `expirationDate` counts as expired), and optionally checks revocation status. A key you pass for a `did:key` issuer must be that DID's own key.
 
 ```typescript
 import { createVCVerifier } from '@glinr/theauth/vc';
@@ -36681,6 +36809,12 @@ if (result.success) {
 }
 ```
 
+The second argument of `verifyPresentation` is the holder's key and checks the presentation only. Each credential issuer is resolved with `resolveDidKey`, or pass `{ issuerKeyJwk }` to use the key of one issuer you trust. A `did:key` issuer that owns the holder's key also verifies.
+
+`result.data.holder` is the DID whose key signed the presentation. It is `null` for an unsigned presentation, and when you pass a key for a DID other than `did:key` that `resolveDidKey` cannot resolve. A passed key that does not match the DID is refused.
+
+For a JWT presentation, pass `{ audience, nonce }` to bind it. A presentation with an `aud` claim is refused when you give no `audience`.
+
 ### Extract permissions
 
 After verification, pull out the theAuth-specific permissions.
@@ -36715,7 +36849,7 @@ The only requirement is that service B trusts the issuer's DID. This can be conf
 
 VCs work with both `did:key` and `did:web` identifiers. The issuer DID is embedded in the credential's `issuer` field. When verifying, the verifier resolves the DID to get the public key.
 
-For `did:key`, resolution is local (the key is embedded in the identifier). For `did:web`, the verifier fetches the DID document from the well-known URL.
+The verifier does not resolve DIDs on its own: it uses the key you pass or your `resolveDidKey` callback, for `did:key` as well as `did:web`.
 
 ```typescript
 import { generateDidKey } from '@glinr/theauth';
@@ -36860,10 +36994,10 @@ When you add a trusted instance, you choose how much to trust its claims.
 | Level | Permissions | Trust score | Use case |
 |-------|------------|-------------|----------|
 | `full` | Accepted as-is | Accepted as-is | Internal services you control |
-| `limited` | Write and admin stripped | Capped at 0.5 | Partners, third-party services |
+| `limited` | Read-only, or your `allowedPermissions` | Capped at 0.5 | Partners, third-party services |
 | `verify-only` | All stripped | Set to 0 | Identity verification only |
 
-With `limited` trust, any permission containing "write" or "admin" is removed from the federated agent's permissions. The trust score is capped at 0.5 regardless of what the source instance claims.
+With `limited` trust, permissions and delegation scope are filtered. Wildcards are always dropped. If the trusted instance entry has `allowedPermissions`, only those exact strings pass. Without it, a permission passes when its last `:` segment is `read`, `list`, `get`, `view` or `search` (`files:read`), or when it has two segments and the first is `read` (`read:files`). Anything containing `write`, `admin` or `delete` is dropped. The trust score is capped at 0.5 regardless of what the source instance claims.
 
 With `verify-only` trust, you only confirm the agent exists at the source instance. No permissions or trust are transferred. Useful when you want to check identity before assigning local permissions.
 
@@ -36877,7 +37011,7 @@ const result = await federation.issueFederationToken({
   permissions: ["read:data", "write:reports"],
   trustScore: 0.85,
   delegationScope: ["tool:github"],
-  targetInstance: "service-b", // optional audience restriction
+  targetInstance: "service-b", // instance ID of the receiver
 });
 
 if (result.success) {
@@ -36920,7 +37054,7 @@ Verification checks:
 1. Token signature matches the source instance's public key
 2. Token has not expired
 3. Source instance is in the trusted list and has a public key configured
-4. Audience matches this instance (if audience is set in the token)
+4. The token is a federation token and its audience is this instance. A token issued without `targetInstance` is refused unless you set `allowMissingAudience: true`
 5. Trust level rules are applied to downgrade permissions if needed
 
 ## Embedding verifiable credentials
@@ -36979,6 +37113,7 @@ Response:
 Use `discoverInstance` to fetch and parse this:
 
 ```typescript
+// Public https hosts only, no redirects, `application/json` responses.
 const result = await federation.discoverInstance("https://a.example.com");
 ```
 
@@ -36995,7 +37130,7 @@ Federation tokens carry permissions across trust boundaries. Think carefully abo
 - **Key rotation**: Rotate signing keys periodically. When you rotate, update the well-known endpoint and notify trusted instances.
 - **Discovery vs. pre-configuration**: Discovery is convenient for dev, but pre-configure public keys in production for stronger security guarantees.
 - **Auto-trust**: `autoTrust` only skips the trusted-list check. Verification still needs a public key for the issuing instance, so in practice you still add each instance (with its key) via `addTrustedInstance` or `trustedInstances`. Do not rely on it in production.
-- **Trust levels are enforced by the verifier**: The source instance cannot override the target's trust level setting. When the target marks the source `limited`, permissions containing `write` or `admin` are always stripped regardless of what the source claims.
+- **Trust levels are enforced by the verifier**: The source instance cannot override the target's trust level setting. When the target marks the source `limited`, this filter applies regardless of what the source claims.
 
 ## Full example
 
@@ -39930,6 +40065,7 @@ select json_agg(row_to_json(u)) from (
     encrypted_password,
     email_confirmed_at,
     phone,
+    phone_confirmed_at,
     raw_user_meta_data,
     raw_app_meta_data,
     (
@@ -39976,7 +40112,11 @@ const result = await importUsers({
 | `email_confirmed_at` set | email verified |
 | `raw_user_meta_data.full_name` or `name` | name |
 | `auth.identities` rows other than `email` and `phone` | linked accounts (`provider`, `provider_id`) |
-| `raw_user_meta_data`, `raw_app_meta_data`, `phone` | metadata |
+| `raw_user_meta_data`, `raw_app_meta_data` | metadata |
+| `phone` with `phone_confirmed_at` | metadata `phone` and `verifiedPhone`, the phone sign-in key |
+| `phone` without `phone_confirmed_at` | metadata `unconfirmedPhone`, never used to sign in |
+
+Supabase stores numbers without the `+`, and the import adds it. Running the import again updates only these phone keys on users it already imported. If an earlier release imported your users, run it before phone sign-in serves the new version, see [Phone numbers on accounts](/auth/phone#phone-numbers-on-accounts).
 | `encrypted_password` (bcrypt) | legacy password hash |
 
 Not imported: sessions and refresh tokens (users sign in once more), MFA factors, one time tokens, and users with no email (phone only accounts are reported as `MISSING_FIELD`). Row level security policies that reference `auth.uid()` are database code and stay yours to port.
@@ -41738,10 +41878,11 @@ const server = createA2AServer({
 ### A2A server config
 
 <ParamField path="agentCard" type="A2AAgentCard">The Agent Card that describes this agent. Served at /.well-known/agent.json.</ParamField>
-<ParamField path="handler" type="A2ATaskHandler">Callbacks for handling incoming messages, cancellations, and streaming.</ParamField>
+<ParamField path="handler" type="A2ATaskHandler">Callbacks for handling incoming messages, cancellations, and streaming. Each one receives `{ agentId, taskStore }` as its last argument: the authenticated caller, and a store that records it as owner of a new task and refuses writes to another caller's task. Write tasks through `context.taskStore` inside a handler. `server.taskStore` is for background updates: it keeps a stored owner and makes no caller check.</ParamField>
 <ParamField path="authenticate" type={`(request: Request) => Promise<string | null>`}>Validates the caller. Return an agent/user ID or null to reject. Optional, omit to allow unauthenticated calls.</ParamField>
 <ParamField path="onAudit" type={`(event: A2AAuditEvent) => Promise<void>`}>Called after each A2A interaction for audit logging.</ParamField>
-<ParamField path="taskStore" type="A2ATaskStore">Custom task persistence. Defaults to an in-memory Map.</ParamField>
+<ParamField path="taskStore" type="A2ATaskStore">Custom task persistence. Defaults to an in-memory Map. With `authenticate` set, the caller that created a task is recorded in the stored `metadata` under `theauth:owner`. Keep that key when you write tasks yourself.</ParamField>
+<ParamField path="authorizeTask" type={`(input: { agentId: string; task: A2ATask }) => boolean | Promise<boolean>`}>Who may read, cancel or reference a stored task. By default only the caller that created it. Everyone else gets "task not found".</ParamField>
 
 ## Agent Cards
 

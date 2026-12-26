@@ -1,3 +1,4 @@
+import type { SQL } from "drizzle-orm";
 import { and, eq } from "drizzle-orm";
 import * as jose from "jose";
 import { generateId, sha256Raw } from "../crypto/web-crypto.js";
@@ -11,6 +12,7 @@ import {
 	computeS256Challenge,
 	generateRandomHex,
 	hashSecret,
+	isAllowedRedirectUri,
 	makeError,
 	REFRESH_TOKEN_BYTE_LENGTH,
 	tokenSchema,
@@ -69,6 +71,7 @@ export function createOidcTokens(
 			codeChallengeMethod,
 			userId,
 			sessionId,
+			consentGranted,
 		} = parsed.data;
 
 		const clientRows = await db
@@ -81,10 +84,14 @@ export function createOidcTokens(
 			return { success: false, error: makeError("CLIENT_NOT_FOUND", "Client not found") };
 		}
 
-		if (!client.redirectUris.includes(redirectUri)) {
+		// Also checked here: a client stored by an older release may hold a URI registration now refuses.
+		if (
+			!client.redirectUris.includes(redirectUri) ||
+			!isAllowedRedirectUri(redirectUri, ctx.config.allowedRedirectSchemes)
+		) {
 			return {
 				success: false,
-				error: makeError("INVALID_REDIRECT_URI", "redirect_uri is not registered for this client"),
+				error: makeError("INVALID_REDIRECT_URI", "redirect_uri is not allowed for this client"),
 			};
 		}
 
@@ -108,6 +115,17 @@ export function createOidcTokens(
 					error: makeError("INVALID_SCOPE", `Scope "${extra}" is not registered for this client`),
 				};
 			}
+		}
+
+		if (
+			consentGranted !== true &&
+			ctx.config.requireConsent !== false &&
+			!ctx.config.trustedClientIds?.includes(clientId)
+		) {
+			return {
+				success: false,
+				error: makeError("CONSENT_REQUIRED", "The user has not consented to this client"),
+			};
 		}
 
 		if (await isUserAccessEnded(db, userId)) return accessEnded();
@@ -183,6 +201,12 @@ export function createOidcTokens(
 		const { code, redirectUri, codeVerifier, clientId, clientSecret } = data;
 		const codeHash = await hashSecret(code);
 
+		// Authenticate first, so a caller without the secret cannot spend the code.
+		const clientResult = await authenticateClient(clientId, clientSecret);
+		if (!clientResult.success) {
+			return clientResult;
+		}
+
 		const codeRows = await db
 			.select()
 			.from(oidcAuthCodes)
@@ -193,12 +217,15 @@ export function createOidcTokens(
 			return { success: false, error: makeError("INVALID_CODE", "Authorization code not found") };
 		}
 
-		if (authCode.used) {
+		// Before anything that spends or revokes: another client's request must not touch the code.
+		if (authCode.clientId !== clientId) {
 			return {
 				success: false,
-				error: makeError("CODE_ALREADY_USED", "Authorization code has already been used"),
+				error: makeError("CLIENT_MISMATCH", "client_id does not match the code"),
 			};
 		}
+
+		if (authCode.used) return endReplayedCode(authCode.id);
 
 		if (authCode.expiresAt <= new Date()) {
 			return {
@@ -210,22 +237,7 @@ export function createOidcTokens(
 		// Claim the code with one conditional UPDATE so two concurrent exchanges cannot both mint
 		// tokens (RFC 6749 section 4.1.2: a code is used once). The loser sees zero changed rows.
 		if (!(await singleUseFor(db).oidcAuthCodes.markUsed(authCode.id))) {
-			return {
-				success: false,
-				error: makeError("CODE_ALREADY_USED", "Authorization code has already been used"),
-			};
-		}
-
-		if (authCode.clientId !== clientId) {
-			return {
-				success: false,
-				error: makeError("CLIENT_MISMATCH", "client_id does not match the code"),
-			};
-		}
-
-		const clientResult = await authenticateClient(clientId, clientSecret);
-		if (!clientResult.success) {
-			return clientResult;
+			return endReplayedCode(authCode.id);
 		}
 
 		if (authCode.redirectUri !== redirectUri) {
@@ -255,7 +267,49 @@ export function createOidcTokens(
 
 		const scopes = authCode.scopes.split(" ").filter(Boolean);
 		const sid = sidIndex ? await sidIndex.forCode(codeHash) : null;
-		return generateTokenSet(authCode.userId, clientId, scopes, authCode.nonce, sid, null);
+		const tokens = await generateTokenSet(
+			authCode.userId,
+			clientId,
+			scopes,
+			authCode.nonce,
+			sid,
+			authCode.id,
+		);
+		// Read after the insert: a replay marks first and revokes second, so one side always sees it.
+		const [spent] = await db
+			.select({ expiresAt: oidcAuthCodes.expiresAt })
+			.from(oidcAuthCodes)
+			.where(eq(oidcAuthCodes.id, authCode.id));
+		if (!spent || spent.expiresAt.getTime() <= 0) await revokeCodeFamily(authCode.id);
+		return tokens;
+	}
+
+	/** A replayed code may be stolen: end what it issued (RFC 6749 section 4.1.2). */
+	async function endReplayedCode(codeId: string) {
+		// The epoch expiry tells an exchange still in flight to revoke what it is about to store.
+		await db
+			.update(oidcAuthCodes)
+			.set({ expiresAt: new Date(0) })
+			.where(eq(oidcAuthCodes.id, codeId));
+		await revokeCodeFamily(codeId);
+		return {
+			success: false as const,
+			error: makeError("CODE_ALREADY_USED", "Authorization code has already been used"),
+		};
+	}
+
+	// The epoch expiry tells a rotation still in flight that its family was ended, not just rotated.
+	const REVOKED = { revoked: true, expiresAt: new Date(0) };
+
+	async function revokeCodeFamily(codeId: string): Promise<void> {
+		await wipeRefreshTokens(eq(oidcRefreshTokens.familyId, codeId));
+	}
+
+	// Twice, each autocommitted: under Postgres READ COMMITTED the first misses a row committed mid-way.
+	async function wipeRefreshTokens(scope: SQL | undefined): Promise<void> {
+		for (let pass = 0; pass < 2; pass++) {
+			await db.update(oidcRefreshTokens).set(REVOKED).where(scope);
+		}
 	}
 
 	async function handleRefreshGrant(data: {
@@ -270,6 +324,17 @@ export function createOidcTokens(
 		const clientResult = await authenticateClient(clientId, clientSecret);
 		if (!clientResult.success) {
 			return clientResult;
+		}
+
+		const [registered] = await db
+			.select({ grantTypes: oidcClients.grantTypes })
+			.from(oidcClients)
+			.where(eq(oidcClients.clientId, clientId));
+		if (!registered?.grantTypes.includes("refresh_token")) {
+			return {
+				success: false,
+				error: makeError("UNAUTHORIZED_CLIENT", "Client is not registered for refresh_token"),
+			};
 		}
 
 		const rows = await db
@@ -292,19 +357,20 @@ export function createOidcTokens(
 			};
 		}
 
+		if (record.revoked) {
+			// A rotated token came back: assume it leaked and end the whole family (RFC 9700 4.14.2).
+			// An expired row with no family is too old to judge: its scope would be every login.
+			if (record.familyId || record.expiresAt > new Date()) await revokeFamily(record);
+			return {
+				success: false,
+				error: makeError("REFRESH_TOKEN_REVOKED", "Refresh token has been revoked"),
+			};
+		}
+
 		if (record.expiresAt <= new Date()) {
 			return {
 				success: false,
 				error: makeError("REFRESH_TOKEN_EXPIRED", "Refresh token has expired"),
-			};
-		}
-
-		if (record.revoked) {
-			// A rotated token came back: assume it leaked and end the whole family (RFC 9700 4.14.2).
-			await revokeFamily(record);
-			return {
-				success: false,
-				error: makeError("REFRESH_TOKEN_REVOKED", "Refresh token has been revoked"),
 			};
 		}
 
@@ -322,7 +388,7 @@ export function createOidcTokens(
 
 		const scopes = record.scopes.split(" ").filter(Boolean);
 		const sid = sidIndex ? await sidIndex.latest(record.userId, clientId) : null;
-		return generateTokenSet(
+		const tokens = await generateTokenSet(
 			record.userId,
 			clientId,
 			scopes,
@@ -330,6 +396,13 @@ export function createOidcTokens(
 			sid,
 			record.familyId ?? record.id,
 		);
+		// Read after the insert: a replay during the rotation may have missed the new row.
+		const [parent] = await db
+			.select({ expiresAt: oidcRefreshTokens.expiresAt })
+			.from(oidcRefreshTokens)
+			.where(eq(oidcRefreshTokens.id, record.id));
+		if (!parent || parent.expiresAt.getTime() <= 0) await revokeFamily(record);
+		return tokens;
 	}
 
 	function accessEnded() {
@@ -351,7 +424,7 @@ export function createOidcTokens(
 					eq(oidcRefreshTokens.userId, record.userId),
 					eq(oidcRefreshTokens.clientId, record.clientId),
 				);
-		await db.update(oidcRefreshTokens).set({ revoked: true }).where(scope);
+		await wipeRefreshTokens(scope);
 	}
 
 	async function authenticateClient(

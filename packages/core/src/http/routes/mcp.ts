@@ -5,6 +5,7 @@ import {
 	applyMountedToServerMetadata,
 } from "../../mcp/metadata.js";
 import type { McpClientRegistrationRequest } from "../../mcp/types.js";
+import { noImpersonation } from "../lasting-secret.js";
 import {
 	BodyTooLargeError,
 	mcpError,
@@ -272,7 +273,7 @@ export const mcpRoutes: HttpRoute[] = [
 		group: "mcp",
 		mcpRoute: "authorize",
 		summary: "Authorization endpoint (redirects to login or the client)",
-		handle: authorize,
+		handle: noImpersonation(authorize),
 	},
 	{
 		method: "POST",

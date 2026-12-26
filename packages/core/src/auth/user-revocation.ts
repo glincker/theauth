@@ -1,6 +1,12 @@
 import { eq } from "drizzle-orm";
 import type { Database } from "../db/database.js";
-import { agents, oidcAuthCodes, oidcRefreshTokens, users } from "../db/schema.js";
+import {
+	agents,
+	oidcAuthCodes,
+	oidcRefreshTokens,
+	refreshTokenFamilies,
+	users,
+} from "../db/schema.js";
 import type { RevocationBus } from "../mcp/revocation-bus.js";
 import { revocationRowExpiry } from "../mcp/revocation-bus.js";
 
@@ -125,7 +131,17 @@ export async function revokeUserMcpAccess(
 	const owned = await revokeOwnedAgents(db, userId);
 	// Unban does not bring old OIDC refresh tokens back.
 	await ifPresent(() =>
-		db.update(oidcRefreshTokens).set({ revoked: true }).where(eq(oidcRefreshTokens.userId, userId)),
+		db
+			.update(oidcRefreshTokens)
+			// The epoch expiry tells a rotation in flight to revoke what it is about to store.
+			.set({ revoked: true, expiresAt: new Date(0) })
+			.where(eq(oidcRefreshTokens.userId, userId)),
+	);
+	await ifPresent(() =>
+		db
+			.update(refreshTokenFamilies)
+			.set({ revoked: 1 })
+			.where(eq(refreshTokenFamilies.userId, userId)),
 	);
 	await publishUserRevocation(bus, userId, owned, reason);
 }

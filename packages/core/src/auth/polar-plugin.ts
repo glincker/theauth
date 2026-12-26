@@ -19,7 +19,7 @@ export function polar(config: PolarConfig): TheAuthPlugin {
 
 			// POST /auth/polar/checkout
 			// Creates a Polar checkout session for the authenticated user.
-			// Body: { productId: string, successUrl?: string, customerEmail?: string }
+			// Body: { productId: string, successUrl?: string }. The email is the account's own.
 			ctx.addEndpoint({
 				method: "POST",
 				path: "/auth/polar/checkout",
@@ -47,15 +47,10 @@ export function polar(config: PolarConfig): TheAuthPlugin {
 
 					const successUrl =
 						typeof bodyResult.data.successUrl === "string" ? bodyResult.data.successUrl : undefined;
-					const customerEmail =
-						typeof bodyResult.data.customerEmail === "string"
-							? bodyResult.data.customerEmail
-							: undefined;
-
 					try {
 						const result = await module.createCheckout(user.id, productId, {
 							successUrl,
-							customerEmail,
+							customerEmail: user.email ?? undefined,
 						});
 						return json(result);
 					} catch (err) {

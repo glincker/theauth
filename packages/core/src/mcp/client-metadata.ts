@@ -451,6 +451,8 @@ async function gate(
 export async function resolveClient(
 	ctx: McpAuthContext,
 	clientId: string,
+	// Endpoints that take anonymous calls must not fetch or store a client they have never seen.
+	options: { storedOnly?: boolean } = {},
 ): Promise<McpClient | null> {
 	const found = await ctx.findClient(clientId);
 	// A store with a case insensitive collation can hand back another client's row for a case
@@ -463,6 +465,7 @@ export async function resolveClient(
 	if (stored?.source === "cimd" && !cfg?.enabled) return null;
 	if (!cfg?.enabled || !looksLikeCimdClientId(clientId)) return stored;
 
+	if (!stored && options.storedOnly) return null;
 	if ((await gate(ctx, cfg, clientId)) !== null) return null;
 	if (stored?.disabled) return stored;
 	if (stored && isFresh(cfg, stored)) return stored;

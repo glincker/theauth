@@ -104,7 +104,7 @@ if (result.valid) {
 }
 ```
 
-`verify` looks up the stored public key for the DID you pass; it requires the DID argument and does not check that it matches the token's `iss`, and it does not enforce an expiry unless the payload carries a standard `exp` claim. A verifier without database access must obtain the agent's public JWK by its own means and call the lower-level `verifyPayload(jws, publicKeyJwk)`, exported from `@glinr/theauth`. `theauth.did.resolve()` is not enough for that: for `did:key` it returns a document whose `publicKeyJwk` is only a placeholder (`{ kty, crv }` without `x`), because the key is not decoded from the identifier.
+`verify` looks up the stored public key for the DID you pass. It requires the DID argument, refuses a token whose `iss` is a different DID, and refuses an agent that is revoked or expired. It does not enforce an expiry unless the payload carries a standard `exp` claim. A verifier without database access must obtain the agent's public JWK by its own means and call the lower-level `verifyPayload(jws, publicKeyJwk)`, exported from `@glinr/theauth`. `theauth.did.resolve()` is not enough for that: for `did:key` it returns a document whose `publicKeyJwk` is only a placeholder (`{ kty, crv }` without `x`), because the key is not decoded from the identifier.
 
 ## Verifiable presentations
 
@@ -120,8 +120,10 @@ const jwt = await theauth.did.createPresentation({
   expiresIn: 300, // seconds, default 300
 });
 
-// Verify on the receiving end
-const result = await theauth.did.verifyPresentation(jwt);
+// Verify on the receiving end. A presentation with an audience needs the expected one.
+const result = await theauth.did.verifyPresentation(jwt, {
+  audience: 'https://mcp.partner.com',
+});
 
 if (result.valid) {
   console.log(result.issuer);       // the agent's DID
@@ -129,7 +131,7 @@ if (result.valid) {
 }
 ```
 
-`verifyPresentation` returns `{ valid, issuer?, capabilities?, error? }` with no `agentId` field (the agent ID is in the JWT's `sub` and `agentId` claims, which the module does not return). It finds the public key by the JWT's `iss` DID in the database, checks the signature and `exp`, and does not check the `audience` you set when creating it: if you rely on audience binding, verify the `aud` claim yourself. The `capabilities` are only assertions the agent signed, they are not checked against the agent's actual permissions.
+`verifyPresentation` returns `{ valid, issuer?, capabilities?, error? }` with no `agentId` field (the agent ID is in the JWT's `sub` and `agentId` claims, which the module does not return). It finds the public key by the JWT's `iss` DID in the database, refuses an agent that is revoked or expired, and checks the signature and `exp`. A token with an `aud` claim is refused unless you pass a matching `audience`. The lower-level `verifyPresentation(jwt, publicKeyJwk, { audience })` applies the same audience rule without the agent check. The `capabilities` are only assertions the agent signed, they are not checked against the agent's actual permissions.
 
 ## DID document structure
 

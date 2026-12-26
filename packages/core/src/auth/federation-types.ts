@@ -8,6 +8,7 @@ export const TrustedInstanceSchema = z.object({
 	instanceUrl: z.string().url(),
 	publicKey: z.custom<JsonWebKey>().optional(),
 	trustLevel: TrustLevelSchema.optional(),
+	allowedPermissions: z.array(z.string()).optional(),
 });
 
 export const FederationConfigSchema = z.object({
@@ -30,6 +31,8 @@ export interface TrustedInstance {
 	instanceUrl: string;
 	publicKey?: JsonWebKey;
 	trustLevel?: TrustLevel;
+	/** For `limited` trust: the exact permissions this instance may pass on. Default: read-only ones. */
+	allowedPermissions?: string[];
 }
 
 export interface FederationConfig {

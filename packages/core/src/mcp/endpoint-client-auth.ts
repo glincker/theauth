@@ -64,7 +64,7 @@ export async function authenticateEndpointClient(
 	const secret = basic?.[1] ?? body.client_secret ?? null;
 	if (!clientId) return invalidClient("client_id is required");
 
-	const client = await resolveClient(ctx, clientId);
+	const client = await resolveClient(ctx, clientId, { storedOnly: true });
 	if (!client || client.disabled) return invalidClient();
 	if (!options.allowPublicClients && !assertionVerified && client.clientType !== "confidential") {
 		return invalidClient();

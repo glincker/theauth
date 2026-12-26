@@ -111,6 +111,15 @@ export interface VCVerifierConfig {
 	checkRevocationStatus?: (status: CredentialStatus) => Promise<boolean>;
 }
 
+export interface VerifyPresentationOptions {
+	/** Key of an issuer you trust, used for every credential instead of resolving each issuer. */
+	issuerKeyJwk?: JsonWebKey;
+	/** Required `aud` of a JWT presentation. */
+	audience?: string;
+	/** Required `nonce` of a JWT presentation. */
+	nonce?: string;
+}
+
 /** Claims embedded in a JWT-encoded Verifiable Credential */
 export interface VCJwtPayload {
 	iss: string;
@@ -131,6 +140,8 @@ export interface VerifiedCredential {
 	issuer: string;
 	issuedAt: Date;
 	expiresAt: Date | null;
+	/** Set when the credential has a status entry and no `checkRevocationStatus` was configured. */
+	revocationUnchecked?: boolean;
 }
 
 /** Result of a successful presentation verification */

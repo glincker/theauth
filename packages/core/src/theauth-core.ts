@@ -9,6 +9,7 @@ import { registerEmailPasswordEndpoints } from "./auth/email-password-http.js";
 import { createHumanAuthModules } from "./auth/human-modules.js";
 import type { SignInGate } from "./auth/sign-in-gate.js";
 import { createSignInGate } from "./auth/sign-in-gate.js";
+import { twoFactorConfigOf } from "./auth/totp-plugin.js";
 import type { ResolvedUser } from "./auth/types.js";
 import { createAuthorizePipeline } from "./authorize/pipeline.js";
 import type { Database } from "./db/database.js";
@@ -127,11 +128,13 @@ export async function createTheAuthWith(config: TheAuthConfig, openDatabase: Dat
 
 	// Always created. Without config, only the forced password change is active.
 	// It reads only tables whose feature is enabled, mirroring createTables feature detection.
+	const pluginTotp = twoFactorConfigOf(config.plugins);
+	const totpConfig = pluginTotp ? { ...config.totp, ...pluginTotp } : config.totp;
 	const signInGate: SignInGate = createSignInGate({
 		db,
 		attemptStorage: secondaryStorage.for("rateLimit"),
-		attemptLimit: config.totp?.attemptLimit,
-		totpConfig: config.totp,
+		attemptLimit: totpConfig?.attemptLimit,
+		totpConfig,
 		config: config.signInGate,
 		sessionSecret: config.auth?.session?.secret,
 		totpAvailable: !!config.totp || (config.plugins?.some((p) => p.id === "theauth-2fa") ?? false),

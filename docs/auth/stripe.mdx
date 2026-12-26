@@ -38,7 +38,7 @@ const theauth = await createTheAuth({
   ],
 });
 ```
-The `secretKey` and `webhookSecret` options are both required. Other options: `autoCreateCustomer` (default `true`), `apiVersion` (default `2024-12-18.acacia`), and the `onSubscriptionChange(userId, subscription)` callback. The checkout, portal and subscription endpoints act on the authenticated user, resolved from `auth.adapter` or an `auth.session` token.
+The `secretKey` and `webhookSecret` options are both required. Other options: `autoCreateCustomer` (default `true`), `apiVersion` (default `2024-12-18.acacia`), `allowClientReferenceId` (default `false`), and the `onSubscriptionChange(userId, subscription)` callback. The checkout, portal and subscription endpoints act on the authenticated user, resolved from `auth.adapter` or an `auth.session` token.
 
 The checkout endpoint refuses any price that is not in `allowedPriceIds`. `allowAnyPrice: true` accepts every price. A `trialDays` value from the request is ignored unless `allowClientTrialDays: true`.
 </Step>
@@ -102,6 +102,8 @@ The plugin handles these Stripe events automatically:
 | `customer.subscription.updated` | Updates status, price, period |
 | `customer.subscription.deleted` | Marks subscription canceled |
 | `invoice.payment_failed` | Sets status to `past_due` |
+
+A completed checkout is matched to a user by Stripe customer id. `allowClientReferenceId: true` also links a customer no user has yet to the user named in `client_reference_id`, if that user has no customer. The buyer can choose this value on Payment Links and pricing tables. Payment Link sessions never use it.
 
 Other event types are acknowledged and ignored. Webhook signatures are verified using HMAC-SHA256. Timestamps more than 5 minutes from the current time are rejected. A missing or invalid signature returns `400`.
 

@@ -46,6 +46,10 @@ export function getDidWebUrl(did: string): string {
 
 	// URL-decode each component (colons are percent-encoded path separators in the spec)
 	const decoded = parts.map((p) => decodeURIComponent(p));
+	// An encoded separator in the host would point the DID at another path on it.
+	if (/[/?#@\\]/.test(decoded[0] ?? "")) {
+		throw new Error(`Invalid did:web host: ${did}`);
+	}
 
 	if (decoded.length === 1) {
 		// Root DID: did:web:example.com → /.well-known/did.json

@@ -1,4 +1,4 @@
-import { eq, or } from "drizzle-orm";
+import { eq, or, sql } from "drizzle-orm";
 import type { Database } from "../db/database.js";
 import { sessions, users } from "../db/schema.js";
 import { createDatabaseHookRunner } from "../hooks/database-hooks.js";
@@ -15,6 +15,12 @@ import {
 	scimResponse,
 	userRowToScim,
 } from "./scim-helpers.js";
+import {
+	SCIM_GROUP_OWNER_ID,
+	sameAddressUsers,
+	scimActiveChange,
+	storableEmail,
+} from "./scim-offboarding.js";
 import { applyPatchOps, ScimPatchError } from "./scim-patch.js";
 import type { PatchBody, ScimHandlerContext, ScimUser, UserRow } from "./scim-types.js";
 import { createScimListHandler } from "./scim-users-list.js";
@@ -52,10 +58,49 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 
 	const handleListUsers = createScimListHandler(ctx);
 
+	async function findUser(userId: string): Promise<UserRow | undefined> {
+		if (userId === SCIM_GROUP_OWNER_ID) return undefined;
+		const rows = (await db.select().from(users).where(eq(users.id, userId)).limit(1)) as UserRow[];
+		return rows[0];
+	}
+
+	/** A deactivated user must not keep a live session, device or token. */
+	async function endAccess(userId: string, reason: "scim.deactivate" | "scim.deprovision") {
+		await db.delete(sessions).where(eq(sessions.userId, userId));
+		const devices = await tryEndRememberedDevices(db, userId, "scim_deprovision");
+		await revokeUserMcpAccess(db, revocations, userId, reason);
+		return devices;
+	}
+
+	/** Applies `active` to the other accounts on an address, so none of them outlives offboarding. */
+	async function applyToSameAddress(
+		userId: string,
+		email: string,
+		active: boolean,
+		deactivate: boolean,
+		reason: "scim.deactivate" | "scim.deprovision" = "scim.deactivate",
+	): Promise<void> {
+		for (const twin of await sameAddressUsers(db, userId, email)) {
+			const change = scimActiveChange(twin, active, deactivate);
+			if (twin.banned === 1 && change.columns.banned === 0) {
+				await endRememberedDevices(db, twin.id, "scim_deprovision", { keepSessions: true });
+			}
+			const metadata = { ...(twin.metadata ?? {}), ...change.metadata };
+			await withUserUpdate(databaseHooks, db, twin.id, { metadata }, async (hooked) => {
+				await db
+					.update(users)
+					.set({ ...change.columns, updatedAt: new Date(), ...hooked })
+					.where(eq(users.id, twin.id));
+			});
+			if (active) continue;
+			const devices = await endAccess(twin.id, reason);
+			if (devices && !deactivate) throw devices.error;
+		}
+	}
+
 	async function handleGetUser(request: Request, userId: string): Promise<Response> {
 		const baseUrl = getBaseUrl(request);
-		const rows = (await db.select().from(users).where(eq(users.id, userId)).limit(1)) as UserRow[];
-		const row = rows[0];
+		const row = await findUser(userId);
 		if (!row) return scimError("User not found", 404, "noTarget");
 		return scimResponse(userRowToScim(row, baseUrl));
 	}
@@ -79,8 +124,9 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 		}
 
 		const emailsRaw = body.emails as Array<{ value: string; primary?: boolean }> | undefined;
-		const primaryEmail =
-			emailsRaw?.find((e) => e.primary)?.value ?? emailsRaw?.[0]?.value ?? userName;
+		const primaryEmail = normalizeEmail(
+			emailsRaw?.find((e) => e.primary)?.value ?? emailsRaw?.[0]?.value ?? userName,
+		);
 
 		const nameRaw = body.name as
 			| { givenName?: string; familyName?: string; formatted?: string }
@@ -96,7 +142,12 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 		const existing = (await db
 			.select()
 			.from(users)
-			.where(or(eq(users.email, primaryEmail), eq(users.username, userName)))
+			.where(
+				or(
+					sql`lower(${users.email}) = ${primaryEmail}`,
+					sql`lower(${users.username}) = ${userName.toLowerCase()}`,
+				),
+			)
 			.limit(1)) as UserRow[];
 
 		if (existing.length > 0) {
@@ -129,11 +180,11 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 				name: displayName,
 				metadata,
 			});
-			storedEmail = hooked.email;
+			storedEmail = normalizeEmail(hooked.email);
 			storedName = hooked.name;
 			storedMetadata = hooked.metadata ?? {};
 			if (storedEmail !== primaryEmail) {
-				const clash = await db.select().from(users).where(eq(users.email, storedEmail)).limit(1);
+				const clash = await sameAddressUsers(db, id, storedEmail);
 				if (clash.length > 0) return scimError("User already exists", 409, "uniqueness");
 			}
 		}
@@ -145,8 +196,12 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 			username: userName !== primaryEmail ? userName : null,
 			externalId,
 			externalProvider: "scim",
-			banned: active ? 0 : 1,
-			metadata: storedMetadata,
+			banned: 0,
+			...(!active && scimActiveChange({ banned: 0 } as UserRow, false).columns),
+			metadata: {
+				...storedMetadata,
+				...(!active && scimActiveChange({ banned: 0 } as UserRow, false).metadata),
+			},
 			createdAt: now,
 			updatedAt: now,
 		});
@@ -189,8 +244,7 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 
 	async function handleReplaceUser(request: Request, userId: string): Promise<Response> {
 		const auditStart = performance.now();
-		const rows = (await db.select().from(users).where(eq(users.id, userId)).limit(1)) as UserRow[];
-		const existing = rows[0];
+		const existing = await findUser(userId);
 		if (!existing) return scimError("User not found", 404, "noTarget");
 
 		let body: Record<string, unknown>;
@@ -202,8 +256,13 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 
 		const userName = (body.userName as string | undefined) ?? existing.username ?? existing.email;
 		const emailsRaw = body.emails as Array<{ value: string; primary?: boolean }> | undefined;
-		const primaryEmail =
-			emailsRaw?.find((e) => e.primary)?.value ?? emailsRaw?.[0]?.value ?? existing.email;
+		const primaryEmail = await storableEmail(
+			db,
+			userId,
+			existing.email,
+			emailsRaw?.find((e) => e.primary)?.value ?? emailsRaw?.[0]?.value ?? existing.email,
+		);
+		if (primaryEmail === null) return scimError("User already exists", 409, "uniqueness");
 
 		const nameRaw = body.name as
 			| { givenName?: string; familyName?: string; formatted?: string }
@@ -218,10 +277,8 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 		const active = asActive(body.active) as boolean | undefined;
 
 		const existingMeta = existing.metadata ?? {};
-		const metadata: Record<string, unknown> = {
-			...existingMeta,
-			...(active !== undefined && { "scim:active": active }),
-		};
+		const change = active === undefined ? undefined : scimActiveChange(existing, !!active);
+		const metadata: Record<string, unknown> = { ...existingMeta, ...change?.metadata };
 		if (givenName !== undefined) metadata["scim:givenName"] = givenName;
 		if (familyName !== undefined) metadata["scim:familyName"] = familyName;
 
@@ -231,7 +288,7 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 		}
 
 		// Reactivation must not revive a device the deactivation failed to end.
-		if (existing.banned === 1 && active) {
+		if (existing.banned === 1 && change?.columns.banned === 0) {
 			await endRememberedDevices(db, userId, "scim_deprovision", { keepSessions: true });
 		}
 
@@ -245,21 +302,24 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 				await db
 					.update(users)
 					.set({
-						username: userName !== primaryEmail ? userName : existing.username,
+						username:
+							normalizeEmail(userName) !== normalizeEmail(primaryEmail)
+								? userName
+								: existing.username,
 						externalId,
-						...(active !== undefined && { banned: active ? 0 : 1 }),
+						...change?.columns,
 						updatedAt: now,
 						...hooked,
+						...(hooked.email !== undefined &&
+							hooked.email !== primaryEmail && { email: normalizeEmail(hooked.email) }),
 						...(await unverifiedIfMoved(db, userId, existing.email, hooked.email ?? primaryEmail)),
 					})
 					.where(eq(users.id, userId));
 			},
 		);
-		// A deactivated user must not keep a live session.
-		if (active === false) {
-			await db.delete(sessions).where(eq(sessions.userId, userId));
-			await tryEndRememberedDevices(db, userId, "scim_deprovision");
-			await revokeUserMcpAccess(db, revocations, userId, "scim.deactivate");
+		if (active === false) await endAccess(userId, "scim.deactivate");
+		if (active !== undefined) {
+			await applyToSameAddress(userId, existing.email, !!active, true);
 		}
 
 		const updatedRows = (await db
@@ -279,8 +339,7 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 
 	async function handlePatchUser(request: Request, userId: string): Promise<Response> {
 		const auditStart = performance.now();
-		const rows = (await db.select().from(users).where(eq(users.id, userId)).limit(1)) as UserRow[];
-		const current = rows[0];
+		const current = await findUser(userId);
 		if (!current) return scimError("User not found", 404, "noTarget");
 
 		let body: PatchBody;
@@ -332,7 +391,7 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 		let email = current.email;
 		let name = current.name;
 		let username = current.username;
-		let banned = current.banned;
+		let change: ReturnType<typeof scimActiveChange> | undefined;
 		const externalId = current.externalId;
 
 		const scimUserName = scimView.userName;
@@ -348,12 +407,14 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 		}
 
 		const scimActive = asActive(scimView.active);
-		if (activeTouched && typeof scimActive === "boolean") {
-			updatedMeta["scim:active"] = scimActive;
-			banned = scimActive ? 0 : autoDeactivateUsers ? 1 : 0;
-		} else if (activeTouched && scimActive === undefined) {
-			updatedMeta["scim:active"] = false;
-			banned = autoDeactivateUsers ? 1 : 0;
+		// Removing `active` deactivates. Any other non boolean value is ignored.
+		const active =
+			activeTouched && (typeof scimActive === "boolean" || scimActive === undefined)
+				? scimActive === true
+				: undefined;
+		if (active !== undefined) {
+			change = scimActiveChange(current, active, autoDeactivateUsers);
+			Object.assign(updatedMeta, change.metadata);
 		}
 
 		const scimEmails = scimView.emails;
@@ -377,7 +438,11 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 			updatedMeta["scim:enterprise"] = enterpriseExt;
 		}
 
-		if (current.banned === 1 && banned === 0) {
+		const storedEmail = await storableEmail(db, userId, current.email, email);
+		if (storedEmail === null) return scimError("User already exists", 409, "uniqueness");
+		email = storedEmail;
+
+		if (current.banned === 1 && change?.columns.banned === 0) {
 			await endRememberedDevices(db, userId, "scim_deprovision", { keepSessions: true });
 		}
 
@@ -392,22 +457,25 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 					.update(users)
 					.set({
 						username,
-						banned,
+						...change?.columns,
 						externalId,
 						updatedAt: now,
 						...hooked,
+						...(hooked.email !== undefined &&
+							hooked.email !== email && { email: normalizeEmail(hooked.email) }),
 						...(await unverifiedIfMoved(db, userId, current.email, hooked.email ?? email)),
 					})
 					.where(eq(users.id, userId));
 			},
 		);
 		// SCIM active=false ends sessions even when autoDeactivateUsers leaves the ban flag off.
-		if (scimActive === false || banned === 1) {
-			await db.delete(sessions).where(eq(sessions.userId, userId));
-			const devices = await tryEndRememberedDevices(db, userId, "scim_deprovision");
-			await revokeUserMcpAccess(db, revocations, userId, "scim.deactivate");
+		if (active === false) {
+			const devices = await endAccess(userId, "scim.deactivate");
 			// No ban flag would hold the refresh back later, so the IdP has to retry.
-			if (devices && banned !== 1) throw devices.error;
+			if (devices && !autoDeactivateUsers) throw devices.error;
+		}
+		if (active !== undefined) {
+			await applyToSameAddress(userId, current.email, active, autoDeactivateUsers);
 		}
 
 		const updatedRows = (await db
@@ -426,20 +494,19 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 
 	async function handleDeleteUser(_request: Request, userId: string): Promise<Response> {
 		const auditStart = performance.now();
-		const rows = (await db.select().from(users).where(eq(users.id, userId)).limit(1)) as UserRow[];
-		const row = rows[0];
+		const row = await findUser(userId);
 		if (!row) return scimError("User not found", 404, "noTarget");
 
-		await db.delete(sessions).where(eq(sessions.userId, userId));
-		await tryEndRememberedDevices(db, userId, "scim_deprovision");
-		await revokeUserMcpAccess(db, revocations, userId, "scim.deprovision");
+		await endAccess(userId, "scim.deprovision");
+		await applyToSameAddress(userId, row.email, false, autoDeactivateUsers, "scim.deprovision");
 		if (autoDeactivateUsers) {
 			const now = new Date();
-			const meta = { ...(row.metadata ?? {}), "scim:active": false, "scim:deprovisioned": true };
+			const change = scimActiveChange(row, false);
+			const meta = { ...(row.metadata ?? {}), ...change.metadata, "scim:deprovisioned": true };
 			await withUserUpdate(databaseHooks, db, userId, { metadata: meta }, async (hooked) => {
 				await db
 					.update(users)
-					.set({ banned: 1, updatedAt: now, ...hooked })
+					.set({ ...change.columns, updatedAt: now, ...hooked })
 					.where(eq(users.id, userId));
 			});
 		} else {
@@ -478,8 +545,7 @@ export function createScimUserHandlers(ctx: ScimHandlerContext) {
 			return scimError("No user is associated with this bearer token", 404, "noTarget");
 		}
 
-		const rows = (await db.select().from(users).where(eq(users.id, userId)).limit(1)) as UserRow[];
-		const row = rows[0];
+		const row = await findUser(userId);
 		if (!row) {
 			return scimError("Resolved user does not exist", 404, "noTarget");
 		}

@@ -52,6 +52,14 @@ describe("runMigrate", () => {
 		expect(r.output).not.toContain("$2b$");
 	});
 
+	it("prints how many records each reason covers", async () => {
+		const f = fixture();
+		const args = ["import", "--from", "clerk", f.file, "--db", f.db, "--apply"];
+		await runMigrate(parseMigrateArgs(args), {});
+		const again = await runMigrate(parseMigrateArgs(args), {});
+		expect(again.output).toContain("reason ALREADY_IMPORTED: 2");
+	});
+
 	it("import is a dry run until --apply, verify and status then see the data", async () => {
 		const f = fixture();
 		const env = {};

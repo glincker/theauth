@@ -161,7 +161,7 @@ Checked against the npm registry on 2026-12-05. Details: [what npm serves](docs/
 | Area | State |
 |---|---|
 | `@glinr/theauth` | 2.1.0 on npm |
-| Framework adapters, email and gateway packages | Published and accept core 2.x. `@glinr/theauth-email` 5.0.0 needs core 2.1.0 or later, newer releases need core 2.2.0 or later |
+| Framework adapters, email and gateway packages | Published. Adapters accept core 2.x and 3.x. `@glinr/theauth-email` 5.0.0 needs core 2.1.0 or later; email 6 and gateway 5 need core 3 |
 | `@glinr/theauth-cli`, `@glinr/theauth-client`, `@glinr/theauth-mcp` | 1.4.0, 1.3.0 and 2.0.0 on npm |
 | `@glinr/create-theauth-app` | Use 0.6.1 or later |
 | SAML | Experimental |

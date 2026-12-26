@@ -355,6 +355,8 @@ export interface McpAuthContext {
 		>
 	> &
 		McpConfig;
+	/** Set when the module has the user table: true for a banned or deactivated user. */
+	isUserAccessEnded?: (userId: string) => Promise<boolean>;
 	storeClient: (client: McpClient) => Promise<void>;
 	findClient: (clientId: string) => Promise<McpClient | null>;
 	storeAuthorizationCode: (code: McpAuthorizationCode) => Promise<void>;

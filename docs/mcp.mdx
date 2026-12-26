@@ -135,6 +135,8 @@ These go in the `config` object passed to `createMcpModule`.
 <ParamField path="assertionStorage" type="SecondaryStorage">Replay cache for `private_key_jwt` and jwt-bearer assertions. In-process by default. Use a shared store with more than one instance.</ParamField>
 <ParamField path="lenientClients" type="object">Per-option compatibility relaxations for real-world MCP clients, all off by default. See [MCP client compatibility](/mcp-client-compat).</ParamField>
 
+`GET /mcp/authorize` refuses an [impersonation session](/auth/admin#impersonation). If your consent page calls `mcp.approveConsent(...)` itself, refuse there too: check that the signed-in session's `metadata.sessionType` is not `"impersonation"`.
+
 ### Endpoints
 
 Adapters register these routes relative to their mount path (default `/api/theauth`):
