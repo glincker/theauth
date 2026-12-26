@@ -2,18 +2,24 @@
 
 ## Supported Versions
 
-Packages are versioned independently. Security fixes go to the latest release line of each package. [STABILITY.md](STABILITY.md) covers what happens across major versions. The lines below are what npm served on 2026-12-03:
+Packages are versioned independently. Security fixes go to the latest release line of each package. For the packages at 1.0 or later, the previous major also gets security fixes for six months after a new major is released, as described in [STABILITY.md](STABILITY.md). Core 2.x is covered until 2027-06-26.
+
+The lines below are what npm served on 2026-12-26:
 
 | Package | Supported line on npm |
 | ------- | --------------------- |
-| `@glinr/theauth` (core) | 1.2.x |
-| `@glinr/theauth-client`, `-mcp` | 1.1.x |
-| `@glinr/theauth-cli` | 1.2.x |
-| `@glinr/theauth-gateway` | 4.0.x |
-| `@glinr/theauth-react` | 0.7.x |
-| `@glinr/theauth-expo` | 0.4.x |
-| `@glinr/theauth-vue`, `-svelte`, `-electron`, `-dashboard`, `-ui` | 0.3.x |
-| `@glinr/theauth-ui-headless`, `-test-utils` | 0.2.x |
+| `@glinr/theauth` (core) | 3.0.x, and 2.x until 2027-06-26 |
+| `@glinr/theauth-client` | 1.3.x |
+| `@glinr/theauth-mcp` | 2.0.x |
+| `@glinr/theauth-cli` | 1.4.x |
+| Framework adapters (`-hono`, `-express`, `-nextjs` and the rest) | 6.1.x |
+| `@glinr/theauth-email` | 6.0.x |
+| `@glinr/theauth-gateway` | 5.0.x |
+| `@glinr/theauth-react` | 0.9.x |
+| `@glinr/theauth-expo`, `-electron` | 0.5.x |
+| `@glinr/theauth-vue`, `-svelte`, `-dashboard`, `-ui` | 0.4.x |
+| `@glinr/theauth-test-utils` | 0.3.x |
+| `@glinr/theauth-ui-headless` | 0.2.x |
 
 ## Reporting a Vulnerability
 

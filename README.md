@@ -23,6 +23,7 @@ Per-agent tokens, scoped permissions, delegation and an audit trail, in your app
 [![Go library](https://img.shields.io/badge/Go-theauth--go-00ADD8)](https://github.com/glincker/theauth-go)
 [![CI](https://github.com/glincker/theauth/actions/workflows/ci.yml/badge.svg)](https://github.com/glincker/theauth/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/glincker/theauth/actions/workflows/codeql.yml/badge.svg)](https://github.com/glincker/theauth/actions/workflows/codeql.yml)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18808/badge)](https://www.bestpractices.dev/projects/18808)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/glincker/theauth/badge)](https://scorecard.dev/viewer/?uri=github.com/glincker/theauth)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 

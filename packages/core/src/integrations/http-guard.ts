@@ -2,6 +2,7 @@
 // POST <baseUrl>/authorize/token with the agent bearer token. Uses the global `fetch`.
 
 import { toCallArguments } from "../policy/call-arguments.js";
+import { trimTrailingSlashes } from "../trim-slashes.js";
 import type { ToolDenial } from "./gate.js";
 
 export interface HttpGuardOptions {
@@ -51,7 +52,7 @@ function deny(toolName: string, code: string, reason: string, auditId?: string):
 export function createHttpGuard(options: HttpGuardOptions): HttpGuard {
 	const doFetch = options.fetch ?? fetch;
 	const action = options.action ?? "execute";
-	const url = `${options.baseUrl.replace(/\/+$/, "")}/authorize/token`;
+	const url = `${trimTrailingSlashes(options.baseUrl)}/authorize/token`;
 
 	async function check(toolName: string, args?: unknown): Promise<ToolDenial | null> {
 		const record =

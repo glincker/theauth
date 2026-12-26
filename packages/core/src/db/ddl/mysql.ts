@@ -14,7 +14,7 @@ export const MYSQL_MAX_KEY_BYTES = 3072;
 const BYTES_PER_CHAR = 4;
 
 const CREATE_INDEX =
-	/^CREATE\s+(UNIQUE\s+)?INDEX\s+(?:IF NOT EXISTS\s+)?(\w+)\s+ON\s+(\w+)\s*\(([^)]*(?:\([^)]*\)[^)]*)*)\)\s*$/i;
+	/^CREATE\s+(UNIQUE\s+)?INDEX\s+(?:IF NOT EXISTS\s+)?(\w+)\s+ON\s+(\w+)\s*\(([^()]*(?:\([^()]*\)[^()]*)*)\)\s*$/i;
 const CREATE_TABLE = /^CREATE TABLE (IF NOT EXISTS )?(\w+) \(\n([\s\S]*)\n\)$/;
 const INLINE_REFERENCES =
 	/\s+REFERENCES\s+(\w+)\s*\((\w+)\)((?:\s+ON\s+(?:DELETE|UPDATE)\s+(?:CASCADE|SET NULL|RESTRICT|NO ACTION))*)/i;
