@@ -125,6 +125,70 @@ describe("token vault", () => {
 		h = await setup();
 	});
 
+	it("does not treat a relation-conditional permission as unconditional", async () => {
+		const agent = await h.auth.agent.create({
+			ownerId: "user-1",
+			name: "r",
+			type: "autonomous",
+			permissions: [{ resource: "vault:github", actions: ["use"], relation: "owner" }],
+		});
+		await connect(h);
+		const grant = { userId: "user-1", agentId: agent.id, provider: "github", scopes: ["repo"] };
+		await h.vault.grantConsent(grant);
+		const result = await h.vault.getAccessToken(grant);
+		expect(result.success).toBe(false);
+	});
+
+	it.each([
+		{ requireApproval: true },
+		{ ipAllowlist: ["10.0.0.0/8"] },
+		{ timeWindow: { start: "00:00", end: "00:01" } },
+		{ maxCallsPerHour: 1 },
+		{ allowedArgPatterns: ["^a$"] },
+	])("denies a permission whose constraint it cannot enforce: %j", async (constraints) => {
+		await connect(h);
+		const gated = { resource: "vault:github", actions: ["use"], constraints };
+		const open = { resource: "vault:*", actions: ["use"] };
+		for (const permissions of [[gated], [gated, open]]) {
+			const agent = await h.auth.agent.create({
+				ownerId: "user-1",
+				name: `c${permissions.length}`,
+				type: "autonomous",
+				permissions,
+			});
+			const grant = { userId: "user-1", agentId: agent.id, provider: "github", scopes: ["repo"] };
+			await h.vault.grantConsent(grant);
+			expect((await h.vault.getAccessToken(grant)).success).toBe(false);
+		}
+	});
+
+	it("denies a delegate of a constrained permission", async () => {
+		await connect(h);
+		const gated = {
+			resource: "vault:github",
+			actions: ["use"],
+			constraints: { requireApproval: true },
+		};
+		const parent = await h.auth.agent.create({
+			ownerId: "user-1",
+			name: "p",
+			type: "autonomous",
+			permissions: [gated],
+		});
+		const child = await mkAgent(h, "user-1", [{ resource: "tool:x", actions: ["use"] }]);
+		await h.auth.delegate({
+			fromAgent: parent.id,
+			toAgent: child.id,
+			permissions: [{ resource: "vault:github", actions: ["use"] }],
+			expiresAt: new Date(Date.now() + 3_600_000),
+		});
+		const grant = { userId: "user-1", agentId: child.id, provider: "github", scopes: ["repo"] };
+		await h.vault.grantConsent(grant);
+		const result = await h.vault.getAccessToken(grant);
+		expect(result.success).toBe(false);
+		if (!result.success) expect(result.error.code).toBe("VAULT_PERMISSION_DENIED");
+	});
+
 	it("returns a token only with permission, consent and connection, and audits the read", async () => {
 		const agent = await mkAgent(h);
 		await connect(h);

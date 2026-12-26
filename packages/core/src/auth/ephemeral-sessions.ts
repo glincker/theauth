@@ -95,6 +95,7 @@ const CreateEphemeralSessionSchema = z.object({
 				resource: z.string().min(1),
 				actions: z.array(z.string().min(1)).min(1),
 				constraints: z.record(z.unknown()).optional(),
+				relation: z.string().min(1).optional(),
 			}),
 		)
 		.min(1, "At least one permission is required"),
@@ -203,6 +204,7 @@ export function createEphemeralSessionModule(
 					resource: p.resource,
 					actions: p.actions,
 					constraints: (p.constraints as Record<string, unknown>) ?? null,
+					relation: p.relation ?? null,
 					createdAt: now,
 				})),
 			);

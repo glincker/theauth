@@ -1,3 +1,4 @@
+import { redactArguments } from "../audit/arguments.js";
 import type { WebhookModule } from "../auth/webhooks.js";
 import type { approvalRequests } from "../db/schema.js";
 import type { Observability } from "../observability/index.js";
@@ -140,6 +141,7 @@ export async function notifyWebhook(url: string, approvalRequest: ApprovalReques
 				event: "approval_needed",
 				request: {
 					...approvalRequest,
+					arguments: redactArguments(approvalRequest.arguments),
 					expiresAt: approvalRequest.expiresAt.toISOString(),
 					createdAt: approvalRequest.createdAt.toISOString(),
 				},

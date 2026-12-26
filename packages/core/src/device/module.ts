@@ -1,6 +1,6 @@
 import type { AgentConfirmation } from "../agent/confirmation.js";
+import { auditArguments } from "../audit/arguments.js";
 import { recordAuditEvent } from "../audit/record.js";
-import { stripReservedAuditKeys } from "../audit/reserved.js";
 import type { PipelineAuthorizeOptions } from "../authorize/pipeline.js";
 import type { Database } from "../db/database.js";
 import type { DecisionCode } from "../permission/codes.js";
@@ -294,7 +294,7 @@ export function createDeviceModule(deps: DeviceModuleDeps) {
 				blocked,
 				{
 					parameters: {
-						...(stripReservedAuditKeys(request.arguments) ?? {}),
+						...(auditArguments(request.arguments) ?? {}),
 						...devicePrincipal(device.id),
 					},
 				},
@@ -350,7 +350,7 @@ export function createDeviceModule(deps: DeviceModuleDeps) {
 			deviceId: device.id,
 			ownerId: device.ownerId,
 			groups: device.groups,
-			permissions: [...device.permissions, ...delegated].filter((p) => !p.relation),
+			permissions: [...device.permissions, ...delegated],
 			ttlSeconds: ttl,
 			...(deps.resourceMatching && { resourceMatching: deps.resourceMatching }),
 			...(facts && { attestation: facts }),

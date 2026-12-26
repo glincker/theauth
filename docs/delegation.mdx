@@ -74,14 +74,15 @@ The subset test is the runtime matcher applied to the child: a parent `mcp:githu
 
 ### Constraints carry over
 
-Constraints on the permissions you delegate are stored on the chain and enforced by `authorize()`, `authorizeByToken()` and `policy.evaluate()`. They are narrowed against the permission the parent holds, so a child can only be tighter:
+Constraints on the permissions you delegate are stored on the chain and enforced by `authorize()`, `authorizeByToken()` and `policy.evaluate()`. They are combined with the constraints of every parent rule that overlaps the resource and action, so a child can only be tighter. If one of those rules has both a `relation` and constraints, `delegate()` refuses with `DELEGATION_PERMISSION_SUBSET`.
 
 | Constraint | Result |
 |---|---|
 | `requireApproval` | True if either side sets it |
 | `maxCallsPerHour` | The lower of the two values |
-| `allowedArgPatterns`, `ipAllowlist` | The patterns or addresses both sides share. If none are shared, the parent's list stays. |
-| `timeWindow` | The overlap of two same-day windows. Otherwise the parent's window stays. |
+| `allowedArgPatterns` | Both lists. Every pattern must match. |
+| `ipAllowlist` | The overlap. Where one entry contains the other, the narrower one stays. No overlap denies every address. |
+| `timeWindow` | The overlap of two same-day windows, or an identical overnight window. Anything else denies at all times. |
 
 ```typescript
 await theauth.delegate({

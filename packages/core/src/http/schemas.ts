@@ -16,6 +16,7 @@ export const PermissionSchema = z.object({
 	resource: z.string().min(1),
 	actions: z.array(z.string().min(1)).min(1),
 	constraints: PermissionConstraintsSchema.optional(),
+	relation: z.string().min(1).optional(),
 });
 
 export const CreateAgentSchema = z.object({

@@ -3,7 +3,7 @@ import { jwtVerify, SignJWT } from "jose";
 import { generateId } from "../crypto/web-crypto.js";
 import type { DecisionCode } from "../permission/codes.js";
 import { DECISION_CODES } from "../permission/codes.js";
-import { findMatchingPermission, inspectConstraints } from "../policy/abac.js";
+import { findMatchingPermission, hasConstraints, inspectConstraints } from "../policy/abac.js";
 import type { AttestationFacts } from "../policy/attestation-constraint.js";
 import { parseAttestationFacts } from "../policy/attestation-constraint.js";
 import type { ResourceMatching } from "../policy/resource-match.js";
@@ -65,6 +65,14 @@ export interface SignBundleInput {
 	attestation?: AttestationFacts;
 }
 
+/** Relations need the server graph. A constrained one stays as a blocker so no later rule skips it. */
+function offlinePermission(permission: Permission): Permission[] {
+	const { relation, ...rest } = permission;
+	if (!relation) return [permission];
+	if (!hasConstraints(rest.constraints)) return [];
+	return [{ ...rest, constraints: { ...rest.constraints, requireApproval: true } }];
+}
+
 /** Sign an offline policy bundle (compact JWS). */
 export async function signDeviceBundle(input: SignBundleInput): Promise<IssuedDeviceBundle> {
 	const nowMs = input.nowMs ?? Date.now();
@@ -80,7 +88,7 @@ export async function signDeviceBundle(input: SignBundleInput): Promise<IssuedDe
 		seq: nowMs,
 		owner: input.ownerId,
 		groups: input.groups,
-		perms: input.permissions.map(stripRelation),
+		perms: input.permissions.flatMap(offlinePermission),
 		...(input.resourceMatching === "path" && { rm: "path" as const }),
 		...(input.attestation && { att: input.attestation }),
 	};
@@ -89,13 +97,6 @@ export async function signDeviceBundle(input: SignBundleInput): Promise<IssuedDe
 		.setProtectedHeader({ alg: input.signing.alg, typ: DEVICE_BUNDLE_TYP, kid: input.signing.kid })
 		.sign(key);
 	return { token, claims };
-}
-
-/** ReBAC relations need the server graph, so a bundle never carries a permission that depends on one. */
-function stripRelation(p: Permission): Permission {
-	const out: Permission = { resource: p.resource, actions: [...p.actions] };
-	if (p.constraints) out.constraints = p.constraints;
-	return out;
 }
 
 export interface VerifyBundleOptions {

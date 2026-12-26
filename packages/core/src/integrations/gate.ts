@@ -1,5 +1,7 @@
 // Shared gate for the framework integrations. Structural types only: no framework is imported.
 
+import { toCallArguments } from "../policy/call-arguments.js";
+
 /** Machine-readable outcome, see `DECISION_CODES`. Other strings are allowed so older servers still type check. */
 export type GateCode = string;
 
@@ -105,11 +107,8 @@ export function createGate<C = unknown>(options: GateOptions<C>): Gate<C> {
 			return denial(toolName, { code: "guard_error", reason: "No agent id for this call" });
 		const record = asRecord(args);
 		const resource = options.resource ? options.resource(toolName, record) : `tool:${toolName}`;
-		const request: AuthorizeRequestLike = {
-			action,
-			resource,
-			...(record ? { arguments: record } : {}),
-		};
+		const callArguments = toCallArguments(args);
+		const request: AuthorizeRequestLike = { action, resource, arguments: callArguments };
 		// Only a literal true allows. A loosely typed result ("false", 1, {}) from a custom transport denies.
 		let result = await options.authorize(agentId, request);
 		if (result.allowed === true) return null;
@@ -119,7 +118,7 @@ export function createGate<C = unknown>(options: GateOptions<C>): Gate<C> {
 				agentId,
 				action,
 				resource,
-				...(record ? { arguments: record } : {}),
+				arguments: callArguments,
 				...(result.auditId ? { auditId: result.auditId } : {}),
 			});
 			if (approvalId) {

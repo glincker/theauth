@@ -29,6 +29,7 @@ interface AgentConfirmationRow {
 interface DelegationPermissionRow {
 	resource: string;
 	actions: string[];
+	relation?: string;
 }
 
 export const users = sqliteTable("theauth_users", {

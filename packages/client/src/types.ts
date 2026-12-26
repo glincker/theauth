@@ -2,6 +2,8 @@ export interface Permission {
 	resource: string;
 	actions: string[];
 	constraints?: PermissionConstraints;
+	/** ReBAC relation the subject must hold for the permission to apply. */
+	relation?: string;
 }
 
 export interface PermissionConstraints {

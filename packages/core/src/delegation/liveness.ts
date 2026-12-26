@@ -30,7 +30,13 @@ export function createDelegatorLiveness(
 				.select()
 				.from(permissions)
 				.where(eq(permissions.agentId, id))
-				.then((rows) => rows.map((r) => ({ resource: r.resource, actions: r.actions })));
+				.then((rows) =>
+					rows.map((r) => ({
+						resource: r.resource,
+						actions: r.actions,
+						relation: r.relation ?? undefined,
+					})),
+				);
 			ownCache.set(id, hit);
 		}
 		return hit;

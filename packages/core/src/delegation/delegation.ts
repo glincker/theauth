@@ -6,6 +6,7 @@ import type { Database } from "../db/database.js";
 import { auditLogs, delegationChains, permissions } from "../db/schema.js";
 import { revocationRowExpiry } from "../mcp/revocation-bus.js";
 import type { McpRevocationBus } from "../mcp/revocation-types.js";
+import { hasConstraints } from "../policy/abac.js";
 import type { ResourceMatching } from "../policy/resource-match.js";
 import type {
 	DelegateInput,
@@ -37,8 +38,25 @@ export async function getDelegatedPermissions(
 	return chains.flatMap((c) => (c.permissions as Permission[]).map((p) => ({ ...p })));
 }
 
+/** A constrained relation rule cannot be carried to a delegate, and dropping it would loosen the grant. */
+function hitsGatedRelation(
+	parentPerms: Permission[],
+	requested: Permission[],
+	mode: ResourceMatching,
+): boolean {
+	return requested.some((child) =>
+		parentPerms.some(
+			(p) =>
+				p.relation &&
+				hasConstraints(p.constraints) &&
+				resourcesOverlap(p.resource, child.resource, mode) &&
+				child.actions.some((a) => a === "*" || p.actions.includes(a) || p.actions.includes("*")),
+		),
+	);
+}
+
 /**
- * Apply the parent's constraints to each requested permission, one action at a time. For every action the first parent rule (in engine order) that overlaps the child's resource and grants that action supplies the constraints, so a rule that gates an action (for example requireApproval) is never skipped because a later rule covers more actions. Actions whose narrowed constraints are identical stay in one permission, others are split. Constraints only ever narrow.
+ * Apply the parent's constraints to each requested permission, one action at a time. Every parent rule that overlaps the child's resource and grants the action adds its constraints, so the grant is never looser than any rule that could gate the parent's call. Actions whose narrowed constraints are identical stay in one permission, others are split.
  */
 function inheritConstraints(
 	parentPerms: Permission[],
@@ -49,12 +67,17 @@ function inheritConstraints(
 	for (const child of requested) {
 		const groups = new Map<string, { actions: string[]; constraints?: PermissionConstraints }>();
 		for (const action of child.actions) {
-			const parent = parentPerms.find(
-				(p) =>
-					resourcesOverlap(p.resource, child.resource, mode) &&
-					(p.actions.includes(action) || p.actions.includes("*")),
-			);
-			const constraints = narrowConstraints(parent?.constraints, child.constraints);
+			const inherited = parentPerms
+				.filter(
+					(p) =>
+						resourcesOverlap(p.resource, child.resource, mode) &&
+						(action === "*" || p.actions.includes(action) || p.actions.includes("*")),
+				)
+				.reduce<PermissionConstraints | undefined>(
+					(acc, p) => narrowConstraints(acc, p.constraints),
+					undefined,
+				);
+			const constraints = narrowConstraints(inherited, child.constraints);
 			const key = constraints ? canonicalJson(constraints) : "";
 			const group = groups.get(key);
 			if (group) group.actions.push(action);
@@ -116,6 +139,7 @@ export function createDelegationModule(config: DelegationModuleConfig) {
 			resource: r.resource,
 			actions: r.actions,
 			constraints: r.constraints ?? undefined,
+			relation: r.relation ?? undefined,
 		}));
 
 		const inbound = await loadLiveInboundRows(db, input.fromAgent, now, matching);
@@ -124,9 +148,15 @@ export function createDelegationModule(config: DelegationModuleConfig) {
 		);
 
 		// Validate permissions are a subset of what the parent actually holds
-		if (
-			!isPermissionSubset([...ownPermissions, ...inboundPermissions], input.permissions, matching)
-		) {
+		const held = [...ownPermissions, ...inboundPermissions];
+		if (hitsGatedRelation(held, input.permissions, matching)) {
+			throw new DelegationError(
+				"DELEGATION_PERMISSION_SUBSET",
+				"A parent rule for this resource and action has both a relation and constraints, " +
+					"so it cannot be delegated.",
+			);
+		}
+		if (!isPermissionSubset(held, input.permissions, matching)) {
 			throw new DelegationError(
 				"DELEGATION_PERMISSION_SUBSET",
 				"Delegated permissions must be a subset of the parent agent's permissions. " +

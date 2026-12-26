@@ -2,6 +2,7 @@
 // No framework imports. A tool is any object with an `execute` function.
 
 import type { InputSource } from "../audit/provenance.js";
+import { toCallArguments } from "../policy/call-arguments.js";
 import type {
 	EvaluateInput,
 	EvaluateOptions,
@@ -158,14 +159,13 @@ export function guardTool<T extends GuardableTool>(
 					subject: { agentId },
 					action: options.action ?? "execute",
 					resource,
-					context:
-						risk || provenance || inputs?.length
-							? {
-									...(risk ? { risk } : {}),
-									...(provenance ? { provenance } : {}),
-									...(inputs?.length ? { inputs } : {}),
-								}
-							: undefined,
+					context: {
+						// What the tool will receive, so patterns and approvals cover it.
+						arguments: toCallArguments(unwrapArgs(callArgs)[0]),
+						...(risk ? { risk } : {}),
+						...(provenance ? { provenance } : {}),
+						...(inputs?.length ? { inputs } : {}),
+					},
 					...(approvalId ? { approvalId } : {}),
 				},
 				{ openApproval: options.openApproval ?? true },

@@ -12,6 +12,9 @@
  * - an object property that is `undefined` is left out, an array element that is `undefined`
  *   becomes `null`, as `JSON.stringify` does.
  *
+ * Map, Set, class instances and other non-plain objects throw: their content has no JSON keys, so
+ * different values would share one hash.
+ *
  * A `Date` becomes its ISO 8601 string (Go would write RFC 3339 with trimmed zeros, so keep dates
  * out of cross language arguments). Shared vectors: tests/fixtures/approval-hash-vectors.json.
  */
@@ -53,6 +56,11 @@ function encode(value: unknown, path: WeakSet<object>): string {
 	path.add(obj);
 	try {
 		if (Array.isArray(obj)) return `[${obj.map((v) => encode(v, path)).join(",")}]`;
+		// Checked by depth, not identity, so plain objects from another realm still pass.
+		const proto = Object.getPrototypeOf(obj);
+		if (proto !== null && Object.getPrototypeOf(proto) !== null) {
+			throw new TypeError("canonicalApprovalJson: not a plain object");
+		}
 		const rec = obj as Record<string, unknown>;
 		const parts: string[] = [];
 		for (const key of Object.keys(rec).sort(compareBytes)) {

@@ -117,7 +117,7 @@ describe("approval lifecycle", () => {
 		expect(wrongAgent.code).toBe("approval_mismatch");
 	});
 
-	it("strips reserved keys before binding", async () => {
+	it("binds reserved argument names too", async () => {
 		const { theauth, agent, open } = await setup();
 		const req = await open({ amount: 5 });
 		await theauth.approval.approve(req.id, "user-1");
@@ -126,7 +126,7 @@ describe("approval lifecycle", () => {
 			arguments: { amount: 5, approvalId: "apr_other" },
 			approvalId: req.id,
 		});
-		expect(r.allowed).toBe(true);
+		expect(r.allowed).toBe(false);
 	});
 
 	it("lists pending requests for an owner and writes audit rows", async () => {

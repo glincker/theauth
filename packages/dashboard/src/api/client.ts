@@ -190,6 +190,7 @@ function toAgentPermissions(agent: { permissions?: unknown }): AgentPermission[]
 			resource: String(p.resource ?? ""),
 			actions: Array.isArray(p.actions) ? p.actions : [],
 			constraints: p.constraints ?? {},
+			...(typeof p.relation === "string" && { relation: p.relation }),
 		};
 	});
 }

@@ -5,7 +5,7 @@ const ADMIN_ACTION_RE = /^admin:[a-z][a-z0-9_]{0,63}$/;
 const AUDIT_ACTION_RE = /^admin_mcp\.[a-z][a-z0-9_]{0,63}$/;
 const RESOURCE_RE = /^[\x21-\x7e]{1,200}$/;
 const SECRET_KEY_RE = /token|secret|password|passwd|authorization|api[_-]?key|credential|cookie/i;
-const MAX_PARAMS_BYTES = 8192;
+export const MAX_PARAMS_BYTES = 8192;
 
 export const AUDIT_MODES = ["read", "write"] as const;
 export const AUDIT_RESULTS = [
@@ -54,11 +54,13 @@ export function scrub(value: unknown, depth = 0): unknown {
 	if (depth > 5) return "[truncated]";
 	if (Array.isArray(value)) return value.slice(0, 50).map((v) => scrub(v, depth + 1));
 	if (isRecord(value)) {
-		const out: Record<string, unknown> = {};
-		for (const [k, v] of Object.entries(value)) {
-			out[k] = SECRET_KEY_RE.test(k) ? "[redacted]" : scrub(v, depth + 1);
-		}
-		return out;
+		// fromEntries defines own properties, so a `__proto__` key stays plain data.
+		return Object.fromEntries(
+			Object.entries(value).map(([k, v]) => [
+				k,
+				SECRET_KEY_RE.test(k) ? "[redacted]" : scrub(v, depth + 1),
+			]),
+		);
 	}
 	return value;
 }

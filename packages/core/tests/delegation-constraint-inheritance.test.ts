@@ -49,15 +49,15 @@ describe("narrowConstraints", () => {
 		).toEqual(["10.0.0.1"]);
 	});
 
-	it("arg patterns intersect and a disjoint pair never matches", () => {
+	it("arg patterns accumulate, since every pattern must match", () => {
 		expect(
 			narrowConstraints({ allowedArgPatterns: ["^a", "^b"] }, { allowedArgPatterns: ["^b"] })
 				?.allowedArgPatterns,
-		).toEqual(["^b"]);
-		const none = narrowConstraints({ allowedArgPatterns: ["^a"] }, { allowedArgPatterns: ["^b"] });
-		expect(none?.allowedArgPatterns).toHaveLength(1);
-		expect(new RegExp(none?.allowedArgPatterns?.[0] ?? "").test("a")).toBe(false);
-		expect(new RegExp(none?.allowedArgPatterns?.[0] ?? "").test("b")).toBe(false);
+		).toEqual(["^a", "^b"]);
+		expect(
+			narrowConstraints({ allowedArgPatterns: ["^a"] }, { allowedArgPatterns: ["^b"] })
+				?.allowedArgPatterns,
+		).toEqual(["^a", "^b"]);
 	});
 
 	it("time windows intersect to the overlap, and disjoint windows deny", () => {
