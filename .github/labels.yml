@@ -40,7 +40,7 @@
 
 - name: priority:P0
   color: B60205
-  description: "🚨 Critical outage, auth bypass, data-loss risk — fix immediately"
+  description: "Critical outage, auth bypass, data-loss risk — fix immediately"
 
 - name: priority:P1
   color: D73A49
