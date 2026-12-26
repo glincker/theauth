@@ -94,7 +94,7 @@ function globsOf(policy: GatewayPolicy): string[] {
 	let globs = globCache.get(policy);
 	if (!globs) {
 		// A decoded character is literal, so glob syntax that was encoded stays escaped.
-		const decoded = decode(policy.path, (char) => char.replace(/[*?[\]{}()!+@|\\]/, "\\$&"));
+		const decoded = decode(policy.path, (char) => char.replace(/[*?[\]{}()!+@|\\]/g, "\\$&"));
 		const written = [...new Set([policy.path, decoded])];
 		// A protected `/admin/` also covers `/admin`. An open one is not widened.
 		const bare = policyRequiresAuth(policy)
