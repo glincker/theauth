@@ -1,5 +1,12 @@
 # @glinr/theauth-example-basic-agent
 
+## 0.0.20
+
+### Patch Changes
+
+- Updated dependencies [09c437c]
+  - @glinr/theauth@3.0.1
+
 ## 0.0.19
 
 ### Patch Changes

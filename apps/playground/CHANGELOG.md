@@ -1,5 +1,12 @@
 # playground
 
+## 0.1.6
+
+### Patch Changes
+
+- Updated dependencies [09c437c]
+  - @glinr/theauth@3.0.1
+
 ## 0.1.5
 
 ### Patch Changes
