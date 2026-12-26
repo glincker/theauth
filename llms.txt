@@ -1,0 +1,9 @@
+# theAuth
+
+> Self-hosted auth for people and AI agents: per-agent tokens, scoped permissions, delegation and an audit trail. TypeScript (`@glinr/theauth`) and Go (`github.com/glincker/theauth-go/v2`). MIT.
+
+- [Documentation index](https://docs.theauth.dev/llms.txt)
+- [Full documentation text](https://docs.theauth.dev/llms-full.txt)
+- [Docs MCP server](https://docs.theauth.dev/mcp)
+- [Integration skill](https://github.com/glincker/theauth/blob/main/skills/theauth/SKILL.md)
+- [Go library](https://github.com/glincker/theauth-go)

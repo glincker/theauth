@@ -2,7 +2,7 @@
 
 import { createHmac } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMagicLinkModule } from "../src/auth/magic-link.js";
 import type { SignInGate, TwoFactorFactor } from "../src/auth/sign-in-gate.js";
 import { createSignInGate, evaluateSignInGate, SignInGateError } from "../src/auth/sign-in-gate.js";
@@ -387,6 +387,9 @@ describe("username sign-in through the gate", () => {
 	});
 
 	it("requires a real TOTP code end to end", async () => {
+		// Mid-step, so a 30 second boundary cannot turn the second code into a replay.
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(Math.floor(Date.now() / 30_000) * 30_000 + 10_000);
 		const totp = createTotpModule({}, db);
 		const g = createSignInGate({ db, sessionSecret: SECRET, config: {}, totp });
 		const mod = make(g);
@@ -405,6 +408,7 @@ describe("username sign-in through the gate", () => {
 			code: totpCode(setup.secret),
 		});
 		expect(done).toMatchObject({ ok: true, userId: user.id, method: "password" });
+		vi.useRealTimers();
 	});
 });
 

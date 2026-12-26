@@ -17,6 +17,10 @@ Self-hosted auth for people and AI agents.
 Per-agent tokens, scoped permissions, delegation and an audit trail, in your app and database. MIT licensed.
 
 [![npm](https://img.shields.io/npm/v/@glinr/theauth?label=npm)](https://www.npmjs.com/package/@glinr/theauth)
+[![npm downloads](https://img.shields.io/npm/dm/@glinr/theauth?label=downloads)](https://www.npmjs.com/package/@glinr/theauth)
+[![Context7](https://img.shields.io/badge/Context7-indexed-047857)](https://context7.com/glincker/theauth)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-listed-4f46e5)](https://registry.modelcontextprotocol.io/v0.1/servers?search=theauth)
+[![Go library](https://img.shields.io/badge/Go-theauth--go-00ADD8)](https://github.com/glincker/theauth-go)
 [![CI](https://github.com/glincker/theauth/actions/workflows/ci.yml/badge.svg)](https://github.com/glincker/theauth/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/glincker/theauth/actions/workflows/codeql.yml/badge.svg)](https://github.com/glincker/theauth/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/glincker/theauth/badge)](https://scorecard.dev/viewer/?uri=github.com/glincker/theauth)
@@ -32,7 +36,7 @@ npm install @glinr/theauth
 
 ## Why teams rely on it
 
-- `@glinr/theauth` 2.1.0 is on npm with a [provenance attestation](https://www.npmjs.com/package/@glinr/theauth/v/2.1.0).
+- `@glinr/theauth` is published to npm with a [provenance attestation](https://www.npmjs.com/package/@glinr/theauth).
 - An optional audit hash chain with signed checkpoints and receipts that the Go library can verify too ([audit receipts](https://docs.theauth.dev/audit-receipts)). The two libraries' chain formats are not interchangeable.
 - Build, lint, typecheck and tests run in CI, along with CodeQL and an OSV dependency scan ([workflows](.github/workflows)).
 - An MCP OAuth 2.1 authorization server (`@glinr/theauth/mcp`) and adapters for Next.js, Hono, Express, Fastify, NestJS, Nuxt, SvelteKit, Astro, SolidStart and TanStack.
@@ -48,6 +52,8 @@ npm install @glinr/theauth
   <a href="docs/ai-assistants.mdx"><b>Antigravity</b></a>&nbsp;&nbsp;&nbsp;
   <a href="docs/ai-assistants.mdx" title="Gemini CLI"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@main/public/icons/gemini-cli/default.svg" height="28" alt="Gemini CLI"></a>&nbsp;&nbsp;&nbsp;
 </p>
+
+Agents can read [AGENTS.md](AGENTS.md), [llms.txt](llms.txt) and the [integration skill](skills/theauth/SKILL.md). The MCP server is in the [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=theauth) as `io.github.glincker/theauth-mcp`.
 
 | Assistant | Add the docs MCP server |
 |---|---|
@@ -156,14 +162,15 @@ These areas ship in `@glinr/theauth` on npm.
 
 ## Status
 
-Checked against the npm registry on 2026-12-05. Details: [what npm serves](docs/NPM-STATUS.md).
+Version badges are read live from npm. Details: [what npm serves](docs/NPM-STATUS.md).
 
 | Area | State |
 |---|---|
-| `@glinr/theauth` | 2.1.0 on npm |
-| Framework adapters, email and gateway packages | Published. Adapters accept core 2.x and 3.x. `@glinr/theauth-email` 5.0.0 needs core 2.1.0 or later; email 6 and gateway 5 need core 3 |
-| `@glinr/theauth-cli`, `@glinr/theauth-client`, `@glinr/theauth-mcp` | 1.4.0, 1.3.0 and 2.0.0 on npm |
-| `@glinr/create-theauth-app` | Use 0.6.1 or later |
+| `@glinr/theauth` | [![npm](https://img.shields.io/npm/v/@glinr/theauth?label=npm)](https://www.npmjs.com/package/@glinr/theauth) |
+| Email and gateway | [![npm](https://img.shields.io/npm/v/@glinr/theauth-email?label=npm)](https://www.npmjs.com/package/@glinr/theauth-email) [![npm](https://img.shields.io/npm/v/@glinr/theauth-gateway?label=npm)](https://www.npmjs.com/package/@glinr/theauth-gateway) Email 6 and gateway 5 or later need core 3. |
+| Framework adapters | Published. Current releases accept core 2.x and 3.x. |
+| CLI, client, MCP server | [![npm](https://img.shields.io/npm/v/@glinr/theauth-cli?label=npm)](https://www.npmjs.com/package/@glinr/theauth-cli) [![npm](https://img.shields.io/npm/v/@glinr/theauth-client?label=npm)](https://www.npmjs.com/package/@glinr/theauth-client) [![npm](https://img.shields.io/npm/v/@glinr/theauth-mcp?label=npm)](https://www.npmjs.com/package/@glinr/theauth-mcp) |
+| `@glinr/create-theauth-app` | [![npm](https://img.shields.io/npm/v/@glinr/create-theauth-app?label=npm)](https://www.npmjs.com/package/@glinr/create-theauth-app) |
 | SAML | Experimental |
 | Databases | SQLite is tested in CI. Postgres 17 and MySQL 8.4 contract suites run in [their own workflow](.github/workflows/db-matrix.yml). MySQL still needs `experimental: true`. D1 is tested against a stand-in binding, not a deployed database ([details](docs/packages.mdx)) |
 
@@ -171,7 +178,7 @@ Version rules are in [STABILITY.md](STABILITY.md).
 
 ## How it compares
 
-| | theAuth 2.1.0 | Better Auth | Auth.js | Clerk | Auth0 |
+| | theAuth | Better Auth | Auth.js | Clerk | Auth0 |
 |---|---|---|---|---|---|
 | Runs as | Library | Library or self-hosted server | Library | Hosted service | Hosted service |
 | Passkeys | Yes | Plugin | Experimental | Paid in production | Yes |
@@ -188,8 +195,8 @@ A blank cell means we did not verify it. Sources, retrieval dates and when each 
 |---|---|
 | Private vulnerability reporting, or support@glinr.com | [Security policy](SECURITY.md) |
 | Tests, CodeQL, OSV scan, dependency review, Scorecard | [Workflows](.github/workflows) |
-| 638 test files under `packages/` (counted 2026-12-05) | [packages](packages) |
-| npm provenance attestation on `@glinr/theauth` 2.1.0 | [npm](https://www.npmjs.com/package/@glinr/theauth/v/2.1.0) |
+| Tests for every package | [packages](packages) |
+| npm provenance attestation on `@glinr/theauth` | [npm](https://www.npmjs.com/package/@glinr/theauth) |
 | MIT license, governance and maintainers | [License](LICENSE), [Governance](GOVERNANCE.md), [Maintainers](MAINTAINERS.md) |
 
 ## Contribute

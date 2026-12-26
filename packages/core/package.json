@@ -161,13 +161,14 @@
     "@types/sql.js": "^1.4.11",
     "@vitest/coverage-v8": "4.1.12",
     "better-sqlite3": "^12.9.0",
+    "fast-check": "^5.0.1",
     "jiti": "^2.7.0",
     "kysely": "^0.29.7",
     "tarn": "^3.1.2",
     "tedious": "^20.4.1",
     "tsup": "^8.4.0",
-    "typescript": "^6.0.3",
     "tsx": "^4.21.0",
+    "typescript": "^6.0.3",
     "vitest": "^4.1.12"
   },
   "peerDependencies": {
