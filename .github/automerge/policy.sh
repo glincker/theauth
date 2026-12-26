@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Decides whether a PR may auto-merge, from API metadata only. Prints "<merge|hold|wait|skip> <reason>".
 # Usage: policy.sh pr.json files.json commits.json checks.json
-# Env: REQUIRED_CHECKS (count on the base branch), LABELLER_ROLE, LABELLED_AT, PUSHER_ROLE, PUSHED_AT,
+# Env: REQUIRED_CHECKS (count on the base branch), LABELLER_ROLE, LABELLED_AT, PUSHED_AT,
 #      DEPENDABOT_ENABLED ("true" once dependabot-auto-merge.yml is retired)
 set -euo pipefail
 # shellcheck source=/dev/null
@@ -73,7 +73,8 @@ merge() {
 
 if is '.user.login == "dependabot[bot]"'; then
 	jq -e --argjson n "$(jq '.commits' "$pr")" 'length > 0 and length == $n and
-		all(.[]; .author.login == "dependabot[bot]" and .commit.verification.verified == true)' "$commits" >/dev/null ||
+		all(.[]; .author.login == "dependabot[bot]" and .committer.login == "web-flow" and
+			.commit.verification.verified == true)' "$commits" >/dev/null ||
 		say hold "dependabot: not every commit is a verified dependabot commit"
 	deps=$(jq -c -f "$(dirname "$0")/deps.jq" "$commits")
 	jq -e 'length > 0' <<<"$deps" >/dev/null || say hold "dependabot: no dependency metadata"
@@ -105,11 +106,8 @@ if is '[.labels[].name] | any(. == "automerge")'; then
 	admin | maintain) ;;
 	*) say hold "automerge label was not added by an admin or maintainer" ;;
 	esac
-	# A label approves what was there when it was added, unless a maintainer pushed what came later.
-	case "${PUSHER_ROLE:-}" in
-	admin | maintain) ;;
-	*) [[ -n "${PUSHED_AT:-}" && "${LABELLED_AT:-}" > "$PUSHED_AT" ]] || say hold "stale: pushed after the automerge label" ;;
-	esac
+	# A label approves the head it was added to. Any later push needs the label again.
+	[[ -n "${PUSHED_AT:-}" && "${LABELLED_AT:-}" > "$PUSHED_AT" ]] || say hold "stale: pushed after the automerge label"
 	merge "automerge label from a maintainer"
 fi
 

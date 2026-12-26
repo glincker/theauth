@@ -23,8 +23,8 @@ dep() {
 }
 
 run_policy() {
-	jq -n --arg m "$MESSAGE" --arg who "${AUTHOR:-dependabot[bot]}" \
-		'[{author: {login: $who}, commit: {message: $m, verification: {verified: true}}}]' >"$tmp/commits.json"
+	jq -n --arg m "$MESSAGE" --arg who "${AUTHOR:-dependabot[bot]}" --arg by "${COMMITTER-web-flow}" \
+		'[{author: {login: $who}, committer: {login: $by}, commit: {message: $m, verification: {verified: true}}}]' >"$tmp/commits.json"
 	jq -n --arg names "$REQUIRE_SUCCESS" --arg c "${CI_RESULT-success}" --arg bad "${BAD_CHECK:-}" \
 		'$names | split("\n") | map({id: 1, name: ., app: "github-actions",
 			conclusion: (if . == $bad then "failure" elif $c == "" then null else $c end)})' >"$tmp/checks.json"
@@ -52,8 +52,8 @@ check() {
 }
 bot='.user.login = "dependabot[bot]"'
 labelled='.labels = [{name: "automerge"}]'
-# A maintainer's label on a maintainer's push.
-export PUSHER_ROLE=admin
+# A label added after the push.
+export PUSHED_AT="2026-01-01T00:00:00Z" LABELLED_AT="2026-01-02T00:00:00Z"
 
 check merge "docs only" . README.md docs/guide.md
 check hold "docs plus code" . README.md scripts/x.sh
@@ -77,11 +77,10 @@ DEPENDABOT_ENABLED="" check skip "dependabot not switched over" "$bot" README.md
 LABELLER_ROLE="admin" check merge "maintainer label" "$labelled" scripts/x.sh
 LABELLER_ROLE="write" check hold "writer label" "$labelled" scripts/x.sh
 check hold "unknown labeller" "$labelled" scripts/x.sh
-PUSHER_ROLE="write" LABELLER_ROLE="admin" PUSHED_AT="2026-01-02T00:00:00Z" LABELLED_AT="2026-01-01T00:00:00Z" \
+PUSHED_AT="2026-01-02T00:00:00Z" LABELLED_AT="2026-01-01T00:00:00Z" LABELLER_ROLE="admin" \
 	check hold "push after the label" "$labelled" scripts/x.sh
-PUSHER_ROLE="" LABELLER_ROLE="admin" check hold "unknown pusher" "$labelled" scripts/x.sh
-PUSHER_ROLE="write" LABELLER_ROLE="admin" PUSHED_AT="2026-01-01T00:00:00Z" LABELLED_AT="2026-01-02T00:00:00Z" \
-	check merge "label after the push" "$labelled" scripts/x.sh
+PUSHED_AT="" LABELLER_ROLE="admin" check hold "unknown push time" "$labelled" scripts/x.sh
+LABELLER_ROLE="admin" check merge "label after the push" "$labelled" scripts/x.sh
 CI_RESULT="skipped" LABELLER_ROLE="admin" check hold "skipped checks" "$labelled" scripts/x.sh
 CI_RESULT="failure" LABELLER_ROLE="admin" check hold "failed checks" "$labelled" scripts/x.sh
 CI_RESULT="" LABELLER_ROLE="admin" check wait "pending checks" "$labelled" scripts/x.sh
@@ -120,5 +119,12 @@ check hold "3000 files, dependabot" "$bot" package.json "${many[@]}"
 LABELLER_ROLE="admin" check hold "3000 files, workflow" "$labelled" .github/workflows/x.yml "${many[@]}"
 check hold "3000 files, mixed docs" . "${many[@]}" README.md
 
+# A dependabot author name is free to set. Only GitHub's own signature is proof.
+MESSAGE=$(dep hono patch) COMMITTER="mallory" check hold "forged dependabot commit" "$bot" package.json
+# The label approves the head it was added to, whoever pushes next.
+LABELLER_ROLE="admin" PUSHED_AT="2026-01-02T00:00:00Z" LABELLED_AT="2026-01-01T00:00:00Z" \
+	check hold "maintainer push after the label" "$labelled" scripts/x.sh
+
+bash "$here/report.test.sh" || failed=1
 [[ "$failed" = 0 ]] && echo "policy tests passed"
 exit "$failed"
