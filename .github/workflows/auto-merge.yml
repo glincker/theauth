@@ -29,16 +29,16 @@ jobs:
       contents: write
       pull-requests: write
     env:
-      HAS_KEY: ${{ secrets.GLINR_BOT_PRIVATE_KEY != '' }}
+      HAS_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY != '' }}
     steps:
       # Short-lived and limited to what a merge needs. Without the App this falls back to GITHUB_TOKEN.
       - name: Mint the glinr-bot token
         id: app
-        if: vars.GLINR_BOT_APP_ID != '' && env.HAS_KEY == 'true'
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        if: vars.RELEASE_APP_CLIENT_ID != '' && env.HAS_KEY == 'true'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          client-id: ${{ vars.GLINR_BOT_APP_ID }}
-          private-key: ${{ secrets.GLINR_BOT_PRIVATE_KEY }}
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
 
@@ -80,7 +80,7 @@ jobs:
       NUMBER: ${{ github.event.pull_request.number }}
       PR_URL: ${{ github.event.pull_request.html_url }}
       GH_TOKEN: ${{ github.token }}
-      HAS_KEY: ${{ secrets.GLINR_BOT_PRIVATE_KEY != '' }}
+      HAS_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY != '' }}
     steps:
       # Read through the API, so this privileged job never has a working tree at all.
       - name: Load the rules from the default branch
@@ -106,11 +106,11 @@ jobs:
       # Short-lived and limited to what a merge needs. Without the App this falls back to GITHUB_TOKEN.
       - name: Mint the glinr-bot token
         id: app
-        if: vars.GLINR_BOT_APP_ID != '' && env.HAS_KEY == 'true'
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        if: vars.RELEASE_APP_CLIENT_ID != '' && env.HAS_KEY == 'true'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          client-id: ${{ vars.GLINR_BOT_APP_ID }}
-          private-key: ${{ secrets.GLINR_BOT_PRIVATE_KEY }}
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
 
