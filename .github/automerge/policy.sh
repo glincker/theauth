@@ -9,7 +9,8 @@ set -euo pipefail
 pr=$1
 files=$2
 say() {
-	echo "$1 $2"
+	local verdict=$1 reason=$2
+	echo "$verdict $reason"
 	exit 0
 }
 is() { jq -e "$1" "$pr" >/dev/null; }
@@ -23,18 +24,18 @@ is '.head.repo.full_name == .base.repo.full_name' || say hold "fork: the head is
 is '.draft == false' || say hold "draft"
 is '.base.ref == .base.repo.default_branch' || say hold "base is not the default branch"
 is '[.labels[].name] | any(. == "needs-review" or . == "no-automerge") | not' || say hold "label: needs-review or no-automerge"
-[ "${REQUIRED_CHECKS:-0}" -gt 0 ] || say hold "the base branch has no required checks"
+[[ "${REQUIRED_CHECKS:-0}" -gt 0 ]] || say hold "the base branch has no required checks"
 
 # The file list must be complete (the API stops at 3000), otherwise a protected path could hide.
 total=$(jq -r '.changed_files' "$pr")
 listed=$(jq 'length' "$files")
-{ [ "$listed" -gt 0 ] && [ "$listed" = "$total" ]; } || say hold "files: listed $listed of $total"
+[[ "$listed" -gt 0 && "$listed" = "$total" ]] || say hold "files: listed $listed of $total"
 
 # Renames count under both names.
 paths=$(jq -r '.[] | .filename, (.previous_filename // empty)' "$files")
 if grep -q '^\.github/' <<<"$paths"; then say hold "protected: changes under .github/"; fi
 auth=$(grep -E "$AUTH_RE" <<<"$paths" | grep -Ev "$AUTH_SKIP_RE" || true)
-[ -z "$auth" ] || say hold "protected: auth or crypto path $(head -n 1 <<<"$auth")"
+[[ -z "$auth" ]] || say hold "protected: auth or crypto path $(head -n 1 <<<"$auth")"
 
 if is '.user.login == "dependabot[bot]"'; then
 	deps=${DEPS_JSON:-}
@@ -60,7 +61,7 @@ fi
 
 # Docs only. Changesets publish packages and agent or policy files steer behaviour, so neither counts.
 not_docs=$(grep -Ev '\.(md|mdx)$|^docs/.*\.(png|jpe?g|webp|gif)$' <<<"$paths" || true)
-if [ -z "$not_docs" ] && ! grep -Eq '^(\.changeset|\.claude|skills)/|(^|/)(CLAUDE|AGENTS|SKILL|SECURITY)\.md$|/templates/' <<<"$paths"; then
+if [[ -z "$not_docs" ]] && ! grep -Eq '^(\.changeset|\.claude|skills)/|(^|/)(CLAUDE|AGENTS|SKILL|SECURITY)\.md$|/templates/' <<<"$paths"; then
 	say merge "docs only"
 fi
 

@@ -60,7 +60,7 @@ async function idToken() {
 // The same exchange npm makes before an upload. It fails when the trusted publisher is missing.
 async function trusted(name) {
 	const token = await idToken();
-	const path = `/-/npm/v1/oidc/token/exchange/package/${name.replace("/", "%2f")}`;
+	const path = `/-/npm/v1/oidc/token/exchange/package/${name.replaceAll("/", "%2f")}`;
 	const res = await fetch(new URL(path, REGISTRY), {
 		method: "POST",
 		headers: { authorization: `Bearer ${token}` },

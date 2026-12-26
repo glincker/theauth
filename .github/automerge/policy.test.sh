@@ -15,12 +15,15 @@ check() {
 		head: {ref: "feat/x", repo: {full_name: "o/r"}},
 		base: {ref: "main", repo: {full_name: "o/r", default_branch: "main"}}}' | jq "$patch" >"$tmp/pr.json"
 	got=$(REQUIRED_CHECKS=${CHECKS:-2} "$here/policy.sh" "$tmp/pr.json" "$tmp/files.json")
-	if [ "${got%% *}" != "$want" ]; then
+	if [[ "${got%% *}" != "$want" ]]; then
 		echo "FAIL $name: want $want, got $got"
 		failed=1
 	fi
 }
-dep() { jq -nc --arg n "$1" --arg t "version-update:semver-$2" --arg p "${3:-1.2.3}" '[{dependencyName: $n, updateType: $t, prevVersion: $p}]'; }
+dep() {
+	local name=$1 level=$2 previous=${3:-1.2.3}
+	jq -nc --arg n "$name" --arg t "version-update:semver-$level" --arg p "$previous" '[{dependencyName: $n, updateType: $t, prevVersion: $p}]'
+}
 bot='.user.login = "dependabot[bot]"'
 labelled='.labels = [{name: "automerge"}]'
 
@@ -53,5 +56,5 @@ DEPS_JSON=$(dep jose patch) check hold "sensitive" "$bot" package.json
 DEPS_JSON=$(dep a patch) check hold "dependabot touching code" "$bot" package.json scripts/x.mjs
 check hold "no metadata" "$bot" package.json
 
-[ "$failed" = 0 ] && echo "policy tests passed"
+[[ "$failed" = 0 ]] && echo "policy tests passed"
 exit "$failed"
