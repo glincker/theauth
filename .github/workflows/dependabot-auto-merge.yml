@@ -1,5 +1,7 @@
 name: Dependabot auto-merge
 
+# Retires when the repository variable AUTOMERGE_DEPENDABOT is "true" and auto-merge.yml takes over.
+
 # Auto-enables GitHub's native auto-merge on safe Dependabot PRs so they
 # merge themselves once CI passes. The human only sees major bumps and
 # production minor bumps.
@@ -25,7 +27,9 @@ jobs:
       contents: write
       pull-requests: write
     runs-on: ubuntu-latest
-    if: github.event.pull_request.user.login == 'dependabot[bot]' && !github.event.pull_request.draft
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' && !github.event.pull_request.draft &&
+      vars.AUTOMERGE_DEPENDABOT != 'true'
     steps:
       - name: Fetch dependency metadata
         id: meta

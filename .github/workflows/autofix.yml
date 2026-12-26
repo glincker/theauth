@@ -1,0 +1,131 @@
+name: autofix
+
+# Formatting only, on branches of this repository. The first job runs the formatter over PR code with a
+# read-only token and hands over a patch; the second applies that patch and runs nothing from the PR.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autofix-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]' &&
+      !startsWith(github.head_ref, 'changeset-release/') &&
+      !startsWith(github.head_ref, 'release-please--')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.patch.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      # Installs only the formatter, outside the workspace, so no package script from the PR runs.
+      - name: Run biome format on changed files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          version=$(grep -m1 -oE "^  '@biomejs/biome@[0-9]+\.[0-9]+\.[0-9]+'" pnpm-lock.yaml | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+          (cd "$RUNNER_TEMP" && npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/biome" "@biomejs/biome@$version")
+          git diff -z --name-only --diff-filter=AM "$BASE_SHA...HEAD" -- . ':!.github' |
+            xargs -0 -r "$RUNNER_TEMP/biome/node_modules/.bin/biome" format --write \
+              --files-ignore-unknown=true --no-errors-on-unmatched --
+
+      - name: Make the patch
+        id: patch
+        run: |
+          git diff --binary -- . ':!.github' > "$RUNNER_TEMP/format.patch"
+          if [ -s "$RUNNER_TEMP/format.patch" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+
+      - if: steps.patch.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: format-patch
+          path: ${{ runner.temp }}/format.patch
+
+  push:
+    needs: format
+    if: needs.format.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      HAS_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY != '' }}
+    steps:
+      # A push made with GITHUB_TOKEN starts no checks and would leave the PR blocked, so without the
+      # glinr-bot App this only reports.
+      - name: Report if the App is not set up
+        if: vars.RELEASE_APP_CLIENT_ID == '' || env.HAS_KEY != 'true'
+        run: echo "::warning::files need formatting and the glinr-bot App is not set up, run the formatter by hand"
+
+      - if: vars.RELEASE_APP_CLIENT_ID != '' && env.HAS_KEY == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - if: vars.RELEASE_APP_CLIENT_ID != '' && env.HAS_KEY == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: format-patch
+          path: ${{ runner.temp }}
+
+      - name: Apply the patch
+        if: vars.RELEASE_APP_CLIENT_ID != '' && env.HAS_KEY == 'true'
+        run: |
+          set -euo pipefail
+          git apply --index "$RUNNER_TEMP/format.patch"
+          # Only in-place edits of existing files outside .github/ are formatting. Read each list in full
+          # before matching: `grep -q` on a pipe can hide a match under pipefail.
+          unsafe=$(git diff --cached --raw --no-renames | awk '$5 != "M" || substr($1, 2) != $2')
+          names=$(git diff --cached --name-only)
+          protected=$(grep '^\.github/' <<<"$names" || [[ $? -eq 1 ]])
+          if [[ -n "$unsafe" || -n "$protected" ]]; then
+            echo "::error::the patch does more than edit files"
+            exit 1
+          fi
+          git -c user.name=glinr-bot -c user.email=bot@glincker.com commit -m "chore: apply formatting"
+
+      - name: Mint the glinr-bot token
+        id: app
+        if: vars.RELEASE_APP_CLIENT_ID != '' && env.HAS_KEY == 'true'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      # The token exists only in this step's environment, never in the checkout's git config.
+      - name: Push
+        if: vars.RELEASE_APP_CLIENT_ID != '' && env.HAS_KEY == 'true'
+        env:
+          TOKEN: ${{ steps.app.outputs.token }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [ "$BRANCH" != "$DEFAULT" ]
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          # A non-fast-forward here means the branch moved on; its own run handles it.
+          git push origin "HEAD:refs/heads/$BRANCH"
