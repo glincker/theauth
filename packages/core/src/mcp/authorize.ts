@@ -3,9 +3,24 @@ import { looksLikeCimdClientId } from "./cimd-url.js";
 import { checkClientAgentOwner } from "./client-agent-owner.js";
 import { resolveClient } from "./client-metadata.js";
 import { filterRequestedScopes, redirectUriAllowed, resolveResource } from "./lenient.js";
-import type { McpAuthContext, McpAuthorizationCode, McpAuthorizeResult, Result } from "./types.js";
+import type {
+	McpAuthContext,
+	McpAuthorizationCode,
+	McpAuthorizeResult,
+	McpClient,
+	Result,
+} from "./types.js";
 import { McpAuthorizeRequestSchema } from "./types.js";
 import { generateAuthorizationCode } from "./utils.js";
+
+/** Whether the operator vouched for this client, so a code may be issued with no consent screen. */
+async function maySkipConsent(ctx: McpAuthContext, client: McpClient): Promise<boolean> {
+	// A metadata document is self-asserted by whoever controls its URL, whatever the config says.
+	if (client.source === "cimd") return false;
+	if (ctx.config.preRegisteredClients?.some((c) => c.clientId === client.clientId)) return true;
+	const rule = ctx.config.skipConsent;
+	return (typeof rule === "function" ? await rule(client) : rule) === true;
+}
 
 function loginRequired(ctx: McpAuthContext, request: Request): Result<McpAuthorizeResult> {
 	return {
@@ -97,15 +112,14 @@ export async function handleAuthorize(
 		};
 	}
 
-	// A Client ID Metadata Document client is self-asserted by whoever controls its URL. Never
-	// issue it a code without the user's explicit approval, whatever the config says now.
-	if (client.source === "cimd" && !ctx.config.consentPage) {
+	// Anyone can register a client, so signing in is not approval: the user has to see a consent page.
+	if (!ctx.config.consentPage && !(await maySkipConsent(ctx, client))) {
 		return {
 			success: false,
 			error: {
 				code: "CONSENT_REQUIRED",
 				message:
-					"This client is identified by a Client ID Metadata Document and needs user consent, but no consentPage is configured",
+					"This client needs user consent, but no consentPage is configured. Set consentPage, list the client in preRegisteredClients, or allow it with skipConsent",
 			},
 		};
 	}

@@ -114,6 +114,10 @@ export interface McpConfig {
 	allowedResources?: string[];
 	loginPage?: string;
 	consentPage?: string;
+	/**
+	 * Clients that may get an authorization code without a consent screen. Read only when `consentPage` is unset: then a code goes to `preRegisteredClients` and to clients this option names, and any other client gets `CONSENT_REQUIRED`. `true` covers every registered client, which is only right when registration is closed or every client is yours. A function answers per client. Never applies to Client ID Metadata Document clients.
+	 */
+	skipConsent?: boolean | ((client: McpClient) => boolean | Promise<boolean>);
 	/** Clients pre-registered at startup, stored via `storeClient` when the module initializes. */
 	preRegisteredClients?: Array<{
 		clientId: string;

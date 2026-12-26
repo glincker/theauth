@@ -3,6 +3,7 @@ import type { DatabaseHookRunner } from "../hooks/database-hooks.js";
 import type { RevocationBus } from "../mcp/revocation-bus.js";
 
 export interface ScimConfig {
+	/** The token your identity provider sends. While it is empty or unset every SCIM request gets 401. */
 	bearerToken: string;
 	/** Whether to auto-create users on provision (default: true) */
 	autoCreateUsers?: boolean;

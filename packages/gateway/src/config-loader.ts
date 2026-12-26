@@ -68,6 +68,8 @@ export const GatewayFileConfigSchema = z.object({
 		.refine((u) => /^https?:\/\//i.test(u), "must be an http or https URL"),
 	basePath: z.string().optional(),
 	policies: z.array(GatewayPolicySchema).optional(),
+	caseSensitivePaths: z.boolean().optional(),
+	allowEncodedSlashes: z.boolean().optional(),
 	cors: CorsConfigSchema.optional(),
 	rateLimit: RateLimitConfigSchema.optional(),
 	audit: z.boolean().optional(),

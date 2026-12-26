@@ -77,7 +77,10 @@ beforeAll(async () => {
 		},
 		auth: { session: { secret: SECRET } },
 	});
-	handler = createTheAuthHandler(auth, { basePath: "/api/theauth" });
+	handler = createTheAuthHandler(auth, {
+		basePath: "/api/theauth",
+		grantablePermissions: [{ resource: "docs", actions: ["read"] }],
+	});
 	await seedUser(auth, "alice");
 	admin = await sessionToken(auth, "alice");
 	const agent = await auth.agent.create({

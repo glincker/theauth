@@ -112,12 +112,34 @@ function isLoopbackHost(ctx: McpAuthContext, hostname: string): boolean {
 	return hostname === "localhost" && ctx.config.lenientClients?.loopbackAllowLocalhost === true;
 }
 
+/** Schemes a registered redirect URI may use: https, or plain http on loopback (RFC 8252 section 7.3). */
+export function isRegistrableScheme(url: URL): boolean {
+	if (url.protocol === "https:") return true;
+	return url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+}
+
+/** Clients stored by dynamic registration are held to the registration scheme rule, however old the row is. */
+function schemeAllowed(
+	ctx: McpAuthContext,
+	client: Pick<McpClient, "clientId" | "source">,
+	requested: string,
+): boolean {
+	if (client.source === "cimd") return true;
+	if (ctx.config.preRegisteredClients?.some((c) => c.clientId === client.clientId)) return true;
+	try {
+		return isRegistrableScheme(new URL(requested));
+	} catch {
+		return false;
+	}
+}
+
 /** Redirect URI check: exact match against the registered URIs, plus the loopback port relaxation when `loopbackAnyPort` is on. */
 export function redirectUriAllowed(
 	ctx: McpAuthContext,
-	client: Pick<McpClient, "redirectUris">,
+	client: Pick<McpClient, "clientId" | "source" | "redirectUris">,
 	requested: string,
 ): boolean {
+	if (!schemeAllowed(ctx, client, requested)) return false;
 	if (client.redirectUris.includes(requested)) return true;
 	if (ctx.config.lenientClients?.loopbackAnyPort !== true) return false;
 	let req: URL;

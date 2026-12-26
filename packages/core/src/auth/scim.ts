@@ -22,6 +22,7 @@ import type { Database } from "../db/database.js";
 import type { DatabaseHookRunner } from "../hooks/database-hooks.js";
 import { DatabaseHookError } from "../hooks/database-hooks.js";
 import type { RevocationBus } from "../mcp/revocation-bus.js";
+import { timingSafeEqual } from "../mcp/utils.js";
 import {
 	handleBulk,
 	handleResourceTypes,
@@ -72,10 +73,16 @@ export function createScimModule(
 	}
 
 	function isAuthorized(request: Request): boolean {
+		// An unset environment variable must not turn into a token anyone can present.
+		if (typeof bearerToken !== "string" || bearerToken.trim() === "") return false;
 		const authHeader = request.headers.get("Authorization");
 		if (!authHeader) return false;
 		const [scheme, token] = authHeader.split(" ");
-		return scheme?.toLowerCase() === "bearer" && token === bearerToken;
+		return (
+			scheme?.toLowerCase() === "bearer" &&
+			token !== undefined &&
+			timingSafeEqual(token, bearerToken)
+		);
 	}
 	const ctx: ScimHandlerContext = { db, config, writeScimAudit, revocations, databaseHooks };
 	const {

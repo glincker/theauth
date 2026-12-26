@@ -57,6 +57,7 @@ export type {
 	A2AStreamEvent,
 	A2ATask,
 	A2ATaskArtifactUpdateEvent,
+	A2ATaskContext,
 	A2ATaskHandler,
 	A2ATaskState,
 	A2ATaskStatus,

@@ -1,4 +1,8 @@
+import { z } from "zod";
 import { createAgentModule } from "../agent/agent.js";
+import { PermissionSchema } from "../http/schemas.js";
+import type { GrantablePermissionsOption } from "../permission/grant-ceiling.js";
+import { mayGrant } from "../permission/grant-ceiling.js";
 import type { TheAuthPlugin } from "../plugin/types.js";
 import type { Permission } from "../types.js";
 import type {
@@ -12,6 +16,8 @@ import type { ResolvedUser } from "./types.js";
 export interface AgentRegistrationPluginConfig {
 	/** Decide whether a signed-in user is an admin. Admins can mint, list and revoke tokens for any owner. Everyone else can only manage their own. Default: nobody is admin. */
 	isAdmin?: (user: ResolvedUser) => boolean | Promise<boolean>;
+	/** Permissions a signed-in user who is not an admin may put in a registration token. Unset means none. A list is a ceiling, a function answers per user, `"any"` removes the limit. */
+	grantablePermissions?: GrantablePermissionsOption;
 	defaultExpiresInSeconds?: number;
 	maxExpiresInSeconds?: number;
 	onEvent?: (event: AgentRegistrationEvent) => void | Promise<void>;
@@ -37,6 +43,10 @@ async function readJson(request: Request): Promise<Record<string, unknown>> {
 		return {};
 	}
 }
+
+const RequestedPermissionsSchema = z.array(
+	PermissionSchema.extend({ relation: z.string().min(1).optional() }),
+);
 
 /**
  * Mounts:
@@ -150,9 +160,36 @@ export function agentRegistration(config: AgentRegistrationPluginConfig = {}): T
 							400,
 						);
 					}
+					const parsed = RequestedPermissionsSchema.safeParse(body.permissions);
+					if (!parsed.success) {
+						return json(
+							{ error: "invalid_request", error_description: "permissions are not valid" },
+							400,
+						);
+					}
+					const permissions = parsed.data as Permission[];
+					const allowed =
+						admin ||
+						(await mayGrant(
+							config.grantablePermissions,
+							user,
+							permissions,
+							[],
+							ctx.config.resourceMatching,
+						));
+					if (!allowed) {
+						return json(
+							{
+								error: "forbidden",
+								error_description:
+									"These permissions are not in the grantablePermissions of this server",
+							},
+							403,
+						);
+					}
 					const result = await mod.create({
 						ownerId,
-						permissions: body.permissions as Permission[],
+						permissions,
 						label: typeof body.label === "string" ? body.label : undefined,
 						agentType:
 							typeof body.agent_type === "string" ? (body.agent_type as AgentType) : undefined,

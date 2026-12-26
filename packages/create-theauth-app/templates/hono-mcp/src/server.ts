@@ -35,6 +35,9 @@ async function main(): Promise<void> {
 		signingSecret: SIGNING_SECRET,
 		scopes: ["mcp:read", "mcp:execute", "mcp:write"],
 		accessTokenTtl: 3600,
+		// Any client can register itself, so without a consentPage only clients you list in
+		// preRegisteredClients get a code. MCP_SKIP_CONSENT=true lifts that for local testing.
+		skipConsent: process.env["MCP_SKIP_CONSENT"] === "true",
 		refreshTokenTtl: 86400,
 	};
 	const theauth = await getTheAuth(mcpConfig);

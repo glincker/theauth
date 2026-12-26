@@ -9,6 +9,7 @@ import type { AdapterScope } from "./adapter-scope.js";
 import { createOwnerScope, createUnrestrictedScope } from "./adapter-scope.js";
 import type { TrustedProxyConfig } from "./auth/client-ip.js";
 import { resolveRequestIp } from "./http/node.js";
+import type { GrantablePermissionsOption } from "./permission/grant-ceiling.js";
 import { extractToken } from "./plugin/helpers.js";
 import type { TheAuth } from "./theauth.js";
 
@@ -30,6 +31,10 @@ export interface AdapterSecurityOptions extends AdapterAdmitOptions {
 	 * With the default, any signed-in user is accepted, but each one is limited to their own agents, delegations and audit rows (see `AdapterScope`). Passing your own resolver is an explicit trust decision: every principal it returns is treated as authorized for all management routes, so verify ownership or admin rights inside the resolver.
 	 */
 	authenticate?: AdapterAuthResolver;
+	/**
+	 * Permissions a signed-in user may put on their own agents, devices and enrollment tokens over HTTP. Applies to the default session resolver only. Unset, users can keep or narrow what an agent holds but not add to it, so new agents with permissions come from your server code or from a caller your `authenticate` vouches for. Pass a list as a ceiling, a function for a per user answer, or `"any"` to let every user grant anything.
+	 */
+	grantablePermissions?: GrantablePermissionsOption;
 	/** Serve the management routes without authentication. Local development only: a warning is logged on startup. Never enable this in production. */
 	allowUnauthenticated?: boolean;
 	/**
@@ -158,7 +163,10 @@ export function createAdapterGuard(
 			if (typeof principal.id !== "string" || principal.id.length === 0) {
 				return { ok: false, response: jsonUnauthorized() };
 			}
-			return { ok: true, scope: createOwnerScope(theauth, principal.id) };
+			return {
+				ok: true,
+				scope: createOwnerScope(theauth, principal.id, options?.grantablePermissions),
+			};
 		} catch {
 			return { ok: false, response: jsonUnauthorized() };
 		}

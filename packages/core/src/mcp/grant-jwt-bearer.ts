@@ -1,6 +1,7 @@
 import type { JWK, JWTPayload } from "jose";
 import { createLocalJWKSet, decodeJwt, decodeProtectedHeader, errors, jwtVerify } from "jose";
 import { sha256Raw, toBase64Url } from "../crypto/web-crypto.js";
+import { checkClientAgentOwner } from "./client-agent-owner.js";
 import type { GrantClientAuth } from "./grant-common.js";
 import { authenticateGrantClient, narrowScopes } from "./grant-common.js";
 import { GRANT_TYPE_JWT_BEARER, ID_JAG_TYP } from "./grant-types.js";
@@ -176,6 +177,13 @@ export async function handleJwtBearerGrant(
 		claims: payload as Record<string, unknown>,
 	});
 	if (!userId) return grantError("Assertion subject could not be mapped to a user");
+
+	const owner = await checkClientAgentOwner(
+		ctx,
+		{ clientId: client.clientId, agentId: client.agentId, userId },
+		"INVALID_GRANT",
+	);
+	if (!owner.success) return owner;
 
 	const response = await issueGrantToken(ctx, {
 		userId,

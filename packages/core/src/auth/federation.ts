@@ -21,6 +21,7 @@
 
 import * as jose from "jose";
 import { generateId } from "../crypto/web-crypto.js";
+import { safeFetchJson } from "../mcp/safe-fetch.js";
 import type { Result, TheAuthError } from "../mcp/types.js";
 import { trimTrailingSlashes } from "../trim-slashes.js";
 import type {
@@ -68,6 +69,7 @@ export function createFederationModule(config: FederationConfig): FederationModu
 		instanceUrl,
 		signingKey,
 		autoTrust = false,
+		allowMissingAudience = false,
 		tokenTtlSeconds = DEFAULT_TOKEN_TTL_SECONDS,
 	} = config;
 
@@ -224,19 +226,21 @@ export function createFederationModule(config: FederationConfig): FederationModu
 			const key = await jose.importJWK(publicKeyJwk, "EdDSA");
 			const verifyOptions: jose.JWTVerifyOptions = {
 				issuer: sourceInstanceId,
+				// Another JWT signed with the same key is not a federation token.
+				typ: FEDERATION_TOKEN_TYPE,
 			};
 
 			const { payload } = await jose.jwtVerify(token, key, verifyOptions);
 
-			if (payload.aud) {
-				const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+			const audiences = [payload.aud ?? []].flat();
+			if (audiences.length > 0 || !allowMissingAudience) {
 				if (!audiences.includes(instanceId)) {
 					return {
 						success: false,
 						error: makeError(
 							"FEDERATION_AUDIENCE_MISMATCH",
 							"Token was not issued for this instance",
-							{ expected: instanceId, got: payload.aud },
+							{ expected: instanceId, got: payload.aud ?? null },
 						),
 					};
 				}
@@ -349,24 +353,27 @@ export function createFederationModule(config: FederationConfig): FederationModu
 
 	async function discoverInstance(
 		url: string,
-		fetchFn: typeof globalThis.fetch = globalThis.fetch,
+		fetchFn?: typeof globalThis.fetch,
 	): Promise<Result<TrustedInstance>> {
 		const wellKnownUrl = trimTrailingSlashes(url) + WELL_KNOWN_PATH;
 
 		try {
-			const response = await fetchFn(wellKnownUrl);
-			if (!response.ok) {
+			// A supplied fetch owns the connection, so the address check is its job.
+			const fetched = await safeFetchJson(
+				wellKnownUrl,
+				fetchFn ? { fetchImpl: fetchFn, resolver: "none" } : {},
+			);
+			if (!fetched.ok) {
 				return {
 					success: false,
-					error: makeError(
-						"FEDERATION_DISCOVERY_FAILED",
-						`Failed to fetch well-known document: HTTP ${String(response.status)}`,
-						{ url: wellKnownUrl, status: response.status },
-					),
+					error: makeError("FEDERATION_DISCOVERY_FAILED", fetched.message, {
+						url: wellKnownUrl,
+						reason: fetched.reason,
+					}),
 				};
 			}
 
-			const body = (await response.json()) as FederationWellKnown;
+			const body = fetched.json as Partial<FederationWellKnown>;
 
 			if (!body.instanceId || !body.publicKeyJwk) {
 				return {

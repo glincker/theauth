@@ -1,4 +1,5 @@
 import { theAuthNextjs } from "@glinr/theauth-nextjs";
+import { AGENT_PERMISSION } from "@/lib/permissions";
 import { getTheAuth, publicUrl } from "@/lib/theauth";
 
 // Build the handlers on first request so the database connection is not opened
@@ -15,6 +16,8 @@ async function getHandlers(): Promise<Handlers> {
 		handlers = theAuthNextjs(auth, {
 			basePath: "/api/auth",
 			routes: { mcp: false, explain: false, devices: false },
+			// Users cannot grant their agents anything that is not listed here.
+			grantablePermissions: [AGENT_PERMISSION],
 			...(origin && { trustedOrigins: [origin] }),
 		});
 	}

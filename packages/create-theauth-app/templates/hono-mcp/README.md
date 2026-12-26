@@ -26,6 +26,8 @@ On boot the server creates the owner user with `theauth.user.create` and prints 
 
 **MCP stores are in the database.** `createMcpModule({ auth, ... })` keeps registered clients, authorization codes, tokens and refresh token families in the same database as the auth data, so they survive restarts and are shared by every instance.
 
+**Set a consent page.** Any MCP client can register itself, so the server refuses to issue it a code until you set `consentPage` in `src/server.ts` or list the client in `preRegisteredClients`. To try the flow locally first, set `MCP_SKIP_CONSENT=true` in `.env`.
+
 **Bind an OAuth client to an agent.** After an MCP client registers, bind it to one of your agents and every token issued to it carries that agent's id (`agent_id`):
 
 ```bash

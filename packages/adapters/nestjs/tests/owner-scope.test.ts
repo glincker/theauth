@@ -92,7 +92,7 @@ async function makeWorld(
 
 describe("nestjs adapter owner scope with the default guard", () => {
 	it("POST /agents rejects another owner and accepts the caller", async () => {
-		const w = await makeWorld();
+		const w = await makeWorld({ grantablePermissions: READ_DOCS });
 		const body = { name: "n", type: "autonomous", permissions: READ_DOCS };
 		const bad = await request(w.app)
 			.post(`${BASE}/agents`)

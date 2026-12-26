@@ -40,7 +40,7 @@ import { validateAccessToken } from "./validate.js";
  * - the subject token (and actor token, when sent) must verify as an access token we issued, be unexpired and not be on the jti denylist;
  * - a DPoP-bound token can only be exchanged with a proof from the same key;
  * - scopes can narrow, never widen;
- * - the audience can change only to a configured resource;
+ * - the audience stays, unless `allowAudienceChange` permits a move to another configured resource;
  * - the new token never outlives the subject token, the actor token, any bound delegation link or any bound agent;
  * - the result carries a nested `act` claim (RFC 8693 section 4.1), capped at `maxChainDepth`;
  * - when a binding store is attached, the result also carries the signed `theauth_dlg` binding to the
@@ -221,7 +221,7 @@ export async function handleTokenExchangeGrant(
 	const scopes = narrowScopes(ctx, data.scope, subjectSession.scopes);
 	if (!scopes.success) return scopes;
 
-	// Audience: unchanged, or another configured resource
+	// Audience: unchanged, or another configured resource when the operator allows it
 	const requestedTarget = data.resource ?? data.audience;
 	let resource = subjectSession.resource;
 	if (requestedTarget !== undefined) {
@@ -234,6 +234,27 @@ export async function handleTokenExchangeGrant(
 					message: "Token exchange can only target a configured resource",
 				},
 			};
+		}
+		if (canonical !== subjectSession.resource) {
+			const rule = config.allowAudienceChange;
+			const allowed =
+				typeof rule === "function"
+					? await rule({
+							client,
+							subject: { userId: subjectSession.userId, clientId: subjectSession.clientId },
+							from: subjectSession.resource,
+							to: canonical,
+						})
+					: rule;
+			if (allowed !== true) {
+				return {
+					success: false,
+					error: {
+						code: "INVALID_TARGET",
+						message: "Token exchange may not change the audience of this token",
+					},
+				};
+			}
 		}
 		resource = canonical;
 	}

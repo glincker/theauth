@@ -274,15 +274,28 @@ export const A2A_METHODS = {
 	CANCEL_TASK: "tasks/cancel",
 } as const;
 
+/** What a handler is told about the request it serves. */
+export interface A2ATaskContext {
+	/** The authenticated caller, null without `authenticate`. */
+	agentId: string | null;
+	/** Records the caller as owner of a new task and refuses writes to a task the caller may not use. */
+	taskStore: A2ATaskStore;
+}
+
 export interface A2ATaskHandler {
 	/** Handle an incoming message and produce a task result */
-	onMessage: (message: A2AMessage, config?: A2ASendMessageConfiguration) => Promise<A2ATask>;
+	onMessage: (
+		message: A2AMessage,
+		config?: A2ASendMessageConfiguration,
+		context?: A2ATaskContext,
+	) => Promise<A2ATask>;
 	/** Handle task cancellation */
-	onCancel?: (taskId: string) => Promise<A2ATask>;
+	onCancel?: (taskId: string, context?: A2ATaskContext) => Promise<A2ATask>;
 	/** Handle streaming message, yields events instead of returning a task */
 	onMessageStream?: (
 		message: A2AMessage,
 		config?: A2ASendMessageConfiguration,
+		context?: A2ATaskContext,
 	) => AsyncIterable<A2AStreamEvent>;
 }
 
@@ -293,6 +306,10 @@ export interface A2AServerConfig {
 	handler: A2ATaskHandler;
 	/** Validate an incoming auth token. Return the agent ID or null if invalid. */
 	authenticate?: (request: Request) => Promise<string | null>;
+	/**
+	 * Decide whether an authenticated caller may read, cancel or reference a stored task. Replaces the default rule, which allows only the caller that created the task and refuses a task with no recorded owner. A refusal looks like an unknown task. Return true for every caller to share tasks. Not called without `authenticate`.
+	 */
+	authorizeTask?: (input: { agentId: string; task: A2ATask }) => boolean | Promise<boolean>;
 	/** Called after each A2A interaction for audit logging */
 	onAudit?: (event: A2AAuditEvent) => Promise<void>;
 	/** In-memory or external task store. Defaults to in-memory Map. */

@@ -122,7 +122,7 @@ const result = await federation.issueFederationToken({
   permissions: ["read:data", "write:reports"],
   trustScore: 0.85,
   delegationScope: ["tool:github"],
-  targetInstance: "service-b", // optional audience restriction
+  targetInstance: "service-b", // instance ID of the receiver
 });
 
 if (result.success) {
@@ -165,7 +165,7 @@ Verification checks:
 1. Token signature matches the source instance's public key
 2. Token has not expired
 3. Source instance is in the trusted list and has a public key configured
-4. Audience matches this instance (if audience is set in the token)
+4. The token is a federation token and its audience is this instance. A token issued without `targetInstance` is refused unless you set `allowMissingAudience: true`
 5. Trust level rules are applied to downgrade permissions if needed
 
 ## Embedding verifiable credentials
@@ -224,6 +224,7 @@ Response:
 Use `discoverInstance` to fetch and parse this:
 
 ```typescript
+// Public https hosts only, no redirects, `application/json` responses.
 const result = await federation.discoverInstance("https://a.example.com");
 ```
 

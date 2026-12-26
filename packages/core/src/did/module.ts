@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Database } from "../db/database.js";
 import { agentDids } from "../db/schema.js";
+import type { SafeFetchOptions } from "../mcp/safe-fetch.js";
 import { generateDidKey, resolveDidKey } from "./key-method.js";
 import { createPresentation, signPayload, verifyPayload, verifyPresentation } from "./signing.js";
 import type {
@@ -16,7 +17,10 @@ import { generateDidWeb, resolveDidWeb } from "./web-method.js";
  * Create the DID module.
  * Provides W3C DID generation (did:key and did:web), storage of the public key + DID document in the database, and signing / verification helpers. Private keys are never stored, they are returned to the caller on generation and must be stored securely elsewhere.
  */
-export function createDidModule(db: Database, config?: { web?: DidWebConfig }) {
+export function createDidModule(
+	db: Database,
+	config?: { web?: DidWebConfig; fetch?: SafeFetchOptions },
+) {
 	/**
 	 * Generate a did:key identity for an agent.
 	 * Returns the private key to the caller, it is not persisted.
@@ -92,7 +96,7 @@ export function createDidModule(db: Database, config?: { web?: DidWebConfig }) {
 			return resolveDidKey(did);
 		}
 		if (did.startsWith("did:web:")) {
-			return resolveDidWeb(did);
+			return resolveDidWeb(did, config?.fetch);
 		}
 		return null;
 	}

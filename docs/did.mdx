@@ -175,6 +175,8 @@ if (agentDid) {
 const keyDoc = await theauth.did.resolve('did:key:z6Mk...');
 
 // Resolve did:web (fetches https://auth.example.com/.well-known/did.json)
+// Public https hosts only, no redirects, and the document id must equal the DID.
+// On Workers, pass a resolver: createTheAuth({ did: { fetch: { resolver: createDohResolver() } } })
 const webDoc = await theauth.did.resolve('did:web:auth.example.com');
 ```
 

@@ -1,3 +1,5 @@
+import type { SafeFetchOptions } from "../mcp/safe-fetch.js";
+import { safeFetchJson } from "../mcp/safe-fetch.js";
 import { buildDidDocument, generateDidKey } from "./key-method.js";
 import type { DidDocument, DidKeyPair, DidWebConfig } from "./types.js";
 
@@ -56,11 +58,17 @@ export function getDidWebUrl(did: string): string {
 	return `https://${domain}/${pathSegments.join("/")}/did.json`;
 }
 
+const MAX_DID_DOCUMENT_BYTES = 64 * 1024;
+
 /**
- * Resolve a did:web by fetching the DID document from the web.
- * Returns null if the fetch fails or the document is malformed.
+ * Resolve a did:web by fetching the DID document from the web. Only public https hosts on port 443 are
+ * contacted, redirects are not followed, and the document must name the DID that was asked for.
+ * Returns null otherwise. Runtimes without DNS (Workers) need `options.resolver`, such as `createDohResolver()`.
  */
-export async function resolveDidWeb(did: string): Promise<DidDocument | null> {
+export async function resolveDidWeb(
+	did: string,
+	options: SafeFetchOptions = {},
+): Promise<DidDocument | null> {
 	let url: string;
 	try {
 		url = getDidWebUrl(did);
@@ -68,20 +76,9 @@ export async function resolveDidWeb(did: string): Promise<DidDocument | null> {
 		return null;
 	}
 
-	try {
-		const response = await fetch(url, {
-			headers: { Accept: "application/json" },
-		});
-
-		if (!response.ok) return null;
-
-		const doc = (await response.json()) as DidDocument;
-
-		// Basic sanity check, must have @context and id
-		if (!doc["@context"] || !doc.id) return null;
-
-		return doc;
-	} catch {
-		return null;
-	}
+	const fetched = await safeFetchJson(url, { maxBytes: MAX_DID_DOCUMENT_BYTES, ...options });
+	if (!fetched.ok) return null;
+	const doc = fetched.json as Partial<DidDocument> | null;
+	if (!doc?.["@context"] || doc.id !== did) return null;
+	return doc as DidDocument;
 }

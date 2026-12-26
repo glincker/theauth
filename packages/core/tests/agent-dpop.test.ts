@@ -212,7 +212,7 @@ describe("binding at issue time, rotate and the REST routes", () => {
 
 	beforeAll(async () => {
 		auth = await makeAuth({ dpop: {} });
-		handler = createTheAuthHandler(auth, { rateLimit: false });
+		handler = createTheAuthHandler(auth, { rateLimit: false, grantablePermissions: "any" });
 		alice = await sessionToken(auth, "alice");
 		bob = await sessionToken(auth, "bob");
 	});

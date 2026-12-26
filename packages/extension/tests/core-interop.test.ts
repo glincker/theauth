@@ -46,6 +46,7 @@ async function makeHarness(config: Partial<McpConfig> = {}): Promise<Harness> {
 			baseUrl: BASE_URL,
 			signingSecret: SECRET,
 			resource: RESOURCE,
+			skipConsent: true,
 			scopes: ["mcp:read", "mcp:write"],
 			...config,
 		},

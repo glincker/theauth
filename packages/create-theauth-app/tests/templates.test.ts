@@ -114,6 +114,17 @@ describe("starter regressions", () => {
 		expect(instance).toContain("requireVerification: !isDev");
 	});
 
+	it("next-saas lets users grant the permission its create form posts", async () => {
+		const target = await scaffoldDemo("next-saas");
+		const read = (rel: string) => readFile(join(target, rel), "utf-8");
+		expect(await read("src/app/agents/create-agent-form.tsx")).toContain(
+			"permissions: [AGENT_PERMISSION]",
+		);
+		expect(await read("src/app/api/auth/[...theauth]/route.ts")).toContain(
+			"grantablePermissions: [AGENT_PERMISSION]",
+		);
+	});
+
 	it("cloudflare-workers pins matching types, stubs unused drivers and skips boot migrations", async () => {
 		const target = await scaffoldDemo("cloudflare-workers");
 		const { devDependencies } = await manifestOf(target);

@@ -319,7 +319,7 @@ The rules for a request that needs more than one approver:
 - A step-up rule applies to each approver separately.
 - Until the quorum is complete the status is `pending`, so `authorize()` answers `approval_pending`. Once approved, the usual rules hold: one spend, bound to the exact arguments, same expiry.
 
-Over the admin API, `POST /approvals` takes `requiredApprovals`. `POST /approvals/:id/approve` answers `{ status: "pending", approvalsReceived: 1, requiredApprovals: 2 }` until the last approver, then `status: "approved"`. A repeat approver gets 409 `DUPLICATE_APPROVER` and the requester gets 403 `SELF_APPROVAL`. The dashboard inbox shows "1 of 2 approvals" and who has approved. See [Robotics and ROS 2](/robotics-ros2) for a dangerous robot command example.
+Over the admin API, `POST /approvals` takes `requiredApprovals`, which can raise the number your `approval` config asks for but not lower it. `POST /approvals/:id/approve` answers `{ status: "pending", approvalsReceived: 1, requiredApprovals: 2 }` until the last approver, then `status: "approved"`. A repeat approver gets 409 `DUPLICATE_APPROVER` and the requester gets 403 `SELF_APPROVAL`. The dashboard inbox shows "1 of 2 approvals" and who has approved. See [Robotics and ROS 2](/robotics-ros2) for a dangerous robot command example.
 
 Other storage and clients follow the same rules. The Prisma adapter has `castApprovalVote` (see [Prisma](/prisma)), and the Python and Go clients take the quorum when they open a request:
 

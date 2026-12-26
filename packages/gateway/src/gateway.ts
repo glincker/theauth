@@ -1,9 +1,10 @@
 import type { InputSource, TheAuth, TrustedProxyConfig } from "@glinr/theauth";
 import { INPUTS_HEADER, parseInputsHeader, resolveClientIp } from "@glinr/theauth";
+import { authenticateAgent } from "./agent-auth.js";
 import { buildCorsHeaders, isOriginAllowed, isPreflight } from "./cors.js";
 import { authenticateMcp, metadataResponse, resolveMcp } from "./mcp-mode.js";
 import { startServer } from "./node-server.js";
-import { matchPolicy } from "./policy-matcher.js";
+import { matchPolicies, policyRequiresAuth } from "./policy-matcher.js";
 import type { BodyLimit } from "./proxy.js";
 import {
 	buildClientResponse,
@@ -40,12 +41,6 @@ function errorResponse(
 	extraHeaders?: Record<string, string>,
 ): Response {
 	return jsonResponse({ error: { code, message } }, status, extraHeaders);
-}
-
-function extractBearerToken(request: Request): string | null {
-	const auth = request.headers.get("Authorization");
-	if (!auth?.startsWith("Bearer ")) return null;
-	return auth.slice(7).trim() || null;
 }
 
 /**
@@ -117,7 +112,11 @@ async function authorizeIdentity(
 	context: { ip?: string; userAgent?: string; inputs?: InputSource[] },
 ): Promise<{ allowed: boolean; reason?: string }> {
 	if (identity.kind === "agent-token") {
-		return theauth.authorizeByToken(identity.token, { action, resource }, context);
+		return theauth.authorizeByToken(
+			identity.token,
+			{ action, resource },
+			{ ...context, ...(identity.confirmation ? { confirmation: identity.confirmation } : {}) },
+		);
 	}
 	// OAuth callers are checked as the agent named in the token. A token with no
 	// agent claim has no permissions to evaluate, so a permission policy fails closed.
@@ -130,12 +129,12 @@ async function authorizeIdentity(
 async function checkPermissions(
 	theauth: TheAuth,
 	identity: ResolvedIdentity,
-	policy: GatewayPolicy,
+	policies: GatewayPolicy[],
 	request: Request,
 	trustedProxy?: TrustedProxyConfig,
 ): Promise<{ allowed: boolean; reason?: string }> {
-	const required = policy.requiredPermissions;
-	if (!required || required.length === 0) return { allowed: true };
+	const required = policies.flatMap((policy) => policy.requiredPermissions ?? []);
+	if (required.length === 0) return { allowed: true };
 
 	const context = callContext(request, trustedProxy);
 
@@ -207,6 +206,8 @@ export function createGateway(config: GatewayConfig): Gateway {
 		trustedProxy,
 		maxBodyBytes = DEFAULT_MAX_BODY_BYTES,
 		upstreamTimeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS,
+		caseSensitivePaths = false,
+		allowEncodedSlashes = false,
 	} = config;
 
 	// Fail at startup, not on the first request.
@@ -273,19 +274,26 @@ export function createGateway(config: GatewayConfig): Gateway {
 			return new Response(null, { status: 204, headers: corsHeaders });
 		}
 
-		const matchedPolicy = matchPolicy(policies, pathname, request.method);
-		const requireAuth = matchedPolicy
-			? matchedPolicy.public !== true && (matchedPolicy.requireAuth ?? true)
-			: true;
+		const matched = matchPolicies(policies, pathname, request.method, {
+			caseSensitive: caseSensitivePaths,
+			allowEncodedSlashes,
+		});
+		if (!matched) {
+			return errorResponse("BAD_REQUEST", "Request path is not valid", 400, corsHeaders);
+		}
+		const requireAuth = matched.length === 0 || matched.some(policyRequiresAuth);
+
+		function withCors(refused: Response): Response {
+			const failed = new Response(refused.body, refused);
+			for (const [k, v] of Object.entries(corsHeaders)) failed.headers.set(k, v);
+			return failed;
+		}
 
 		let identity: ResolvedIdentity | null = null;
 		if (mcp && requireAuth) {
-			const result = await authenticateMcp(mcp, request, matchedPolicy?.requiredScopes);
-			if (!result.ok) {
-				const failed = new Response(result.response.body, result.response);
-				for (const [k, v] of Object.entries(corsHeaders)) failed.headers.set(k, v);
-				return failed;
-			}
+			const scopes = matched.flatMap((policy) => policy.requiredScopes ?? []);
+			const result = await authenticateMcp(mcp, request, scopes);
+			if (!result.ok) return withCors(result.response);
 			const p = result.principal;
 			identity = {
 				agentId: p.agent?.id ?? `oauth:${p.clientId}:${p.userId}`,
@@ -295,12 +303,12 @@ export function createGateway(config: GatewayConfig): Gateway {
 				mcpAgentId: p.agent?.id,
 			};
 		} else if (!mcp) {
-			const token = extractBearerToken(request);
-			if (token) {
-				const agent = await theauth.agent.validateToken(token);
-				if (agent) {
-					identity = { agentId: agent.id, ownerId: agent.ownerId, token, kind: "agent-token" };
-				}
+			const result = await authenticateAgent(theauth, request);
+			// On an open route an unproven token is ignored, so the caller is anonymous.
+			if (result.ok) identity = result.identity;
+			else if (requireAuth) {
+				if (audit) await recordAuditEntry(theauth, request, null, trustedProxy);
+				return withCors(result.response);
 			}
 			if (requireAuth && !identity) {
 				if (audit) await recordAuditEntry(theauth, request, null, trustedProxy);
@@ -319,33 +327,26 @@ export function createGateway(config: GatewayConfig): Gateway {
 			}
 		}
 
-		if (matchedPolicy) {
-			const policyLimiter = getPolicyLimiter(matchedPolicy);
-			if (policyLimiter) {
-				const rl = policyLimiter.check(rateLimitKey(identity, request, trustedProxy));
-				if (!rl.allowed) {
-					if (audit && identity) await recordAuditEntry(theauth, request, identity, trustedProxy);
-					return rateLimited(rl.resetAt, corsHeaders);
-				}
+		for (const policy of matched) {
+			const policyLimiter = getPolicyLimiter(policy);
+			if (!policyLimiter) continue;
+			const rl = policyLimiter.check(rateLimitKey(identity, request, trustedProxy));
+			if (!rl.allowed) {
+				if (audit && identity) await recordAuditEntry(theauth, request, identity, trustedProxy);
+				return rateLimited(rl.resetAt, corsHeaders);
 			}
+		}
 
-			if (identity && matchedPolicy.requiredPermissions) {
-				const permCheck = await checkPermissions(
-					theauth,
-					identity,
-					matchedPolicy,
-					request,
-					trustedProxy,
+		if (identity) {
+			const permCheck = await checkPermissions(theauth, identity, matched, request, trustedProxy);
+			if (!permCheck.allowed) {
+				if (audit) await recordAuditEntry(theauth, request, identity, trustedProxy);
+				return errorResponse(
+					"FORBIDDEN",
+					permCheck.reason ?? "Insufficient permissions",
+					403,
+					corsHeaders,
 				);
-				if (!permCheck.allowed) {
-					if (audit) await recordAuditEntry(theauth, request, identity, trustedProxy);
-					return errorResponse(
-						"FORBIDDEN",
-						permCheck.reason ?? "Insufficient permissions",
-						403,
-						corsHeaders,
-					);
-				}
 			}
 		}
 

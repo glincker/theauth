@@ -68,6 +68,8 @@ function baseConfig(mode: McpFreshnessMode): McpConfig {
 		scopes: ["mcp:read", "mcp:write"],
 		accessTokenTtl: 3600,
 		jtiDenylist: createInMemoryJtiDenylist(),
+		// Demo only: there is no consent page here. Set consentPage in a real server.
+		skipConsent: true,
 		tokenExchange: { enabled: true },
 		// Short numbers so a cached run finishes in about a second. Defaults are 1000 and 5000.
 		revocation: { mode, pollIntervalMs: 200, maxStalenessMs: 1000 },

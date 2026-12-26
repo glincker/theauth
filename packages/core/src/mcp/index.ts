@@ -52,6 +52,7 @@ export {
 	GRANT_TYPE_JWT_BEARER,
 	GRANT_TYPE_TOKEN_EXCHANGE,
 	ID_JAG_TYP,
+	type McpAudienceChangeInput,
 	type McpClientCredentialsConfig,
 	type McpClientPrincipal,
 	type McpJwtBearerConfig,

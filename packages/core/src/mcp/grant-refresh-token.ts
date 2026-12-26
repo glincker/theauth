@@ -1,3 +1,4 @@
+import { checkClientAgentOwner } from "./client-agent-owner.js";
 import type { GrantClientAuth } from "./grant-common.js";
 import { resolveAuthenticatedClient } from "./grant-common.js";
 import { checkGrantLive } from "./grant-liveness.js";
@@ -76,6 +77,21 @@ export async function handleRefreshTokenGrant(
 				error: { code: "INVALID_GRANT", message: "The grant has been revoked" },
 			};
 		}
+	}
+
+	// The client may have been bound to another user's agent since the grant. Checked before rotation,
+	// so a refusal does not spend the token.
+	if (existingToken) {
+		const owner = await checkClientAgentOwner(
+			ctx,
+			{
+				clientId: data.client_id,
+				agentId: resolved.data.agentId,
+				userId: existingToken.userId,
+			},
+			"INVALID_GRANT",
+		);
+		if (!owner.success) return owner;
 	}
 
 	// Rotation and reuse detection (RFC 9700 section 4.14)

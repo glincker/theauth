@@ -175,6 +175,7 @@ describe("federation: token verification", () => {
 		const { instanceA, instanceB } = await createTwoInstances();
 
 		const issued = await instanceA.federation.issueFederationToken({
+			targetInstance: "instance-b",
 			agentId: "agent-1",
 			permissions: ["read:data"],
 			trustScore: 0.85,
@@ -204,6 +205,7 @@ describe("federation: token verification", () => {
 		// B does NOT trust A
 
 		const issued = await instanceA.federation.issueFederationToken({
+			targetInstance: "instance-b",
 			agentId: "agent-1",
 		});
 		expect(issued.success).toBe(true);
@@ -300,6 +302,7 @@ describe("federation: trust levels", () => {
 		const { instanceA, instanceB } = await createTwoInstances();
 
 		const issued = await instanceA.federation.issueFederationToken({
+			targetInstance: "instance-b",
 			agentId: "agent-1",
 			permissions: ["read:data", "write:data", "admin:users"],
 			trustScore: 0.95,
@@ -334,6 +337,7 @@ describe("federation: trust levels", () => {
 		});
 
 		const issued = await instanceA.federation.issueFederationToken({
+			targetInstance: "instance-b",
 			agentId: "agent-1",
 			permissions: ["read:data", "write:data", "admin:users", "execute:tools"],
 			trustScore: 0.95,
@@ -369,6 +373,7 @@ describe("federation: trust levels", () => {
 		});
 
 		const issued = await instanceA.federation.issueFederationToken({
+			targetInstance: "instance-b",
 			agentId: "agent-1",
 			permissions: ["read:data", "write:data"],
 			trustScore: 0.85,
@@ -403,6 +408,7 @@ describe("federation: trust levels", () => {
 		});
 
 		const issued = await instanceA.federation.issueFederationToken({
+			targetInstance: "instance-b",
 			agentId: "agent-1",
 			trustScore: 0.3, // Already below 0.5
 		});
@@ -665,6 +671,7 @@ describe("federation: auto trust mode", () => {
 		});
 
 		const issued = await instanceA.federation.issueFederationToken({
+			targetInstance: "instance-b",
 			agentId: "agent-1",
 		});
 		expect(issued.success).toBe(true);
@@ -698,6 +705,7 @@ describe("federation: auto trust mode", () => {
 		});
 
 		const issued = await instanceA.federation.issueFederationToken({
+			targetInstance: "instance-b",
 			agentId: "agent-1",
 			permissions: ["read:stuff"],
 			trustScore: 0.7,
@@ -718,6 +726,7 @@ describe("federation: round trip", () => {
 		const { instanceA, instanceB } = await createTwoInstances();
 
 		const issued = await instanceA.federation.issueFederationToken({
+			targetInstance: "instance-b",
 			agentId: "agent-roundtrip",
 			permissions: ["read:data", "write:data", "execute:tools"],
 			trustScore: 0.92,
@@ -742,6 +751,7 @@ describe("federation: round trip", () => {
 		const { instanceA, instanceB } = await createTwoInstances();
 
 		const issued = await instanceB.federation.issueFederationToken({
+			targetInstance: "instance-a",
 			agentId: "agent-from-b",
 			permissions: ["read:stuff"],
 		});
@@ -779,6 +789,7 @@ describe("federation: with verifiable credentials", () => {
 
 		// Issue a federation token with the embedded VC
 		const issued = await instanceA.federation.issueFederationToken({
+			targetInstance: "instance-b",
 			agentId: "agent-vc",
 			permissions: ["read:data"],
 			trustScore: 0.9,
@@ -800,6 +811,7 @@ describe("federation: with verifiable credentials", () => {
 		const { instanceA, instanceB } = await createTwoInstances();
 
 		const issued = await instanceA.federation.issueFederationToken({
+			targetInstance: "instance-b",
 			agentId: "agent-no-vc",
 			permissions: ["read:data"],
 		});
@@ -862,6 +874,7 @@ describe("federation: edge cases", () => {
 
 		// Rogue signs a token claiming to be A
 		const issued = await rogue.federation.issueFederationToken({
+			targetInstance: "instance-b",
 			agentId: "agent-evil",
 		});
 		expect(issued.success).toBe(true);
@@ -878,6 +891,7 @@ describe("federation: edge cases", () => {
 		const { instanceA, instanceB } = await createTwoInstances();
 
 		const issued = await instanceA.federation.issueFederationToken({
+			targetInstance: "instance-b",
 			agentId: "agent-1",
 			delegationScope: ["mcp:github", "mcp:slack", "tool:file_read"],
 		});
@@ -889,5 +903,21 @@ describe("federation: edge cases", () => {
 		if (!verified.success) return;
 
 		expect(verified.data.delegationScope).toEqual(["mcp:github", "mcp:slack", "tool:file_read"]);
+	});
+});
+
+describe("federation: discovery targets", () => {
+	it("refuses non-https and private hosts without calling fetch", async () => {
+		let calls = 0;
+		const mockFetch = async () => {
+			calls++;
+			return new Response("{}", { headers: { "Content-Type": "application/json" } });
+		};
+		const { federation } = await createTestInstance();
+		for (const url of ["http://remote.example.com", "https://127.0.0.1", "https://10.0.0.1"]) {
+			const result = await federation.discoverInstance(url, mockFetch);
+			expect(result.success).toBe(false);
+		}
+		expect(calls).toBe(0);
 	});
 });

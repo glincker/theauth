@@ -1,4 +1,5 @@
 import type { TheAuth, TrustedProxyConfig } from "@glinr/theauth";
+import type { AgentConfirmation } from "@glinr/theauth/agent";
 import type { McpAuthModule } from "@glinr/theauth/mcp";
 
 export interface CorsConfig {
@@ -24,8 +25,9 @@ export interface GatewayPolicy {
 	path: string;
 	/** HTTP method(s) to match. Matches all methods if omitted. */
 	method?: string | string[];
-	/** Whether to require a valid auth token. Default: true */
+	/** Whether to require a valid auth token. Default: true. Always true when `requiredPermissions` or `requiredScopes` is set. */
 	requireAuth?: boolean;
+	/** Permissions the calling agent must hold. Listing any makes authentication mandatory, whatever `public` or `requireAuth` say. */
 	requiredPermissions?: Array<{
 		resource: string;
 		actions: string[];
@@ -37,7 +39,7 @@ export interface GatewayPolicy {
 	 */
 	requiredScopes?: string[];
 	rateLimit?: RateLimitConfig;
-	/** Mark this path as public (no auth required, overrides requireAuth) */
+	/** Mark this path as public (no auth required, overrides requireAuth). Has no effect on a policy that lists permissions or scopes. */
 	public?: boolean;
 }
 
@@ -47,6 +49,16 @@ export interface GatewayConfig {
 	basePath?: string;
 	theauth: TheAuth;
 	policies?: GatewayPolicy[];
+	/**
+	 * Match policy paths by exact case. Default false: a policy also covers other spellings of its path,
+	 * because many upstreams route without regard to case. Set true only when the upstream is case sensitive.
+	 */
+	caseSensitivePaths?: boolean;
+	/**
+	 * Forward paths holding a percent-encoded slash or backslash (`%2F`, `%5C`). Default false: they get 400,
+	 * because upstreams differ on where such a path splits. Set true when your upstream needs them.
+	 */
+	allowEncodedSlashes?: boolean;
 	cors?: CorsConfig;
 	rateLimit?: RateLimitConfig;
 	/** Record an audit entry for every request. Default: true */
@@ -112,6 +124,8 @@ export interface ResolvedIdentity {
 	kind: "agent-token" | "mcp";
 	/** Set in MCP mode when the token carries an agent claim. */
 	mcpAgentId?: string;
+	/** Key or certificate proofs verified on this request, for a sender constrained agent token. */
+	confirmation?: AgentConfirmation;
 }
 
 export interface RateLimitEntry {

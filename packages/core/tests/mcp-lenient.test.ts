@@ -210,3 +210,26 @@ describe("step-up upgrade URL", () => {
 		expect(url.searchParams.get("resource")).toBe(RESOURCE);
 	});
 });
+
+describe("stored redirect schemes", () => {
+	const stored = "http://app.theauth.test/callback";
+
+	it("refuses a dynamically registered client stored with a scheme registration rejects", async () => {
+		const h = harness();
+		await addClient(h, { clientId: "old", redirectUris: [stored, "myapp:/cb"] });
+		for (const redirect_uri of [stored, "myapp:/cb"]) {
+			const { res } = await authorize(h, "old", { redirect_uri });
+			expect(res.success).toBe(false);
+			if (!res.success) expect(res.error.code).toBe("INVALID_REDIRECT_URI");
+		}
+	});
+
+	it("leaves a pre-registered client as configured", async () => {
+		const h = harness(undefined, {
+			preRegisteredClients: [{ clientId: "pre", redirectUris: [stored] }],
+		});
+		await addClient(h, { clientId: "pre", redirectUris: [stored] });
+		const { res } = await authorize(h, "pre", { redirect_uri: stored });
+		expect(res.success).toBe(true);
+	});
+});

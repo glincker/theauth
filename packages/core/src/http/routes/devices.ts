@@ -158,7 +158,9 @@ async function registerDevice(ctx: RouteContext): Promise<Response> {
 	if (!ctx.scope) return scopeUnavailable();
 	const body = await readBody(ctx, RegisterDeviceSchema);
 	if (!body.ok) return body.response;
-	const denial = ctx.scope.checkAgentCreate(body.data.ownerId);
+	const denial =
+		ctx.scope.checkAgentCreate(body.data.ownerId) ??
+		(await ctx.scope.checkPermissionGrant(body.data.permissions as Permission[] | undefined));
 	if (denial) return scopeDenied(denial);
 	try {
 		const { credential, permissions, ...rest } = body.data;
@@ -192,6 +194,11 @@ async function updateDevice(ctx: RouteContext): Promise<Response> {
 	if (!body.ok) return body.response;
 	try {
 		const { permissions, ...rest } = body.data;
+		const denial = await ctx.scope?.checkPermissionGrant(
+			permissions as Permission[] | undefined,
+			loaded.device.permissions,
+		);
+		if (denial) return scopeDenied(denial);
 		return ok(
 			await loaded.devices.update(loaded.device.id, {
 				...rest,
@@ -279,7 +286,9 @@ async function createEnrollmentToken(ctx: RouteContext): Promise<Response> {
 	if (!ctx.scope) return scopeUnavailable();
 	const body = await readBody(ctx, EnrollmentTokenInputSchema);
 	if (!body.ok) return body.response;
-	const denial = ctx.scope.checkAgentCreate(body.data.ownerId);
+	const denial =
+		ctx.scope.checkAgentCreate(body.data.ownerId) ??
+		(await ctx.scope.checkPermissionGrant(body.data.permissions as Permission[] | undefined));
 	if (denial) return scopeDenied(denial);
 	try {
 		const { permissions, ...rest } = body.data;

@@ -251,6 +251,8 @@ export async function createTheAuthWith(config: TheAuthConfig, openDatabase: Dat
 		user: userModule,
 		authorize,
 		authorizeByToken,
+		/** @internal The configured pattern matching mode, for callers that compare permissions. */
+		resourceMatching: config.resourceMatching,
 		/** @internal Reads DPoP and certificate proofs off a request for `requireAgent` and the HTTP handler. */
 		agentConfirmation,
 		/** Read-only account of what `authorize()` would decide and why. No audit rows, no counters. */

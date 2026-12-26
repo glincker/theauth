@@ -93,6 +93,7 @@ const mcp = createMcpModule({
     tokenExchange: {
       enabled: true,
       maxChainDepth: 3, // default
+      allowAudienceChange: ({ client }) => client.clientId === "orchestrator", // default false
       authorize: async ({ client, subject, scopes, resource }) => {
         return client.clientId === "orchestrator" && scopes.every((s) => s.startsWith("mcp:"));
       },
@@ -122,7 +123,7 @@ What the server enforces:
 | --- | --- |
 | Subject and actor tokens | Must verify, be unexpired and not be on the denylist. |
 | Scope | Narrow only. Anything outside the subject token's scopes is `invalid_scope`. |
-| Audience | Unchanged, or another configured resource (`resource` or `audience`). Otherwise `invalid_target`. |
+| Audience | Unchanged by default. With `allowAudienceChange` (`true` or a function), another configured resource (`resource` or `audience`). Otherwise `invalid_target`. |
 | Lifetime | The new token never outlives the subject token. |
 | DPoP | A bound subject token needs a proof from the same key, and the new token carries that binding. |
 | Delegation chain | The new token gets a nested `act` claim, capped at `maxChainDepth` hops (default 3). |

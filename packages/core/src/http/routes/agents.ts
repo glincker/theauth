@@ -56,7 +56,9 @@ async function createAgent(ctx: RouteContext): Promise<Response> {
 	if (!body.ok) return body.response;
 	const parsed = CreateAgentSchema.safeParse(body.data);
 	if (!parsed.success) return validationError(parsed.error.issues);
-	const denial = ctx.scope.checkAgentCreate(parsed.data.ownerId);
+	const denial =
+		ctx.scope.checkAgentCreate(parsed.data.ownerId) ??
+		(await ctx.scope.checkPermissionGrant(parsed.data.permissions as Permission[]));
 	if (denial) return scopeDenied(denial);
 	try {
 		const input: CreateAgentInput = {
@@ -97,10 +99,16 @@ async function updateAgent(ctx: RouteContext): Promise<Response> {
 	if (!body.ok) return body.response;
 	const parsed = UpdateAgentSchema.safeParse(body.data);
 	if (!parsed.success) return validationError(parsed.error.issues);
+	const permissions = parsed.data.permissions as Permission[] | undefined;
 	try {
+		if (permissions) {
+			const current = (await ctx.auth.agent.get(id))?.permissions;
+			const refused = await ctx.scope.checkPermissionGrant(permissions, current);
+			if (refused) return scopeDenied(refused);
+		}
 		const input: UpdateAgentInput = {
 			...parsed.data,
-			permissions: parsed.data.permissions as Permission[] | undefined,
+			permissions,
 		};
 		return ok(await ctx.auth.agent.update(id, input));
 	} catch (err) {

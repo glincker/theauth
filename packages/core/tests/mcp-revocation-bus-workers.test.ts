@@ -103,6 +103,7 @@ const ALLOWLIST = new Set([
 	"observability/index.ts",
 	"policy/cache.ts",
 	"mcp/safe-fetch-node.ts",
+	"mcp/safe-fetch-dns.ts",
 ]);
 
 function walk(dir: string, out: string[] = []): string[] {
