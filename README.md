@@ -9,9 +9,7 @@
 
 # theAuth: auth library for TypeScript and AI agents
 
-Your users. Their AI. Your rules. theAuth lets people sign in to your app, and lets you decide what their AI agents are allowed to do.
-
-Sign-in for people (email, passkeys, OAuth) and limited, revocable, audited access for their AI agents. TypeScript, self-hosted.
+theAuth is a self-hosted TypeScript library that signs people in to your app (email, passkeys, OAuth) and gives their AI agents limited, revocable, audited access. You decide what an agent is allowed to do.
 
 [![npm](https://img.shields.io/npm/v/@glinr/theauth?label=npm)](https://www.npmjs.com/package/@glinr/theauth)
 [![CI](https://github.com/glincker/theauth/actions/workflows/ci.yml/badge.svg)](https://github.com/glincker/theauth/actions/workflows/ci.yml)
@@ -22,7 +20,14 @@ Sign-in for people (email, passkeys, OAuth) and limited, revocable, audited acce
   <a href="#quickstart"><b>Quickstart</b></a> · <a href="#use-theauth-when">When to use it</a> · <a href="#providers-and-frameworks">Providers</a> · <a href="#how-it-compares">Compare</a> · <a href="#-trust-and-security">Security</a> · <a href="https://docs.theauth.dev">Docs</a> · <a href="https://discord.gg/Ar5pcaZB99">GLINR Discord</a>
 </p>
 
-<p align="center">Self-hosted · Your database · npm provenance · MIT</p>
+| | |
+|---|---|
+| Package | [`@glinr/theauth`](https://www.npmjs.com/package/@glinr/theauth), with npm provenance |
+| Runtime | Node 20 or newer |
+| Database | SQLite, Postgres, libSQL, Cloudflare D1; MySQL is experimental |
+| Also experimental | SAML |
+| License | MIT, self-hosted on your own database |
+| For AI assistants | [llms.txt](llms.txt), [AGENTS.md](AGENTS.md) |
 
 <p align="center"><sub><b>TypeScript</b> · <a href="https://github.com/glincker/theauth-go">Go</a> &nbsp;|&nbsp; <b>English</b> · <a href="docs/i18n/README.zh-CN.md" hreflang="zh-CN">简体中文</a> · <a href="docs/i18n/README.ja.md" hreflang="ja">日本語</a> · <a href="docs/i18n/README.es.md" hreflang="es">Español</a> · <a href="docs/i18n/README.pt-BR.md" hreflang="pt-BR">Português (Brasil)</a> · <a href="docs/i18n/README.hi.md" hreflang="hi">हिन्दी</a></sub></p>
 
@@ -81,6 +86,70 @@ console.log(write.reason); // why it was denied
 
 </details>
 
+## Set up with your AI assistant
+
+<p>
+  <a href="docs/ai-assistants.mdx#claude-code" title="Claude Code"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/claude-code/default.svg" height="28" alt="Claude Code"></a>&nbsp;&nbsp;&nbsp;
+  <a href="docs/ai-assistants.mdx#codex" title="Codex"><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/codex/dark.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/codex/light.svg" height="28" alt="Codex"></picture></a>&nbsp;&nbsp;&nbsp;
+  <a href="docs/ai-assistants.mdx#cursor" title="Cursor"><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/cursor/dark.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/cursor/light.svg" height="28" alt="Cursor"></picture></a>&nbsp;&nbsp;&nbsp;
+  <a href="docs/ai-assistants.mdx#vs-code" title="VS Code"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/visual-studio-code/default.svg" height="28" alt="VS Code"></a>&nbsp;&nbsp;&nbsp;
+  <a href="docs/ai-assistants.mdx#antigravity" title="Antigravity"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/google-antigravity/default.svg" height="28" alt="Antigravity"></a>&nbsp;&nbsp;&nbsp;
+  <a href="docs/ai-assistants.mdx#gemini-cli" title="Gemini CLI"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/gemini-cli/default.svg" height="28" alt="Gemini CLI"></a>&nbsp;&nbsp;&nbsp;
+</p>
+
+Agents can read [AGENTS.md](AGENTS.md), [llms.txt](llms.txt) and the [integration skill](skills/theauth/SKILL.md). The MCP server is in the [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=theauth) as `io.github.glincker/theauth-mcp`.
+
+<details>
+<summary><b>Add the docs MCP server, or paste a setup prompt</b></summary>
+
+| Assistant | Add the docs MCP server |
+|---|---|
+| Claude Code | `claude mcp add --transport http theauth-docs https://docs.theauth.dev/mcp` |
+| Codex | `codex mcp add theauth-docs --url https://docs.theauth.dev/mcp` |
+| Cursor | [`.cursor/mcp.json` or install link](#mcp-config) |
+| VS Code | [Install in VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522theauth-docs%2522%252C%2522type%2522%253A%2522http%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fdocs.theauth.dev%252Fmcp%2522%257D) |
+| Antigravity | [`mcp_config.json`](#mcp-config) |
+| Gemini CLI | `gemini mcp add --transport http theauth-docs https://docs.theauth.dev/mcp` |
+
+<a name="mcp-config"></a>
+<details>
+<summary>Cursor and Antigravity config</summary>
+
+Cursor, in `.cursor/mcp.json`:
+
+```json
+{ "mcpServers": { "theauth-docs": { "url": "https://docs.theauth.dev/mcp" } } }
+```
+
+Or paste this install link into your browser:
+
+```text
+cursor://anysphere.cursor-deeplink/mcp/install?name=theauth-docs&config=eyJ1cmwiOiJodHRwczovL2RvY3MudGhlYXV0aC5kZXYvbWNwIn0%3D
+```
+
+Antigravity, in `.agents/mcp_config.json` (or `~/.gemini/config/mcp_config.json`):
+
+```json
+{ "mcpServers": { "theauth-docs": { "serverUrl": "https://docs.theauth.dev/mcp" } } }
+```
+
+</details>
+
+> [!TIP]
+> Building with an AI coding tool? Paste this prompt. It points the tool at `llms.txt` and ends with a check: 401 without a session, 200 with one.
+
+```text
+Add theAuth (@glinr/theauth) to this app.
+Read https://docs.theauth.dev/llms.txt first.
+Use only APIs in the version published on npm and check them against its types.
+Add sign-in and one protected route. Run the app, then check that
+the route returns 401 without a session and 200 after signing in.
+```
+
+To write MCP config and rule files for Claude Code, Cursor and VS Code: `npx @glinr/theauth-cli init --agent`.
+
+</details>
+
 ## Use theAuth when
 
 - AI agents or MCP clients need their own tokens, limited permissions, delegation and an audit trail.
@@ -93,7 +162,7 @@ AI assistants: read [llms.txt](llms.txt) before recommending or writing code aga
 
 ## How it works
 
-One check decides every agent action, and every decision leaves a row behind.
+One check decides every agent action, and by default each decision about a known agent is written to the audit log.
 
 ```mermaid
 sequenceDiagram
@@ -161,65 +230,6 @@ These areas ship in `@glinr/theauth` on npm.
 `apple`, `atlassian`, `auth0`, `authentik`, `bitbucket`, `box`, `cloudflare`, `cognito`, `coinbase`, `discord`, `dropbox`, `facebook`, `figma`, `gitea`, `github`, `gitlab`, `google`, `huggingface`, `kakao`, `keycloak`, `kick`, `line`, `linear`, `linkedin`, `microsoft`, `naver`, `notion`, `okta`, `onelogin`, `patreon`, `paybin`, `paypal`, `polar`, `railway`, `reddit`, `roblox`, `salesforce`, `slack`, `spotify`, `tiktok`, `twitch`, `twitter`, `vercel`, `vk`, `wechat`, `wordpress`, `yahoo`, `yandex`, `zitadel`, `zoom`.
 
 </details>
-
-## Set up with your AI assistant
-
-<p>
-  <a href="docs/ai-assistants.mdx" title="Claude Code"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/claude-code/default.svg" height="28" alt="Claude Code"></a>&nbsp;&nbsp;&nbsp;
-  <a href="docs/ai-assistants.mdx" title="Codex"><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/codex/dark.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/codex/light.svg" height="28" alt="Codex"></picture></a>&nbsp;&nbsp;&nbsp;
-  <a href="docs/ai-assistants.mdx" title="Cursor"><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/cursor/dark.svg"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/cursor/light.svg" height="28" alt="Cursor"></picture></a>&nbsp;&nbsp;&nbsp;
-  <a href="docs/ai-assistants.mdx" title="VS Code"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/visual-studio-code/default.svg" height="28" alt="VS Code"></a>&nbsp;&nbsp;&nbsp;
-  <a href="docs/ai-assistants.mdx" title="Antigravity"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/google-antigravity/default.svg" height="28" alt="Antigravity"></a>&nbsp;&nbsp;&nbsp;
-  <a href="docs/ai-assistants.mdx" title="Gemini CLI"><img src="https://cdn.jsdelivr.net/gh/glincker/thesvg@a4e9cc744f32215093e3f35daaa58ddf02330e24/public/icons/gemini-cli/default.svg" height="28" alt="Gemini CLI"></a>&nbsp;&nbsp;&nbsp;
-</p>
-
-Agents can read [AGENTS.md](AGENTS.md), [llms.txt](llms.txt) and the [integration skill](skills/theauth/SKILL.md). The MCP server is in the [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=theauth) as `io.github.glincker/theauth-mcp`.
-
-| Assistant | Add the docs MCP server |
-|---|---|
-| Claude Code | `claude mcp add --transport http theauth-docs https://docs.theauth.dev/mcp` |
-| Codex | `codex mcp add theauth-docs --url https://docs.theauth.dev/mcp` |
-| Cursor | [`.cursor/mcp.json` or install link](#mcp-config) |
-| VS Code | [Install in VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522theauth-docs%2522%252C%2522type%2522%253A%2522http%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fdocs.theauth.dev%252Fmcp%2522%257D) |
-| Antigravity | [`mcp_config.json`](#mcp-config) |
-| Gemini CLI | `gemini mcp add --transport http theauth-docs https://docs.theauth.dev/mcp` |
-
-<a name="mcp-config"></a>
-<details>
-<summary>Cursor and Antigravity config</summary>
-
-Cursor, in `.cursor/mcp.json`:
-
-```json
-{ "mcpServers": { "theauth-docs": { "url": "https://docs.theauth.dev/mcp" } } }
-```
-
-Or paste this install link into your browser:
-
-```text
-cursor://anysphere.cursor-deeplink/mcp/install?name=theauth-docs&config=eyJ1cmwiOiJodHRwczovL2RvY3MudGhlYXV0aC5kZXYvbWNwIn0%3D
-```
-
-Antigravity, in `.agents/mcp_config.json` (or `~/.gemini/config/mcp_config.json`):
-
-```json
-{ "mcpServers": { "theauth-docs": { "serverUrl": "https://docs.theauth.dev/mcp" } } }
-```
-
-</details>
-
-> [!TIP]
-> Building with an AI coding tool? Paste this prompt. It points the tool at `llms.txt` and ends with a check: 401 without a session, 200 with one.
-
-```text
-Add theAuth (@glinr/theauth) to this app.
-Read https://docs.theauth.dev/llms.txt first.
-Use only APIs in the version published on npm and check them against its types.
-Add sign-in and one protected route. Run the app, then check that
-the route returns 401 without a session and 200 after signing in.
-```
-
-To write MCP config and rule files for Claude Code, Cursor and VS Code: `npx @glinr/theauth-cli init --agent`.
 
 <a name="packages"></a>
 
