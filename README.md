@@ -17,7 +17,7 @@ theAuth is a self-hosted TypeScript library that signs people in to your app (em
 [![License: MIT](https://img.shields.io/github/license/glincker/theauth)](LICENSE)
 
 <p align="center">
-  <a href="#quickstart"><b>Quickstart</b></a> · <a href="#use-theauth-when">When to use it</a> · <a href="#providers-and-frameworks">Providers</a> · <a href="#how-it-compares">Compare</a> · <a href="#-trust-and-security">Security</a> · <a href="https://docs.theauth.dev">Docs</a> · <a href="https://discord.gg/Ar5pcaZB99">GLINR Discord</a>
+  <a href="#quickstart"><b>Quickstart</b></a> · <a href="#use-theauth-when">When to use it</a> · <a href="#oauth-providers-and-framework-adapters">Providers</a> · <a href="#how-it-compares">Compare</a> · <a href="#-trust-and-security">Security</a> · <a href="https://docs.theauth.dev">Docs</a> · <a href="https://discord.gg/Ar5pcaZB99">GLINR Discord</a>
 </p>
 
 | | |
@@ -203,7 +203,7 @@ These areas ship in `@glinr/theauth` on npm.
 | <img src=".github/readme/icons/storage.svg" width="24" height="24" alt=""> | **Storage** | SQLite, Postgres and libSQL through Drizzle, Cloudflare D1 binding |
 | <img src=".github/readme/icons/terminal.svg" width="24" height="24" alt=""> | **Moving in** | User import and lazy password migration in `@glinr/theauth/migrate` |
 
-## Providers and frameworks
+## OAuth providers and framework adapters
 
 50 OAuth providers and presets, ten framework adapters, and your choice of database. Anything else with an OIDC discovery document works through `genericOIDC`.
 
