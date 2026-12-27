@@ -1,9 +1,9 @@
 name: welcome
 
+# First pull requests are greeted in the merge gate comment (.github/automerge/report.sh).
+
 on:
   issues:
-    types: [opened]
-  pull_request_target:
     types: [opened]
 
 permissions:
@@ -13,7 +13,6 @@ jobs:
   welcome:
     permissions:
       issues: write
-      pull-requests: write
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -24,7 +23,6 @@ jobs:
             Thanks for opening your first issue. A maintainer will triage it
             soon. For quick questions you can also ask in the GLINR Discord
             (https://discord.gg/Ar5pcaZB99) or in Discussions.
+          # The action requires this input; pull requests no longer trigger it.
           pr_message: >
-            Thanks for your first pull request. CI will run shortly. If the
-            change touches package source, please add a changeset with
-            `pnpm changeset`.
+            Thanks for your first pull request.
