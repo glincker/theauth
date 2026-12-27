@@ -22,7 +22,18 @@ jobs:
       pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
+      HAS_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY != '' }}
     steps:
+      - name: Mint the glinr-bot token
+        id: app
+        if: vars.RELEASE_APP_CLIENT_ID != '' && env.HAS_KEY == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
+
       - name: Find the pull request
         id: pr
         env:
@@ -37,15 +48,17 @@ jobs:
       - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7
         if: steps.pr.outputs.number != ''
         with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          repo-token: ${{ steps.app.outputs.token || github.token }}
           configuration-path: .github/labeler.yml
           pr-number: ${{ steps.pr.outputs.number }}
-          sync-labels: true
+          # true would fight the title labels below and loop through pr-events.
+          sync-labels: false
 
       # The title is untrusted text: it is read into a variable and only matched.
       - name: Label by title type and assign
         if: steps.pr.outputs.number != ''
         env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           NUMBER: ${{ steps.pr.outputs.number }}
           ASSIGNEE: ${{ vars.PR_ASSIGNEE || 'thegdsks' }}
         run: |

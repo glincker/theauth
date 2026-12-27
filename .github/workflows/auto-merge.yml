@@ -1,6 +1,7 @@
 name: auto-merge
 
-# Arms GitHub native auto-merge (squash), which waits for the required checks, for: Dependabot patch and
+# glinr-bot comments the verdict, sets a glinr-bot/gate status and approves eligible commits, then arms
+# GitHub native auto-merge (squash), which waits for the required checks, for: Dependabot patch and
 # minor updates (once vars.AUTOMERGE_DEPENDABOT is "true"), docs-only PRs, and PRs a maintainer labels
 # `automerge`. Rules: .github/automerge/. Add `no-automerge` to opt a PR out.
 #
@@ -82,6 +83,24 @@ jobs:
             (.user.login != "dependabot[bot]" or $bot == "true")')
           if [ "$armed" = true ]; then gh pr merge "$NUMBER" --repo "$GITHUB_REPOSITORY" --disable-auto; fi
 
+      # An approval names one commit. Withdraw it once the branch has moved on.
+      - name: Withdraw the approval
+        if: steps.app.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          NUMBER: ${{ matrix.number }}
+          BOT_LOGIN: ${{ steps.app.outputs.app-slug }}[bot]
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/pulls/$NUMBER"
+          HEAD_SHA=$(gh api "$api" --jq .head.sha)
+          export HEAD_SHA
+          ids=$(gh api --paginate "$api/reviews" --jq '.[] | select(.user.login == env.BOT_LOGIN and
+            .state == "APPROVED" and .commit_id != env.HEAD_SHA) | .id')
+          for id in $ids; do
+            gh api -X PUT "$api/reviews/$id/dismissals" -f event=DISMISS -f message="New commits were pushed" --silent
+          done
+
   policy:
     name: auto-merge policy
     needs: resolve
@@ -113,7 +132,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/rules"
-          for file in policy.sh config.sh deps.jq; do
+          for file in policy.sh config.sh deps.jq report.sh pushed.jq; do
             gh api -H 'Accept: application/vnd.github.raw+json' \
               "repos/$GITHUB_REPOSITORY/contents/.github/automerge/$file?ref=$REF" > "$RUNNER_TEMP/rules/$file"
           done
@@ -128,6 +147,7 @@ jobs:
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
+          permission-statuses: write
 
       - name: Decide
         id: decide
@@ -149,16 +169,16 @@ jobs:
             --jq '.check_runs[] | {id, name, conclusion, app: .app.slug}' | jq -s . > "$d/checks.json"
           base=$(jq -r '.base.ref | @uri' "$d/pr.json")
           REQUIRED_CHECKS=$(gh api "$api/branches/$base" --jq '.protection.required_status_checks.contexts // [] | length')
-          label=$(gh api --paginate "$api/issues/$NUMBER/events" \
-            --jq '.[] | select(.event == "labeled" and .label.name == "automerge") | "\(.actor.login) \(.created_at)"' | tail -n 1)
-          # The first run for this head tells who pushed it and when.
-          push=$(gh api "$api/actions/runs?head_sha=$sha&event=pull_request&per_page=100" \
-            --jq '.workflow_runs | min_by(.created_at) // empty | "\(.actor.login) \(.created_at)"')
+          gh api --paginate "$api/issues/$NUMBER/events" | jq -s 'add // []' > "$d/events.json"
+          label=$(jq -r '[.[] | select(.event == "labeled" and .label.name == "automerge")] | last
+            | if . == null then "" else "\(.actor.login) \(.created_at)" end' "$d/events.json")
+          gh api "$api/actions/runs?head_sha=$sha&event=pull_request&per_page=100" > "$d/runs.json"
+          # The branch name is untrusted text, passed as data.
+          PUSHED_AT=$(jq -rn --arg repo "$GITHUB_REPOSITORY" --arg branch "$(jq -r .head.ref "$d/pr.json")" \
+            --slurpfile runs "$d/runs.json" --slurpfile events "$d/events.json" -f "$d/rules/pushed.jq")
           read -r labeller LABELLED_AT <<<"$label" || true
-          read -r pusher PUSHED_AT <<<"$push" || true
           LABELLER_ROLE=$(role "$labeller")
-          PUSHER_ROLE=$(role "$pusher")
-          export REQUIRED_CHECKS LABELLER_ROLE LABELLED_AT PUSHER_ROLE PUSHED_AT
+          export REQUIRED_CHECKS LABELLER_ROLE LABELLED_AT PUSHED_AT
 
           result=$(bash "$d/rules/policy.sh" "$d/pr.json" "$d/files.json" "$d/commits.json" "$d/checks.json")
           echo "#$NUMBER $result" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -169,7 +189,22 @@ jobs:
             echo "armed=$(jq -r '.auto_merge != null' "$d/pr.json")"
             echo "flagged=$(jq -r 'any(.labels[]; .name == "needs-review")' "$d/pr.json")"
             echo "author=$(jq -r .user.login "$d/pr.json")"
+            echo "association=$(jq -r .author_association "$d/pr.json")"
           } >> "$GITHUB_OUTPUT"
+
+      # Approvals are not required to merge, so a failed report does not hold the PR.
+      - name: Comment, status and approval
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          BOT_LOGIN: ${{ steps.app.outputs.app-slug && format('{0}[bot]', steps.app.outputs.app-slug) || '' }}
+          SHA: ${{ steps.decide.outputs.sha }}
+          VERDICT: ${{ steps.decide.outputs.verdict }}
+          REASON: ${{ steps.decide.outputs.reason }}
+          AUTHOR: ${{ steps.decide.outputs.author }}
+          ASSOCIATION: ${{ steps.decide.outputs.association }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash "$RUNNER_TEMP/rules/report.sh" "$RUNNER_TEMP/checks.json"
 
       # The App token makes the merge start the push workflows (CI, release tooling); a merge made with
       # GITHUB_TOKEN starts none. The mutation only arms auto-merge, so it cannot skip checks.
@@ -209,6 +244,7 @@ jobs:
           startsWith(steps.decide.outputs.reason, 'sensitive') || startsWith(steps.decide.outputs.reason, 'protected') ||
           startsWith(steps.decide.outputs.reason, 'tooling'))
         env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           REASON: ${{ steps.decide.outputs.reason }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" -f 'labels[]=needs-review' --silent

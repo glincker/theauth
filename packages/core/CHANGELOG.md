@@ -1,5 +1,11 @@
 # theauth
 
+## 3.0.1
+
+### Patch Changes
+
+- 09c437c: PEM certificate splitting for SPIFFE bundles and SVIDs, MySQL index parsing and base URL trimming now run in linear time on malformed input.
+
 ## 3.0.0
 
 ### Major Changes

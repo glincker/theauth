@@ -1,5 +1,12 @@
 # @glinr/theauth-example-agent-accountability
 
+## 0.0.7
+
+### Patch Changes
+
+- Updated dependencies [09c437c]
+  - @glinr/theauth@3.0.1
+
 ## 0.0.6
 
 ### Patch Changes
