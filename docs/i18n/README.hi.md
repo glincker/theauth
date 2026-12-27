@@ -7,7 +7,7 @@
     <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="../../.github/readme/hero-narrow-dark.svg">
     <source media="(max-width: 600px)" srcset="../../.github/readme/hero-narrow-light.svg">
     <source media="(prefers-color-scheme: dark)" srcset="../../.github/readme/hero-dark.svg">
-    <img src="../../.github/readme/hero-light.svg" alt="theAuth. Your users. Their AI. Your rules." width="880">
+    <img src="../../.github/readme/hero-light.svg" alt="theAuth, authentication library for TypeScript. Your users. Their AI. Your rules." width="880">
   </picture>
 </p>
 
