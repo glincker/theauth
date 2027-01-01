@@ -166,9 +166,9 @@
     "kysely": "^0.29.7",
     "tarn": "^3.1.2",
     "tedious": "^20.4.1",
-    "tsup": "^8.4.0",
-    "tsx": "^4.21.0",
-    "typescript": "^6.0.3",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
     "vitest": "^4.1.12"
   },
   "peerDependencies": {
